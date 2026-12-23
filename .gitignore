@@ -18,7 +18,7 @@ deps/*
 .nimble-paths
 
 # Private sample data stays local
-/samples/
+/exampleFiles/
 
 # Local development environment (not published)
 /.agents/

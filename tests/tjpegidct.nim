@@ -1,0 +1,103 @@
+## The two inverse transforms of the JPEG decoder: the 32-bit lanes
+## (`idctFast`) and the 64-bit code (`idctWide`) give the same bytes for every block whose
+## coefficients are within `FastIdctLimit`, and `idct` takes the fast one exactly there.
+## The proof that the 32-bit sums cannot overflow is the comment above `FastIdctLimit`;
+## this is its boundary test: blocks of coefficients at exactly +-`FastIdctLimit` in every
+## sign pattern that is a product of a row pattern and a column pattern (the signs that
+## make the weights of a one-dimensional pass add up, which is how an intermediate reaches
+## its worst case), all with the same sign, and random mixes. Run it also with
+## `-d:jpegChecked`: the 32-bit arithmetic is then checked for
+## overflow at the limit.
+##
+## It includes the module to reach the private procs; the decoder's public API is not
+## widened for it.
+##
+## Seen to fail: `FastIdctLimit` raised to 1174 (and to 1400): the checked build stops with
+## an overflow in the 32-bit pass, so the limit is tight; one constant of the 32-bit pass
+## changed by one: "fast and wide differ".
+
+include nimJPEGio
+{.pop.}
+
+proc checkBlock(c: array[64, int32], what: string) =
+  var a = c
+  var b = c
+  var da = newSeq[byte](64)
+  var db = newSeq[byte](64)
+  idctFast(a, da, 0, 8)
+  idctWide(b, db, 0, 8)
+  doAssert da == db, "fast and wide differ: " & what
+  for i in 0 ..< 64:
+    doAssert a[i] == 0 and b[i] == 0, "coef not zeroed: " & what
+  # through the dispatcher, with a stride and an offset
+  var d = c
+  var dd = newSeq[byte](5 + 7 * 20 + 8)
+  idct(d, dd, 5, 20, false)
+  for r in 0 ..< 8:
+    for x in 0 ..< 8:
+      doAssert dd[5 + r * 20 + x] == db[r * 8 + x], "dispatcher differs: " & what
+
+proc main*() =
+  const M = FastIdctLimit
+  var tested = 0
+  # every product of a row sign pattern and a column sign pattern, at the limit
+  for rowSigns in 0 ..< 256:
+    for colSigns in 0 ..< 256:
+      var c: array[64, int32]
+      for y in 0 ..< 8:
+        for x in 0 ..< 8:
+          let neg = ((rowSigns shr y) xor (colSigns shr x)) and 1
+          c[y * 8 + x] =
+            if neg == 1:
+              -M
+            else:
+              M
+      checkBlock(c, "signs " & $rowSigns & " " & $colSigns)
+      inc tested
+  # random mixes of 0 and +-limit, and of values up to the limit
+  var s = 12345'u64
+  proc rnd(n: int): int =
+    s = s * 6364136223846793005'u64 + 1442695040888963407'u64
+    int((s shr 33) mod uint64(n))
+
+  for t in 0 ..< 20000:
+    var c: array[64, int32]
+    for i in 0 ..< 64:
+      c[i] =
+        case t mod 3
+        of 0:
+          [0'i32, M, -M][rnd 3]
+        of 1:
+          int32(rnd(2 * int(M) + 1)) - M
+        else:
+          (if rnd(4) == 0: [M, -M][rnd 2] else: 0'i32)
+    checkBlock(c, "random " & $t)
+    inc tested
+  # the dispatcher: at the limit the fast code, one above the 64-bit code
+  var c: array[64, int32]
+  c[0] = M
+  c[9] = -M
+  doAssert fastIdctOk(c)
+  c[9] = -M - 1
+  doAssert not fastIdctOk(c), "one above the limit must take the 64-bit code"
+  c[9] = M + 1
+  doAssert not fastIdctOk(c)
+  for v in [M + 1, -M - 1, 65536'i32, -65536'i32]:
+    var w: array[64, int32]
+    for i in 0 ..< 64:
+      w[i] =
+        if i mod 2 == 0:
+          v
+        else:
+          -v
+    var a = w
+    var b = w
+    var da = newSeq[byte](64)
+    var db = newSeq[byte](64)
+    idct(a, da, 0, 8, false)
+    idctWide(b, db, 0, 8)
+    doAssert da == db, "above the limit: " & $v
+  echo "tjpegidct: ok (", tested, " blocks)"
+
+when isMainModule:
+  main()
