@@ -1,9 +1,13 @@
 ## Without the JPEG module, compiling this test fails at the decoder import.
 ##
 ## The JPEG decoder (`nimJPEGio`) gives for 1500 fixed generated and damaged streams
-## what `data/jpeg/parity.txt` records: the status, the picture's size and headers and
-## every byte of the buffer (and the guard behind it must stay). The digests were taken
-## from an earlier, plainer version of the decoder, so they hold the output to it.
+## what `data/jpeg/parity.txt` records: the peek's status, then the decode's status,
+## bytes written, MCU counts, the decode's headers and every byte of the buffer (and
+## the guard behind it must stay). The peek's headers are not in the digest. When the
+## decode wrote a scan (`written` > 0) and the peek said `jsOk`, each field of the
+## peek's info is compared with the same field of the decode's, except `incomplete`
+## (only a decode knows it). The digests were taken from an earlier, plainer version
+## of the decoder, so they hold the output to it.
 ##
 ## The streams: every fixture of `tests/data/jpeg` (all scan kinds, samplings, restart
 ## intervals, four components, 16-bit tables), pictures of the test encoder
@@ -22,6 +26,7 @@
 ## Seen to fail: one IDCT output made 1 higher ("decoded otherwise"); the restart check
 ## left out of the decoder ("decoded otherwise").
 ## Changing one digit of the first output digest also failed ("stream 0: decoded otherwise").
+## A peek restartInterval made 1 higher failed ("stream 0: peek restartInterval 1 decode 0").
 
 import std/[algorithm, os, sequtils, strutils]
 import nimJPEGio
@@ -244,10 +249,43 @@ proc pickCase(r: var Lcg, pool: seq[seq[byte]], i: int): Case =
     fancy: fancy,
   )
 
+proc checkPeekInfo(peeked, decoded: JpegInfo, stream: int) =
+  ## Each header field, except `incomplete` (only a decode sets it).
+  let n = "stream " & $stream & ": peek "
+  doAssert peeked.width == decoded.width,
+    n & "width " & $peeked.width & " decode " & $decoded.width
+  doAssert peeked.height == decoded.height,
+    n & "height " & $peeked.height & " decode " & $decoded.height
+  doAssert peeked.components == decoded.components,
+    n & "components " & $peeked.components & " decode " & $decoded.components
+  doAssert peeked.precision == decoded.precision,
+    n & "precision " & $peeked.precision & " decode " & $decoded.precision
+  doAssert peeked.adobeTransform == decoded.adobeTransform,
+    n & "adobeTransform " & $peeked.adobeTransform & " decode " & $decoded.adobeTransform
+  doAssert peeked.restartInterval == decoded.restartInterval,
+    n & "restartInterval " & $peeked.restartInterval & " decode " &
+      $decoded.restartInterval
+  doAssert peeked.colour == decoded.colour,
+    n & "colour " & $peeked.colour & " decode " & $decoded.colour
+  doAssert peeked.progressive == decoded.progressive,
+    n & "progressive " & $peeked.progressive & " decode " & $decoded.progressive
+  doAssert peeked.jfif == decoded.jfif,
+    n & "jfif " & $peeked.jfif & " decode " & $decoded.jfif
+  doAssert peeked.adobe == decoded.adobe,
+    n & "adobe " & $peeked.adobe & " decode " & $decoded.adobe
+  doAssert peeked.inverted == decoded.inverted,
+    n & "inverted " & $peeked.inverted & " decode " & $decoded.inverted
+  doAssert peeked.hSamp == decoded.hSamp,
+    n & "hSamp " & $peeked.hSamp & " decode " & $decoded.hSamp
+  doAssert peeked.vSamp == decoded.vSamp,
+    n & "vSamp " & $peeked.vSamp & " decode " & $decoded.vSamp
+  doAssert peeked.ids == decoded.ids,
+    n & "ids " & $peeked.ids & " decode " & $decoded.ids
+
 proc decodeCase(
     r: var Lcg, dec: var JpegDecoder, c: Case, i: int, tally: var Tally
 ): Digest =
-  ## Decodes `c` and digests all that came out.
+  ## Decodes `c`, checks the peek's headers against the decode, and digests what came out.
   var stream = c.data
   var tables: JpegTables
   var useTables = false
@@ -259,7 +297,6 @@ proc decodeCase(
       useTables = true
   let peeked = peekJpeg(stream, c.opts)
   result.add $peeked.status
-  result.add peeked.info
   var size =
     if peeked.status == jsOk:
       outputSize(peeked.info, c.opts.output)
@@ -284,6 +321,8 @@ proc decodeCase(
       res = decodeJpeg(dec, stream, mem.toOpenArray(0, size - 1), c.opts)
   for j in size ..< mem.len:
     doAssert mem[j] == 0xA5, "stream " & $i & ": wrote past the buffer"
+  if peeked.status == jsOk and res.written > 0:
+    checkPeekInfo(peeked.info, res.info, i)
   for v in [ord res.status, res.written, res.mcus, res.mcusTotal]:
     result.add $v
   result.add res.info
