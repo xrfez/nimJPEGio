@@ -4,9 +4,19 @@
 ##
 ## Seen to fail: the decoder's `dstLen < size` refusal removed ("decoded.written in 0 .. size");
 ## a byte written after the output slice ("wrote past the buffer").
+## Checking JpegDecoder in place of Huff failed at compile time.
+## Ending each prefix at size instead of size - 1 failed with an IndexDefect.
+
+import nimJPEGio
+
+static:
+  doAssert not declared(Huff)
+  doAssert not declared(BitReader)
+  doAssert not declared(runScan)
+  doAssert not compiles(default(JpegDecoder).planes)
+  doAssert not compiles(default(JpegTables).quant)
 
 import std/[algorithm, assertions, os]
-import nimJPEGio
 import utils/[jpegprobe, jpegwrite]
 
 const
@@ -156,6 +166,12 @@ proc main*() =
   let pool = poolOf(r)
   doAssert pool.len > 150
   exercise([])
+  for name in [
+    "grey_1x1_q75", "ycc420_17x33_q75", "progressive_420_7x5", "cmyk_17x9_q50"
+  ]:
+    let data = bytesOf(readFile(Dir / (name & ".jpg")))
+    for size in 0 .. data.len:
+      exercise(data.toOpenArray(0, size - 1))
   for stream in pool:
     exercise(stream)
   var dec: JpegDecoder
