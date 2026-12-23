@@ -14,9 +14,11 @@ const
 # `reducedLine`, `sample` and `transform` run without overflow and bounds checks.
 # `reducedIdct` has tested `dst`, `base` and `stride`: `side` is 1, 2 or 4, the
 # offset and stride are not negative, and the square fits. Coefficients are within
-# +-2^16. Weights are at most 2^15, so a column pass leaves at most 1246560 and a
-# row pass at most 185241 before the level shift. Both fit in int32; the int64
-# products fit in 64 bits. `-d:jpegChecked` builds these three with the checks on.
+# +-2^16. The absolute weights of a line sum to at most 77910 for side 4 and 85759
+# for side 2, so a column pass leaves at most 77910 * 2^16 shr 12 = 1246560 (side 2:
+# 686072) and a row pass 1246560 * 77910 shr 19 = 185241 (side 2: 56111) before the
+# level shift. Both fit in int32 and every sum in int64. `-d:jpegChecked` builds these
+# three with the checks on.
 when not defined(jpegChecked):
   {.push overflowChecks: off, boundChecks: off.}
   static:
