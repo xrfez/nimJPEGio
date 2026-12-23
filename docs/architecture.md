@@ -13,6 +13,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list decoder mod
 - `markers` walks segments and reads frame headers and standalone tables. Imports `tables` and `types`.
 - `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
 - `idct` transforms dequantised blocks into samples. It has no decoder imports.
+- `reducedidct` transforms an 8x8 block of dequantised coefficients directly into 4x4, 2x2 or 1x1 samples. It has no decoder imports.
 - `blocks` reads sequential and progressive coefficients from the entropy stream. Imports `bitreader`, `tables`, and `types`.
 - `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`, `idct`, and `types`.
 - `progressive` validates scan scripts, assembles coefficient planes, and transforms the completed blocks. Imports `bitreader`, `blocks`, `idct`, `tables`, and `types`.
@@ -40,6 +41,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
   `tests/data/jpeg/make.py` writes the fixtures.
 - `tests/tjpeglayout.nim` checks scaled geometry, full-size fixture parity, and buffer budgets.
 - `tests/tjpegidct.nim`: the 32-bit inverse DCT against the 64-bit one at its limit.
+- `tests/tjpegreducedidct.nim` checks the reduced transforms against cosine sums, a two-pass integer reference and averages of full-size samples.
 - `tests/tjpegparity.nim` compares 1,500 streams with `tests/data/jpeg/parity.txt`
   to catch changes in decode status, image metadata or output bytes.
 - `tests/tfuzzjpeg.nim` checks that decoder internals stay private. It runs generated
