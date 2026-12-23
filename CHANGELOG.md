@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-23)
 
-- `peekJpeg` reads through the first scan header and still reports accepted frames from cut streams. Peeks and decodes report JFIF, Adobe and restart interval information as of the first scan.
+- `peekJpeg` reads on to the first scan header, so JFIF, Adobe and restart interval segments
+  behind the frame header count and its `info` is what a decode reports. An accepted frame
+  stays accepted when the data after it is cut or damaged.
+- After a decode, `info` holds the facts of the first scan. Before, a segment between later
+  scans could change `colour`, `adobe`, `jfif`, `inverted` and `restartInterval`.
+- The source is split into modules. No name changed, and every decode gives the same bytes.
 
 ## 0.1.0 (2026-12-23)
 
