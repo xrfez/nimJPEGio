@@ -6,7 +6,9 @@ import ./types
 {.push raises: [].}
 
 type BitReader* = object
-  ## `cnt` bits of `bits` are valid; refill before using more, and keep `pos` in the input.
+  ## `bits` holds `cnt` bits; refill before using more, and keep `pos` in the input.
+  ## `fake` of them are zeros added after the end of the data: once `cnt < fake`, some
+  ## of those were used, and what was decoded from them does not count.
   bits*: uint64
   cnt*, fake*, pos*: int
   stop: bool

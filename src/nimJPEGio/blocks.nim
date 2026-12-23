@@ -7,8 +7,8 @@ import ./[bitreader, tables, types]
 
 # `readCoefBlock` runs without the compiler's overflow and bounds checks. It asks
 # for a refill when fewer than 32 bits remain, so 32 bits are held before each
-# symbol; every index is tested (`k <= 63`); the sums are of values below 2^40.
-# `-d:jpegChecked` builds it with the checks on.
+# symbol; every index is tested (`k <= 63`); a predictor stays below 2^42 and its
+# dequantised value below 2^58. `-d:jpegChecked` builds it with the checks on.
 when not defined(jpegChecked):
   {.push overflowChecks: off, boundChecks: off.}
 
@@ -77,9 +77,9 @@ when not defined(jpegChecked):
 # Their caller has tested `base >= 0` and `base + 64 <= store.len`, every index is
 # `base + k` with `k` in `ss..se` (`ss <= se <= 63`, tested in the scan header) or
 # `base`, the shifts are by `al <= 13` of 64-bit values below 2^42 (a sum of at most
-# 2^26 differences of 2^15), and the bit reader holds
-# at least 32 bits after a `decodeHuff` or a refill, which is more than a symbol's value
-# bits (15), an end-of-band run's bits (14) or one correction bit need.
+# 8195^2 differences below 2^15: the blocks of one component, padding included), and
+# the bit reader holds at least 32 bits before a symbol and 16 after it, enough for the
+# symbol's value bits (15), an end-of-band run's bits (14) or one correction bit.
 when not defined(jpegChecked):
   {.push overflowChecks: off, boundChecks: off.}
 

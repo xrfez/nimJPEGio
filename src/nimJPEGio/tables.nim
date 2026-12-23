@@ -8,7 +8,7 @@ import ./types
 privateAccess(JpegTables)
 
 func be16*(data: openArray[byte], p: int): int {.inline.} =
-  ## Needs `p + 1 < data.len`. Reads those two bytes as a big-endian integer.
+  ## Needs `0 <= p <= data.len - 2`. Reads those two bytes as a big-endian integer.
   (int(data[p]) shl 8) or int(data[p + 1])
 
 const Zigzag* = [
@@ -59,7 +59,7 @@ proc buildHuff(h: var Huff, counts: array[16, int], vals: openArray[byte]): bool
   result = true
 
 proc parseDht*(tabs: var JpegTables, data: openArray[byte], a, b: int): JpegStatus =
-  ## `a..<b` is the segment body, with `b <= data.len`. Reads DHT tables into `tabs`.
+  ## `a..<b` is the segment body, `0 <= a <= b <= data.len`. Reads DHT tables into `tabs`.
   var p = a
   result = jsOk
   while p < b and result == jsOk:
@@ -87,7 +87,8 @@ proc parseDht*(tabs: var JpegTables, data: openArray[byte], a, b: int): JpegStat
         p += total
 
 proc parseDqt*(tabs: var JpegTables, data: openArray[byte], a, b: int): JpegStatus =
-  ## `a..<b` is the segment body, with `b <= data.len`. Reads quantisation tables into `tabs`.
+  ## `a..<b` is the segment body, `0 <= a <= b <= data.len`. Reads quantisation
+  ## tables into `tabs`.
   var p = a
   result = jsOk
   while p < b and result == jsOk:
