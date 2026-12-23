@@ -8,6 +8,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list decoder mod
 
 - `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `markers`, `output`, `progressive`, `sequential`, and `types`.
 - `types` defines the API data types and shared decoder state. It has no decoder imports.
+- `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
 - `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
 - `markers` walks segments and reads frame headers and standalone tables. Imports `tables` and `types`.
 - `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
@@ -37,6 +38,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
 ## Tests
 - `tests/tjpegread.nim`: fixtures against libjpeg's samples, refusals, damaged streams.
   `tests/data/jpeg/make.py` writes the fixtures.
+- `tests/tjpeglayout.nim` checks scaled geometry, full-size fixture parity, and buffer budgets.
 - `tests/tjpegidct.nim`: the 32-bit inverse DCT against the 64-bit one at its limit.
 - `tests/tjpegparity.nim` compares 1,500 streams with `tests/data/jpeg/parity.txt`
   to catch changes in decode status, image metadata or output bytes.
