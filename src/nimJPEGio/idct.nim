@@ -1,4 +1,4 @@
-# ------------------------------------------------------------------ inverse DCT
+## `idct` transforms dequantised blocks into samples. It has no decoder imports.
 
 {.push raises: [].}
 
@@ -42,6 +42,7 @@ const
 # extremes of a very coarse table) takes the 64-bit code. Built with the checks on, the
 # adds and multiplies here are checked, which is the test of this argument.
 const FastIdctLimit* = 1173'i32
+  ## A coefficient beyond this absolute value must not go through `idctFast`.
 
 type V8 = array[8, int32]
 
@@ -135,7 +136,7 @@ proc idctFast*(
     {.pop.}
 
 proc wideColumns(coef: array[64, int32], ws: var array[64, int64]) {.inline.} =
-  ## Transforms columns into the intermediate workspace.
+  ## Transforms columns into the intermediate workspace. unchecked: see `idctWide` for the bounds
   when not defined(jpegChecked):
     {.push overflowChecks: off, boundChecks: off.}
   for c in 0 ..< 8:
@@ -195,7 +196,7 @@ proc wideColumns(coef: array[64, int32], ws: var array[64, int64]) {.inline.} =
 proc wideRows(
     ws: array[64, int64], dst: var openArray[byte], base, stride: int
 ) {.inline.} =
-  ## Transforms rows and applies the final level shift.
+  ## Transforms rows and applies the final level shift. unchecked: see `idctWide` for the bounds
   when not defined(jpegChecked):
     {.push overflowChecks: off, boundChecks: off.}
   for r in 0 ..< 8:

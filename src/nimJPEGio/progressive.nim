@@ -1,4 +1,5 @@
-# ------------------------------------------------------------------ progressive scans
+## `progressive` validates scan scripts, assembles coefficient planes, and transforms
+## the completed blocks. Imports `bitreader`, `blocks`, `idct`, `tables`, and `types`.
 
 import std/importutils
 import ./[bitreader, blocks, idct, tables, types]
@@ -94,7 +95,7 @@ proc beginProgressiveScan(d: var JpegDecoder, scan: ProgressiveScan) =
 proc markDcBlocks(
     d: var JpegDecoder, scan: ProgressiveScan, m: int, interleaved: bool
 ) =
-  # a block counts once its DC is known
+  ## A block counts once its DC is known.
   for si2 in 0 ..< scan.ns:
     let ci = scan.sc[si2]
     let hh =
@@ -119,9 +120,35 @@ proc markDcBlocks(
           Y = m div d.comps[ci].bw
         d.done[ci][Y * gridW + X] = true
 
+proc decodeAcBand(
+    r: var BitReader,
+    data: openArray[byte],
+    ac: Huff,
+    ss, se, ah, al: int,
+    eobrun: var int,
+    store: var openArray[int16],
+    base: int,
+): bool =
+  ## A block that ends in damaged or missing data keeps what it held; a first
+  ## scan's block inside an end-of-band run is not touched, so it needs no copy.
+  var saved: array[64, int16]
+  let snapped = not (ah == 0 and eobrun > 0)
+  if snapped:
+    copyMem(addr saved[0], addr store[base], sizeof(saved))
+  result =
+    if ah == 0:
+      decodeAcFirst(r, data, ac, ss, se, al, eobrun, store, base)
+    else:
+      decodeAcRefine(r, data, ac, ss, se, al, eobrun, store, base)
+  if not result or r.cnt < r.fake:
+    result = false
+    if snapped:
+      copyMem(addr store[base], addr saved[0], sizeof(saved))
+
 proc decodeProgressiveScan(
     d: var JpegDecoder, data: openArray[byte], scan: ProgressiveScan
 ): JpegStatus =
+  ## Decodes the scan's MCUs into the coefficient store.
   let ns = scan.ns
   let sc = scan.sc
   let dcSel = scan.dcSel
@@ -140,8 +167,6 @@ proc decodeProgressiveScan(
   var r = BitReader(pos: d.sosB)
   var pred: array[4, int64]
   var eobrun = 0
-  var saved: array[64, int16]
-  var snapped = false
   var rst = 0
   var m = 0
   result = jsOk
@@ -194,23 +219,18 @@ proc decodeProgressiveScan(
                 else:
                   decodeDcRefine(r, data, al, d.coefs[ci], base)
               else:
-                # a block that ends in damaged or missing data keeps what it held; a first
-                # scan's block inside an end-of-band run is not touched, so it needs no copy
-                snapped = not (ah == 0 and eobrun > 0)
-                if snapped:
-                  copyMem(addr saved[0], addr d.coefs[ci][base], sizeof(saved))
-                if ah == 0:
-                  good = decodeAcFirst(
-                    r, data, d.tabs.ac[acSel[0]], ss, se, al, eobrun, d.coefs[ci], base
-                  )
-                else:
-                  good = decodeAcRefine(
-                    r, data, d.tabs.ac[acSel[0]], ss, se, al, eobrun, d.coefs[ci], base
-                  )
-                if not good or r.cnt < r.fake:
-                  good = false
-                  if snapped:
-                    copyMem(addr d.coefs[ci][base], addr saved[0], sizeof(saved))
+                good = decodeAcBand(
+                  r,
+                  data,
+                  d.tabs.ac[acSel[0]],
+                  ss,
+                  se,
+                  ah,
+                  al,
+                  eobrun,
+                  d.coefs[ci],
+                  base,
+                )
         inc si
       if r.cnt < r.fake:
         result = if r.ended or r.code == 0xD9: jsTruncated else: jsDamaged

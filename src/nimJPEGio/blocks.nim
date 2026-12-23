@@ -1,9 +1,14 @@
-# ------------------------------------------------------------------ one block
+## `blocks` reads sequential and progressive coefficients from the entropy stream.
+## Imports `bitreader`, `tables`, and `types`.
 
 import ./[bitreader, tables, types]
 
 {.push raises: [].}
 
+# `readCoefBlock` runs without the compiler's overflow and bounds checks. It asks
+# for a refill when fewer than 32 bits remain, so 32 bits are held before each
+# symbol; every index is tested (`k <= 63`); the sums are of values below 2^40.
+# `-d:jpegChecked` builds it with the checks on.
 when not defined(jpegChecked):
   {.push overflowChecks: off, boundChecks: off.}
 

@@ -1,4 +1,4 @@
-# ------------------------------------------------------------------ upsampling
+## `upsampling` scales component planes to full-width rows. Imports `types`.
 
 import ./types
 

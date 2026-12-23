@@ -1,4 +1,4 @@
-# ------------------------------------------------------------------ colour
+## `colour` converts rows between colour models. It has no decoder imports.
 
 {.push raises: [].}
 

@@ -1,4 +1,4 @@
-# ------------------------------------------------------------------ bit reader
+## `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
 
 import std/endians
 import ./types
@@ -6,17 +6,17 @@ import ./types
 {.push raises: [].}
 
 type BitReader* = object
+  ## `cnt` bits of `bits` are valid; refill before using more, and keep `pos` in the input.
   bits*: uint64
   cnt*, fake*, pos*: int
   stop: bool
   ended*: bool
   code*: int ## the marker that stopped the reader
 
-# The bit reader and the block decoder run without the compiler's overflow and bounds
-# checks. `refill` leaves at least 57 bits, `readCoefBlock` asks for one when fewer
-# than 32 remain, a symbol takes at most 16 and a value at most 15 of them; every table
-# index is masked or tested (`idx < nvals`, `k <= 63`); the sums are of values below
-# 2^40. `-d:jpegChecked` builds them with the checks on.
+# The bit reader runs without the compiler's overflow and bounds checks.
+# `refill` leaves at least 57 bits; a symbol takes at most 16 and a value at
+# most 15 of them; every table index is masked or tested (`idx < nvals`).
+# `-d:jpegChecked` builds it with the checks on.
 when not defined(jpegChecked):
   {.push overflowChecks: off, boundChecks: off.}
 
@@ -120,6 +120,7 @@ when not defined(jpegChecked):
   {.pop.}
 
 type RestartStep* = enum
+  ## `rsOk`: the expected restart; `rsEnded`: end of data or EOI; `rsBad`: another marker.
   rsOk
   rsEnded
   rsBad

@@ -1,4 +1,5 @@
-# ------------------------------------------------------------------ marker walking
+## `markers` walks segments and reads frame headers and standalone tables.
+## Imports `tables` and `types`.
 
 import std/importutils
 import ./[tables, types]

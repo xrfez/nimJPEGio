@@ -1,4 +1,5 @@
-# ------------------------------------------------------------------ output
+## `output` writes rows to the caller's buffer and fills damaged regions.
+## Imports `colour`, `types`, and `upsampling`.
 
 import std/importutils
 import ./[colour, types, upsampling]

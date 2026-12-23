@@ -11,8 +11,7 @@
 ##
 ## It imports the internal IDCT module directly.
 ##
-## Seen to fail: without the internal IDCT module, the import fails to compile.
-## `FastIdctLimit` raised to 1174 (and to 1400): the checked build stops with
+## Seen to fail: `FastIdctLimit` raised to 1174 (and to 1400): the checked build stops with
 ## an overflow in the 32-bit pass, so the limit is tight; one constant of the 32-bit pass
 ## changed by one: "fast and wide differ".
 

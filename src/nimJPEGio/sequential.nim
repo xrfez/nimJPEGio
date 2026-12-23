@@ -1,4 +1,5 @@
-# ------------------------------------------------------------------ the scan
+## `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`,
+## `idct`, and `types`.
 
 import std/importutils
 import ./[bitreader, blocks, idct, types]
@@ -53,22 +54,19 @@ proc parseSequentialScan(
   scan.ns = ns
   result = jsOk
 
-template markSequentialMcu(
-    d: var JpegDecoder,
-    components: array[4, int],
-    count, m: int,
-    interleaved: static bool,
+proc markSequentialMcu(
+    d: var JpegDecoder, components: array[4, int], count, m: int, interleaved: bool
 ) =
   ## Marks the blocks only after the entire MCU decoded successfully.
   for i in 0 ..< count:
     let ci = components[i]
     let hh =
-      when interleaved:
+      if interleaved:
         d.comps[ci].h
       else:
         1
     let vv =
-      when interleaved:
+      if interleaved:
         d.comps[ci].v
       else:
         1
@@ -76,7 +74,7 @@ template markSequentialMcu(
     for by in 0 ..< vv:
       for bx in 0 ..< hh:
         var X, Y: int
-        when interleaved:
+        if interleaved:
           X = (m mod d.mcusX) * hh + bx
           Y = (m div d.mcusX) * vv + by
         else:
@@ -85,19 +83,17 @@ template markSequentialMcu(
         d.done[ci][Y * gridW + X] = true
 
 proc decodeSequentialScan(
-    d: var JpegDecoder,
-    data: openArray[byte],
-    scan: SequentialScan,
-    interleaved: static bool,
+    d: var JpegDecoder, data: openArray[byte], scan: SequentialScan
 ): JpegStatus =
-  ## The scan geometry is fixed, so each block loop uses one layout.
+  ## Decodes the scan's MCUs into the component planes.
   let ns = scan.ns
   let sc = scan.sc
   let dcSel = scan.dcSel
   let acSel = scan.acSel
   let qt = scan.qt
+  let interleaved = ns > 1
   let total =
-    when interleaved:
+    if interleaved:
       d.mcusX * d.mcusY
     else:
       d.comps[sc[0]].bw * d.comps[sc[0]].bh
@@ -123,12 +119,12 @@ proc decodeSequentialScan(
       while si < ns and good:
         let ci = sc[si]
         let hh =
-          when interleaved:
+          if interleaved:
             d.comps[ci].h
           else:
             1
         let vv =
-          when interleaved:
+          if interleaved:
             d.comps[ci].v
           else:
             1
@@ -137,7 +133,7 @@ proc decodeSequentialScan(
           for bx in 0 ..< hh:
             if good:
               var X, Y: int
-              when interleaved:
+              if interleaved:
                 X = (m mod d.mcusX) * hh + bx
                 Y = (m div d.mcusX) * vv + by
               else:
@@ -183,7 +179,4 @@ proc runScan*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
   d.started = true
   for i in 0 ..< scan.ns:
     d.comps[scan.sc[i]].scanned = true
-  if scan.ns > 1:
-    result = decodeSequentialScan(d, data, scan, true)
-  else:
-    result = decodeSequentialScan(d, data, scan, false)
+  result = decodeSequentialScan(d, data, scan)

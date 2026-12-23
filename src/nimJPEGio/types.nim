@@ -1,3 +1,5 @@
+## `types` defines the API data types and shared decoder state. It has no decoder imports.
+
 {.push raises: [].}
 
 const
@@ -7,8 +9,9 @@ const
     ## the bands and the bits finely a few hundred); the next one is refused with `jsBadScan`.
 
   FastBits* = 9
+    ## Mask an index into `Huff.fast` to this many bits, and hold at least that many.
 
-type Huff* = object
+type Huff* = object ## Index `vals` only below `nvals`, and only when `valid`.
   valid*: bool
   fast*: array[1 shl FastBits, uint16] ## length shl 8 or symbol; 0: longer than FastBits
   fastAc*: array[1 shl FastBits, int32]
@@ -121,6 +124,7 @@ type
 
 type
   Comp* = object
+    ## One frame component. Its plane is `stride` by `rows`, padded to whole MCUs.
     id*, h*, v*, tq*: int
     cw*, ch*: int ## size of the component's own samples
     bw*, bh*: int ## its own block grid (non-interleaved scans)
