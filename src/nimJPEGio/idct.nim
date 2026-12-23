@@ -1,4 +1,6 @@
-## `idct` transforms dequantised blocks into samples. It has no decoder imports.
+## `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
+
+import ./dctconsts
 
 {.push raises: [].}
 
@@ -11,23 +13,7 @@ func out8(v: int64): byte {.inline.} =
   else:
     byte(v + 128)
 
-func fix13(x: float): int64 {.compileTime.} =
-  int64(x * 8192.0 + 0.5)
-
-const
-  Pass1 = 2
-  F0298 = fix13(0.298631336)
-  F0390 = fix13(0.390180644)
-  F0541 = fix13(0.541196100)
-  F0765 = fix13(0.765366865)
-  F0899 = fix13(0.899976223)
-  F1175 = fix13(1.175875602)
-  F1501 = fix13(1.501321110)
-  F1847 = fix13(1.847759065)
-  F1961 = fix13(1.961570560)
-  F2053 = fix13(2.053119869)
-  F2562 = fix13(2.562915447)
-  F3072 = fix13(3.072711026)
+const Pass1 = 2
 
 # The fast transform. The two passes of the transform below on 32-bit lanes: `V8` holds
 # one value for each of 8 columns (or rows), every statement is a loop over its 8 lanes,
