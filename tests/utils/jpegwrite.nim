@@ -348,14 +348,26 @@ proc codeScan(e: var Enc, sc: Scan) =
 
 # ------------------------------------------------------------------ transform
 
+func cosSixteenth(k: int): float =
+  ## `cos(k * PI / 16)` for `k >= 0` from literals: the C library's `cos` may differ in
+  ## the last bit between systems, and a stream made here must not.
+  const Quarter = [
+    1.0, 0.9807852804032304, 0.9238795325112867, 0.8314696123025452, 0.7071067811865476,
+    0.5555702330196022, 0.3826834323650898, 0.1950903220161283, 0.0,
+  ]
+  let a = min(k mod 32, 32 - k mod 32)
+  if a <= 8:
+    Quarter[a]
+  else:
+    -Quarter[16 - a]
+
 proc transform(e: var Enc, pix: openArray[byte]) =
   let sp = e.spec
   var cm: array[8, array[8, float]]
   for u in 0 .. 7:
     for x in 0 .. 7:
       cm[u][x] =
-        (if u == 0: 1.0 / sqrt(2.0) else: 1.0) * 0.5 *
-        cos(float(2 * x + 1) * float(u) * PI / 16.0)
+        (if u == 0: 1.0 / sqrt(2.0) else: 1.0) * 0.5 * cosSixteenth((2 * x + 1) * u)
   let scale =
     if sp.quality < 50:
       5000 div max(sp.quality, 1)

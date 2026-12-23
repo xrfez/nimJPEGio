@@ -38,6 +38,9 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegread.nim`: fixtures against libjpeg's samples, refusals, damaged streams.
   `tests/data/jpeg/make.py` writes the fixtures.
 - `tests/tjpegidct.nim`: the 32-bit inverse DCT against the 64-bit one at its limit.
-- `tests/tfuzzjpeg.nim`: generated and damaged streams through the probe of
+- `tests/tjpegparity.nim` compares 1,500 streams with `tests/data/jpeg/parity.txt`
+  to catch changes in decode status, image metadata or output bytes.
+- `tests/tfuzzjpeg.nim` checks that decoder internals stay private. It runs generated
+  and damaged streams and every prefix of four fixtures through the probe in
   `tests/utils/jpegprobe.nim`, which the libFuzzer target `tests/fuzz/fjpeg.nim` shares.
 - `tests/treadme.nim`: compiles and runs the README's example.
