@@ -70,7 +70,7 @@ proc markSequentialMcu(
         d.comps[ci].v
       else:
         1
-    let gridW = d.comps[ci].stride div 8
+    let gridW = d.comps[ci].gridW
     for by in 0 ..< vv:
       for bx in 0 ..< hh:
         var X, Y: int
@@ -128,7 +128,7 @@ proc decodeSequentialScan(
             d.comps[ci].v
           else:
             1
-        let gridW = d.comps[ci].stride div 8
+        let gridW = d.comps[ci].gridW
         for by in 0 ..< vv:
           for bx in 0 ..< hh:
             if good:
@@ -148,18 +148,14 @@ proc decodeSequentialScan(
                 pred[si],
                 coef,
               )
-              if k < 0 or X >= gridW or Y * 8 >= d.comps[ci].rows:
+              if k < 0 or X >= gridW or Y >= d.comps[ci].gridH:
                 good = false
                 for i in 0 ..< 64:
                   coef[i] = 0
               else:
-                idct(
-                  coef,
-                  d.planes[ci],
-                  Y * 8 * d.comps[ci].stride + X * 8,
-                  d.comps[ci].stride,
-                  k == 0,
-                )
+                let stride = d.comps[ci].stride
+                let base = (Y * stride + X) * d.comps[ci].side
+                idct(coef, d.planes[ci], base, stride, k == 0)
         inc si
       if r.cnt < r.fake:
         result = if r.ended or r.code == 0xD9: jsTruncated else: jsDamaged

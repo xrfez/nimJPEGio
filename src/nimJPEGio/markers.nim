@@ -44,6 +44,31 @@ func defaultColour(info: JpegInfo): JpegColour =
     else:
       result = jcYcck
 
+proc setGeometry(d: var JpegDecoder, hmax, vmax: int) =
+  ## Count source blocks before rounding the visible sample dimensions.
+  let w = d.info.width
+  let h = d.info.height
+  let srcMcuW = 8 * hmax
+  let srcMcuH = 8 * vmax
+  d.mcusX = (w + srcMcuW - 1) div srcMcuW
+  d.mcusY = (h + srcMcuH - 1) div srcMcuH
+  let side = 8
+  d.outW = w
+  d.outH = h
+  d.mcuW = side * hmax
+  d.mcuH = side * vmax
+  for i in 0 ..< d.ncomp:
+    let c = addr d.comps[i]
+    c.bw = (w * c.h + srcMcuW - 1) div srcMcuW
+    c.bh = (h * c.v + srcMcuH - 1) div srcMcuH
+    c.gridW = d.mcusX * c.h
+    c.gridH = d.mcusY * c.v
+    c.side = side
+    c.cw = (w * c.h * c.side + srcMcuW - 1) div srcMcuW
+    c.ch = (h * c.v * c.side + srcMcuH - 1) div srcMcuH
+    c.stride = c.gridW * c.side
+    c.rows = c.gridH * c.side
+
 proc parseSof(
     d: var JpegDecoder, data: openArray[byte], a, b, marker: int
 ): JpegStatus =
@@ -92,21 +117,7 @@ proc parseSof(
     hmax = max(hmax, hs)
     vmax = max(vmax, vs)
   d.ncomp = nf
-  d.hmax = hmax
-  d.vmax = vmax
-  d.mcusX = (w + 8 * hmax - 1) div (8 * hmax)
-  d.mcusY = (h + 8 * vmax - 1) div (8 * vmax)
-  for i in 0 ..< nf:
-    let c = addr d.comps[i]
-    c.cw = (w * c.h + hmax - 1) div hmax
-    c.ch = (h * c.v + vmax - 1) div vmax
-    c.bw = (c.cw + 7) div 8
-    c.bh = (c.ch + 7) div 8
-    c.stride = d.mcusX * c.h * 8
-    c.rows = d.mcusY * c.v * 8
-  d.info.width = w
-  d.info.height = h
-  d.info.components = nf
+  setGeometry(d, hmax, vmax)
   d.info.precision = 8
   d.info.progressive = marker == 0xC2
   d.hasFrame = true

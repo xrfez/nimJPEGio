@@ -128,9 +128,11 @@ type
   Comp* = object
     ## One frame component. Its plane is `stride` by `rows`, padded to whole MCUs.
     id*, h*, v*, tq*: int
-    cw*, ch*: int ## size of the component's own samples
-    bw*, bh*: int ## its own block grid (non-interleaved scans)
-    stride*, rows*: int ## the plane, padded to whole MCUs
+    bw*, bh*: int ## source blocks in a non-interleaved scan
+    gridW*, gridH*: int ## source blocks padded to whole MCUs
+    side*: int ## samples along one side of a transformed block
+    cw*, ch*: int ## visible samples
+    stride*, rows*: int ## padded samples, gridW * side by gridH * side
     scanned*: bool
 
   JpegDecoder* = object
@@ -144,7 +146,9 @@ type
     sosA, sosB: int
     hasFrame, eoi, sawEoi, started: bool
     ri: int
-    ncomp, hmax, vmax, mcusX, mcusY: int
+    ncomp, mcusX, mcusY: int
+    outW, outH: int ## picture size in output pixels
+    mcuW, mcuH: int ## one whole MCU in output pixels
     comps: array[4, Comp]
     planes: array[4, seq[byte]]
     done: array[4, seq[bool]]

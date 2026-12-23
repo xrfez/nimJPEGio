@@ -104,10 +104,52 @@ proc pack(
     else:
       interleave3(rows[0], rows[g], rows[2 * g], dst, o, w)
 
+proc countGoodMcus(d: var JpegDecoder, anyBad: var bool): int =
+  d.valid.setLen(d.mcusX * d.mcusY)
+  d.rowValid.setLen(d.mcusY)
+  result = 0
+  anyBad = false
+  for my in 0 ..< d.mcusY:
+    d.rowValid[my] = true
+    for mx in 0 ..< d.mcusX:
+      var good = true
+      for i in 0 ..< d.ncomp:
+        let c = d.comps[i]
+        for by in 0 ..< c.v:
+          for bx in 0 ..< c.h:
+            if not d.done[i][(my * c.v + by) * c.gridW + mx * c.h + bx]:
+              good = false
+      d.valid[my * d.mcusX + mx] = good
+      if good:
+        inc result
+      else:
+        d.rowValid[my] = false
+        anyBad = true
+
+proc prepareRows(d: var JpegDecoder): array[4, int] =
+  ## Compare samples per MCU with output pixels per MCU before edge rounding.
+  for i in 0 ..< d.ncomp:
+    let c = d.comps[i]
+    let sw = c.h * c.side
+    let sh = c.v * c.side
+    d.rows[i].setLen(d.outW + c.side)
+    if sw == d.mcuW and sh == d.mcuH:
+      result[i] = KindCopy
+    elif d.opts.fancy and d.mcuW == 2 * sw and d.mcuH == sh and c.cw > 2:
+      result[i] = KindH2V1
+    elif d.opts.fancy and d.mcuW == 2 * sw and d.mcuH == 2 * sh and c.cw > 2:
+      result[i] = KindH2V2
+    elif d.opts.fancy and d.mcuW == sw and d.mcuH == 2 * sh:
+      result[i] = KindH1V2
+    else:
+      result[i] = KindRepeat
+      d.xmaps[i].setLen(d.outW)
+      for x in 0 ..< d.outW:
+        d.xmaps[i][x] = int32(min((x * sw) div d.mcuW, c.cw - 1))
+
 proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
-  ## Writes the whole picture into `dst`; returns the number of good MCUs.
-  let w = d.info.width
-  let h = d.info.height
+  ## Writes the whole picture into `dst` and returns the number of good MCUs.
+  let w = d.outW
   let n = d.ncomp
   let chans =
     case d.opts.output
@@ -116,50 +158,12 @@ proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
     of joRgb: 3
     else: 4
   let rowBytes = w * chans
-  # which MCUs decoded fully
-  d.valid.setLen(d.mcusX * d.mcusY)
-  d.rowValid.setLen(d.mcusY)
-  result = 0
-  var anyBad = false
-  for my in 0 ..< d.mcusY:
-    d.rowValid[my] = true
-    for mx in 0 ..< d.mcusX:
-      var good = true
-      for i in 0 ..< n:
-        let c = d.comps[i]
-        let gw = c.stride div 8
-        for by in 0 ..< c.v:
-          for bx in 0 ..< c.h:
-            if not d.done[i][(my * c.v + by) * gw + mx * c.h + bx]:
-              good = false
-      d.valid[my * d.mcusX + mx] = good
-      if good:
-        inc result
-      else:
-        d.rowValid[my] = false
-        anyBad = true
-  var kinds: array[4, int]
-  for i in 0 ..< n:
-    d.rows[i].setLen(w + 8)
-    let c = d.comps[i]
-    if c.h == d.hmax and c.v == d.vmax:
-      kinds[i] = KindCopy
-    elif d.opts.fancy and d.hmax == 2 * c.h and d.vmax == c.v and c.cw > 2:
-      kinds[i] = KindH2V1
-    elif d.opts.fancy and d.hmax == 2 * c.h and d.vmax == 2 * c.v and c.cw > 2:
-      kinds[i] = KindH2V2
-    elif d.opts.fancy and d.hmax == c.h and d.vmax == 2 * c.v:
-      kinds[i] = KindH1V2
-    else:
-      kinds[i] = KindRepeat
-      d.xmaps[i].setLen(w)
-      for x in 0 ..< w:
-        d.xmaps[i][x] = int32(min((x * c.h) div d.hmax, c.cw - 1))
+  var anyBad: bool
+  result = countGoodMcus(d, anyBad)
+  let kinds = prepareRows(d)
   let model = d.model
   let stored = d.opts.output == joStored
-  let mcuW = 8 * d.hmax
-  let mcuH = 8 * d.vmax
-  for y in 0 ..< h:
+  for y in 0 ..< d.outH:
     for i in 0 ..< n:
       var wrote = false
       if anyBad and kinds[i] >= KindH2V1 and kinds[i] <= KindH1V2:
@@ -167,7 +171,7 @@ proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
           upsampleGuarded(d.comps[i], d.planes[i], d.done[i], y, kinds[i], d.rows[i])
       else:
         wrote = upsampleRow(
-          d.comps[i], d.planes[i], d.xmaps[i], d.vmax, w, y, kinds[i], d.rows[i]
+          d.comps[i], d.planes[i], d.xmaps[i], d.mcuH, w, y, kinds[i], d.rows[i]
         )
       if not wrote:
         for j in 0 ..< d.rows[i].len:
@@ -186,12 +190,12 @@ proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
         cmykToRgb(d.rows[0], d.rows[1], d.rows[2], d.rows[3], w, d.inverted)
         cur = jcRgb
     pack(d.rows, n, cur, d.opts.output, w, dst, y * rowBytes)
-    let my = y div mcuH
+    let my = y div d.mcuH
     if my < d.mcusY and not d.rowValid[my]:
       for mx in 0 ..< d.mcusX:
         if not d.valid[my * d.mcusX + mx]:
-          let x0 = mx * mcuW
-          let x1 = min(w, x0 + mcuW)
+          let x0 = mx * d.mcuW
+          let x1 = min(w, x0 + d.mcuW)
           let o = y * rowBytes
           if x0 < x1 and o + x1 * chans <= dst.len:
             for x in x0 ..< x1:
