@@ -289,6 +289,7 @@ proc targetOf(req: string): string =
     stops.incl '@'
   for i, ch in result:
     if ch in stops or i == tildeVersion:
+      # not `return result[0 ..< i]`: Nim 2.4.2 leaks the old string then
       result.setLen(i)
       break
 
