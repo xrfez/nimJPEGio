@@ -1,0 +1,160 @@
+## `types` defines the API data types and shared decoder state. It has no decoder imports.
+
+{.push raises: [].}
+
+const
+  MaxProgressiveScans* = 500
+    ## The default of `JpegOptions.maxScans`: the most scans a progressive stream may have
+    ## (libjpeg's default script has 10 for colour and 6 for grey, a script that splits
+    ## the bands and the bits finely a few hundred); the next one is refused with `jsBadScan`.
+
+  FastBits* = 9
+    ## Mask an index into `Huff.fast` to this many bits, and hold at least that many.
+
+type Huff* = object ## Index `vals` only below `nvals`, and only when `valid`.
+  valid*: bool
+  fast*: array[1 shl FastBits, uint16] ## length shl 8 or symbol; 0: longer than FastBits
+  fastAc*: array[1 shl FastBits, int32]
+    ## for an AC table: the code and its value bits together when they fit in FastBits,
+    ## as `value shl 8 or run shl 4 or bits taken` (the value already extended, never 0);
+    ## 0: the general path
+  maxcode*: array[17, int32] ## last code of each length, -1 when none
+  mincode*: array[17, int32]
+  valptr*: array[17, int32]
+  vals*: array[256, uint8]
+  nvals*: int
+
+type
+  JpegStatus* = enum
+    jsOk ## the whole picture decoded
+    jsDamaged ## the scan data is invalid after `JpegResult.mcus` good MCUs
+    jsTruncated ## the data ends before the picture is complete
+    jsNotJpeg ## the data does not start with an SOI marker
+    jsBadMarker ## a marker, a segment length or an order of segments is invalid
+    jsBadFrame ## the frame header is invalid (a zero width, duplicate ids, ...)
+    jsBadTable ## a DQT or DHT segment is invalid (over-subscribed codes, a bad length)
+    jsMissingTable ## a scan names a quantisation or Huffman table that was never defined
+    jsBadScan
+      ## a scan header names a missing or repeated component or too many blocks, or
+      ## (progressive) breaks the scan script rules or is beyond the scan limit
+    jsNoScan ## the stream ends before any scan
+    jsNoFrame ## the stream ends, or a scan starts, before a frame header
+    jsArithmetic ## arithmetic coding: not supported
+    jsLossless ## lossless coding: not supported
+    jsHierarchical ## a hierarchical or differential frame: not supported
+    jsPrecision ## a sample precision other than 8 bits
+    jsDnl ## the frame height is zero (defined by a DNL marker): not supported
+    jsComponents ## a component count other than 1, 3 or 4
+    jsBadSampling ## a sampling factor outside 1..4
+    jsTooLarge ## the frame is above the caller's width, height or sample limit
+    jsBufferSize ## the caller's buffer is smaller than the picture
+    jsBadColour ## the stated colour model or output does not fit the components
+
+  JpegColour* = enum
+    jcDefault ## (an option only) use the default rule; never reported in `JpegInfo`
+    jcGrey ## one component
+    jcYCbCr ## three components, luma and two chroma
+    jcRgb ## three components, red green blue
+    jcCmyk ## four components, cyan magenta yellow black
+    jcYcck ## four components, YCbCr of the CMY part and black
+
+  JpegInverted* = enum
+    jiAuto ## inverted when the stream has an Adobe segment (four components)
+    jiYes ## the four components are stored as 255 minus the ink
+    jiNo ## the four components are ink amounts
+
+  JpegOutput* = enum
+    joStored ## the components as stored: 1, 3 or 4 samples per pixel
+    joGrey ## one sample per pixel
+    joRgb ## three samples per pixel
+    joRgba ## four samples per pixel, the last 255 (`fillAlpha` in filled MCUs)
+    joCmyk ## four samples per pixel (CMYK or YCCK streams only), as stored
+
+  JpegOptions* = object ## What to decode into and the limits that guard it.
+    output*: JpegOutput = joStored ## the layout of the output samples
+    colour*: JpegColour = jcDefault ## the colour model, or `jcDefault` for the rule
+    maxWidth*: int = 65535 ## frames wider than this are refused (`jsTooLarge`)
+    maxHeight*: int = 65535 ## frames higher than this are refused
+    maxSamples*: int = 1 shl 26
+      ## largest `width * height * components` accepted, and
+      ## largest `width * height * output channels`
+    fill*: byte = 0
+      ## the value of every colour sample of an MCU that could not be decoded
+    fillAlpha*: byte = 0 ## the alpha of such an MCU in `joRgba` (0: transparent)
+    inverted*: JpegInverted = jiAuto
+      ## whether four-component samples are stored inverted
+    fancy*: bool = true ## triangle upsampling where it applies; false: replication
+    maxScans*: int = MaxProgressiveScans
+      ## most scans of a progressive stream (`jsBadScan` beyond)
+
+  JpegInfo* = object ## What the headers say, without decoding the picture.
+    width*, height*: int ## the picture's size in pixels
+    components*: int ## 1, 3 or 4
+    precision*: int ## bits per sample (8)
+    hSamp*, vSamp*: array[4, int]
+      ## sampling factors per component (first `components` used)
+    ids*: array[4, int] ## component identifiers as in the frame header
+    progressive*: bool ## the frame is progressive (SOF2)
+    incomplete*: bool
+      ## progressive, set by a decode: the script ended before every
+      ## coefficient reached its last bit (a coarser picture)
+    jfif*: bool ## a JFIF segment was seen
+    adobe*: bool ## an Adobe APP14 segment was seen
+    adobeTransform*: int ## its transform byte (0 when `adobe` is false)
+    inverted*: bool
+      ## the four components are stored inverted (CMYK with an Adobe segment)
+    colour*: JpegColour ## the colour model by the default rule
+    restartInterval*: int ## MCUs between restart markers (0: none) as far as read
+
+  JpegResult* = object ## The outcome of a peek or a decode.
+    status*: JpegStatus ## what stopped it, or no problem; `describe` words it
+    info*: JpegInfo ## valid once the frame header has been read
+    written*: int
+      ## bytes of the buffer holding a picture (0: the buffer was not touched)
+    mcus*: int ## MCUs decoded without a fault
+    mcusTotal*: int ## MCUs in the picture
+
+  JpegTables* = object
+    ## Quantisation and Huffman tables, read from a tables-only stream or
+    ## carried over from earlier. A default value holds no table.
+    quant: array[4, array[64, uint16]] # in zigzag order
+    hasQuant: array[4, bool]
+    dc: array[4, Huff]
+    ac: array[4, Huff]
+
+type
+  Comp* = object
+    ## One frame component. Its plane is `stride` by `rows`, padded to whole MCUs.
+    id*, h*, v*, tq*: int
+    cw*, ch*: int ## size of the component's own samples
+    bw*, bh*: int ## its own block grid (non-interleaved scans)
+    stride*, rows*: int ## the plane, padded to whole MCUs
+    scanned*: bool
+
+  JpegDecoder* = object
+    ## Scratch memory for decoding many pictures one after the other (tiles of
+    ## a TIFF): the planes and row buffers are kept and grown as needed, so
+    ## decodes after the first of a size allocate nothing. Use one per thread.
+    tabs: JpegTables
+    info: JpegInfo
+    opts: JpegOptions
+    pos: int
+    sosA, sosB: int
+    hasFrame, eoi, sawEoi, started: bool
+    ri: int
+    ncomp, hmax, vmax, mcusX, mcusY: int
+    comps: array[4, Comp]
+    planes: array[4, seq[byte]]
+    done: array[4, seq[bool]]
+    model: JpegColour
+    peeking: bool
+    inverted: bool
+    rows: array[4, seq[byte]]
+    xmaps: array[4, seq[int32]]
+    valid, rowValid: seq[bool]
+    coefs: array[4, seq[int16]] ## progressive: quantised coefficients, zigzag order
+    coefAl: array[4, array[64, int8]]
+      ## progressive: point transform reached, -1 none yet
+    pquant: array[4, array[64, uint16]] ## progressive: quantisation tables as first used
+    pquantSet: array[4, bool]
+    scans: int ## progressive: scans accepted so far
