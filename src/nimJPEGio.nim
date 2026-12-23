@@ -391,9 +391,10 @@ proc decodeJpeg*(
   ## `outputSize` bytes (`jsBufferSize` otherwise; nothing is written). A
   ## picture that decodes only in part still fills the whole picture area (see
   ## the module description); `result.written` is 0 when no picture was
-  ## started. The result's `info` is valid from the frame header on. `dec`
-  ## keeps its memory between calls, so decoding many pictures of one size
-  ## allocates only the first time.
+  ## started. The result's `info` is valid from the frame header on. It reports
+  ## JFIF, Adobe, colour, inversion and restart interval information at the
+  ## first scan header. `dec` keeps its memory between calls, so decoding many
+  ## pictures of one size allocates only the first time.
   decodeImpl(dec, data, tables, dst, opts)
 
 proc decodeJpeg*(

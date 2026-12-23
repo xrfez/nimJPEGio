@@ -69,6 +69,9 @@
 ## let JFIF through after a bad segment. Keeping the walk going after SOS
 ## lost the first scan, and keeping it going after an error hid a bad table.
 ## Accepting a second SOF replaced the first frame.
+## Letting later scans update Adobe, JFIF or the reported restart interval
+## made decode disagree with peek. Ignoring a later DRI during decoding
+## accepted a scan that lacked the restart markers it required.
 ##
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
@@ -346,6 +349,52 @@ proc testPeekCutFrame() =
     badFrame[sof + 4] = 12
     doAssert peekJpeg(badFrame).status == jsPrecision
 
+proc testFirstScanInfo() =
+  block decode_reports_first_scan_markers:
+    let jfif = headerSegment(fixture("ycc444_7x5_q75"), 0xE0)
+    let adobeRgb = headerSegment(fixture("cmyk_17x9_q50"), 0xEE)
+    let adobeYcck = headerSegment(fixture("ycck_32x24_q90"), 0xEE)
+    let restart = @[0xFF'u8, 0xDD, 0, 4, 0, 100]
+    let opts = JpegOptions(output: joRgb)
+    var dec: JpegDecoder
+    for (name, adobe) in [
+      ("progressive_64x48", adobeRgb),
+      ("enc_420_nonint_35x19", adobeRgb),
+      ("progressive_cmyk_32x24", adobeYcck),
+    ]:
+      let d = dropSegment(dropSegment(fixture(name), 0xE0), 0xEE)
+      let (full, pixels) = decodeFull(d, opts)
+      doAssert full.ok and not full.info.jfif and not full.info.adobe, name
+      let at = scanSpans(d)[0].stop
+      for (marker, segment) in [("Adobe", adobe), ("JFIF", jfif), ("DRI", restart)]:
+        let stream = d[0 ..< at] & segment & d[at ..< d.len]
+        let p = peekJpeg(stream)
+        let (r, buf) = decodeFull(stream, opts)
+        doAssert r.info == p.info, name & ": decode reported a late " & marker
+        doAssert r == full and buf == pixels,
+          name & ": " & marker & " changed the decode"
+
+        let (tableStream, image) = splitTables(stream)
+        var tables: JpegTables
+        doAssert readJpegTables(tableStream, tables) == jsOk
+        let (shared, sharedPixels) =
+          decode(image, opts, pixels.len, tables, useTables = true)
+        doAssert shared == r and sharedPixels == pixels, name
+        var dst = newSeq[byte](pixels.len)
+        doAssert decodeJpeg(dec, stream, dst, opts) == r and dst == pixels, name
+        doAssert decodeJpeg(dec, image, tables, dst, opts) == r and dst == pixels, name
+
+  block late_dri_governs_next_scan:
+    for name in ["progressive_64x48", "enc_420_nonint_35x19"]:
+      let d = fixture(name)
+      let at = scanSpans(d)[0].stop
+      # The next scan has several MCUs and carries no restart markers.
+      let restartEach = @[0xFF'u8, 0xDD, 0, 4, 0, 1]
+      let stream = d[0 ..< at] & restartEach & d[at ..< d.len]
+      let (r, _) = decodeFull(stream, JpegOptions())
+      doAssert r.status == jsDamaged, name & ": late DRI did not govern the next scan"
+      doAssert r.info.restartInterval == 0, name & ": decode reported a late DRI"
+
 proc main*() =
   # ---------------------------------------------------------------- the fixtures
 
@@ -496,6 +545,8 @@ proc main*() =
 
   testPeekMarkers()
   testPeekCutFrame()
+
+  testFirstScanInfo()
 
   block refusals:
     let base = fixture("ycc420_64x48_q75")

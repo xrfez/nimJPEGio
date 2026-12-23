@@ -144,15 +144,17 @@ proc readSegment(d: var JpegDecoder, data: openArray[byte], m: int): JpegStatus 
         if len != 4:
           result = jsBadMarker
         else:
+          # Later scans use the new interval even after info is final.
           d.ri = be16(data, a)
       of 0xE0:
-        if b - a >= 14 and data[a] == byte('J') and data[a + 1] == byte('F') and
-            data[a + 2] == byte('I') and data[a + 3] == byte('F') and data[a + 4] == 0:
+        if d.sosB == 0 and b - a >= 14 and data[a] == byte('J') and
+            data[a + 1] == byte('F') and data[a + 2] == byte('I') and
+            data[a + 3] == byte('F') and data[a + 4] == 0:
           d.info.jfif = true
       of 0xEE:
-        if b - a >= 12 and data[a] == byte('A') and data[a + 1] == byte('d') and
-            data[a + 2] == byte('o') and data[a + 3] == byte('b') and
-            data[a + 4] == byte('e'):
+        if d.sosB == 0 and b - a >= 12 and data[a] == byte('A') and
+            data[a + 1] == byte('d') and data[a + 2] == byte('o') and
+            data[a + 3] == byte('b') and data[a + 4] == byte('e'):
           d.info.adobe = true
           d.info.adobeTransform = int(data[a + 11])
       of 0xC0, 0xC1, 0xC2:
@@ -180,6 +182,7 @@ proc walk*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
   ## Reads segments from `d.pos` through the next scan header (`d.sosA`..`d.sosB`)
   ## or until the end of the image (`d.eoi`) or a segment error.
   result = jsOk
+  let beforeFirstScan = d.sosB == 0
   var stop = false
   while not stop:
     let m = nextMarker(data, d.pos)
@@ -195,7 +198,8 @@ proc walk*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
     else:
       result = readSegment(d, data, m)
       stop = result != jsOk or m == 0xDA
-  finishInfo(d)
+  if beforeFirstScan:
+    finishInfo(d)
 
 proc readJpegTables*(data: openArray[byte], tables: var JpegTables): JpegStatus =
   ## Reads a tables-only stream (SOI, DQT and DHT segments, EOI; as in a TIFF's
