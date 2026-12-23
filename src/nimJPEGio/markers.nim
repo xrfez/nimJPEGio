@@ -118,6 +118,8 @@ proc finishInfo(d: var JpegDecoder) =
   d.info.restartInterval = d.ri
 
 proc readSegment(d: var JpegDecoder, data: openArray[byte], m: int): JpegStatus =
+  ## Reads the segment of marker `m` and moves `d.pos` past it. `d.sosB` is 0 until the
+  ## first scan header: what comes later is not reported in `d.info`.
   let remaining = data.len - d.pos
   if remaining < 2:
     result = jsTruncated

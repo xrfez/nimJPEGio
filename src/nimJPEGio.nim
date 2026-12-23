@@ -230,7 +230,10 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
   ## Reads through the first scan header without decoding samples. Once the
   ## frame and output options are accepted, a cut or damaged stream returns
   ## `jsOk` with the first frame and any JFIF, Adobe and restart interval
-  ## information read so far.
+  ## information read so far; `colour` and `inverted` follow from it, so on a cut
+  ## stream they may differ from a decode of the whole file.
+  ## A progressive stream gives `jsOk` (and `info.progressive`); the kinds that
+  ## are not supported give their own status.
   ## Checks the frame, limits, output and colour model of `opts` as `decodeJpeg`
   ## does. A frame refused for its size still reports its claimed width, height
   ## and component count.
