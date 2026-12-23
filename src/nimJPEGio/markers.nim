@@ -117,10 +117,74 @@ proc finishInfo(d: var JpegDecoder) =
   d.info.colour = defaultColour(d.info)
   d.info.restartInterval = d.ri
 
+proc readSegment(d: var JpegDecoder, data: openArray[byte], m: int): JpegStatus =
+  ## Reads the segment of marker `m` and moves `d.pos` past it. `d.sosB` is 0 until the
+  ## first scan header: what comes later is not reported in `d.info`.
+  let remaining = data.len - d.pos
+  if remaining < 2:
+    result = jsTruncated
+  else:
+    let len = be16(data, d.pos)
+    if len < 2:
+      result = jsBadMarker
+    elif len > remaining:
+      result = jsTruncated
+    else:
+      let a = d.pos + 2
+      let b = d.pos + len
+      d.pos = b
+      result = jsOk
+      case m
+      of 0xC4, 0xDB:
+        if not (d.peeking and d.hasFrame):
+          result =
+            if m == 0xC4:
+              parseDht(d.tabs, data, a, b)
+            else:
+              parseDqt(d.tabs, data, a, b)
+      of 0xDD:
+        if len != 4:
+          result = jsBadMarker
+        else:
+          # Later scans use the new interval even after info is final.
+          d.ri = be16(data, a)
+      of 0xE0:
+        if d.sosB == 0 and b - a >= 14 and data[a] == byte('J') and
+            data[a + 1] == byte('F') and data[a + 2] == byte('I') and
+            data[a + 3] == byte('F') and data[a + 4] == 0:
+          d.info.jfif = true
+      of 0xEE:
+        if d.sosB == 0 and b - a >= 12 and data[a] == byte('A') and
+            data[a + 1] == byte('d') and data[a + 2] == byte('o') and
+            data[a + 3] == byte('b') and data[a + 4] == byte('e'):
+          d.info.adobe = true
+          d.info.adobeTransform = int(data[a + 11])
+      of 0xC0, 0xC1, 0xC2:
+        result = parseSof(d, data, a, b, m)
+      of 0xC9, 0xCA, 0xCC:
+        result = jsArithmetic
+      of 0xC3, 0xCB:
+        result = jsLossless
+      of 0xC5, 0xC6, 0xC7, 0xCD, 0xCE, 0xCF, 0xDE, 0xDF:
+        result = jsHierarchical
+      of 0xDC:
+        result = jsDnl
+      of 0xC8, 0x02 .. 0xBF:
+        result = jsBadMarker
+      of 0xDA:
+        if not d.hasFrame:
+          result = jsNoFrame
+        else:
+          d.sosA = a
+          d.sosB = b
+      else:
+        discard # APPn, COM, JPGn: skipped
+
 proc walk*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
-  ## Reads segments from `d.pos` up to a scan header (`d.sosA`..`d.sosB`), an end
-  ## of image (`d.eoi`), or, when peeking, the frame header.
+  ## Reads segments from `d.pos` through the next scan header (`d.sosA`..`d.sosB`)
+  ## or until the end of the image (`d.eoi`) or a segment error.
   result = jsOk
+  let beforeFirstScan = d.sosB == 0
   var stop = false
   while not stop:
     let m = nextMarker(data, d.pos)
@@ -133,67 +197,11 @@ proc walk*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
     elif m == 0xD8:
       result = jsBadMarker
       stop = true
-    elif d.pos + 2 > data.len:
-      result = jsTruncated
-      stop = true
     else:
-      let len = be16(data, d.pos)
-      let a = d.pos + 2
-      let b = d.pos + len
-      if len < 2:
-        result = jsBadMarker
-        stop = true
-      elif b > data.len:
-        result = jsTruncated
-        stop = true
-      else:
-        d.pos = b
-        case m
-        of 0xC4:
-          result = parseDht(d.tabs, data, a, b)
-        of 0xDB:
-          result = parseDqt(d.tabs, data, a, b)
-        of 0xDD:
-          if len != 4:
-            result = jsBadMarker
-          else:
-            d.ri = be16(data, a)
-        of 0xE0:
-          if b - a >= 14 and data[a] == byte('J') and data[a + 1] == byte('F') and
-              data[a + 2] == byte('I') and data[a + 3] == byte('F') and data[a + 4] == 0:
-            d.info.jfif = true
-        of 0xEE:
-          if b - a >= 12 and data[a] == byte('A') and data[a + 1] == byte('d') and
-              data[a + 2] == byte('o') and data[a + 3] == byte('b') and
-              data[a + 4] == byte('e'):
-            d.info.adobe = true
-            d.info.adobeTransform = int(data[a + 11])
-        of 0xC0, 0xC1, 0xC2:
-          result = parseSof(d, data, a, b, m)
-          if result == jsOk and d.peeking:
-            stop = true
-        of 0xC9, 0xCA, 0xCC:
-          result = jsArithmetic
-        of 0xC3, 0xCB:
-          result = jsLossless
-        of 0xC5, 0xC6, 0xC7, 0xCD, 0xCE, 0xCF, 0xDE, 0xDF:
-          result = jsHierarchical
-        of 0xDC:
-          result = jsDnl
-        of 0xC8, 0x02 .. 0xBF:
-          result = jsBadMarker
-        of 0xDA:
-          if not d.hasFrame:
-            result = jsNoFrame
-          else:
-            d.sosA = a
-            d.sosB = b
-            stop = true
-        else:
-          discard # APPn, COM, JPGn: skipped
-        if result != jsOk:
-          stop = true
-  finishInfo(d)
+      result = readSegment(d, data, m)
+      stop = result != jsOk or m == 0xDA
+  if beforeFirstScan:
+    finishInfo(d)
 
 proc readJpegTables*(data: openArray[byte], tables: var JpegTables): JpegStatus =
   ## Reads a tables-only stream (SOI, DQT and DHT segments, EOI; as in a TIFF's

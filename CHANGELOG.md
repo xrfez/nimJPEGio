@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `peekJpeg` reads through the first scan header and still reports accepted frames from cut streams. Peeks and decodes report JFIF, Adobe and restart interval information as of the first scan.
+
 ## 0.1.0 (2026-12-23)
 
 First version: a JPEG reader.

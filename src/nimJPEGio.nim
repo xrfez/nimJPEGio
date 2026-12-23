@@ -227,28 +227,30 @@ proc checkOutput(info: JpegInfo, opts: JpegOptions): JpegStatus =
     result = jsOk
 
 proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegResult =
-  ## Reads the headers up to the frame header and reports the picture's size,
-  ## components, sampling, colour model by the default rule, and whether it is
-  ## progressive, without decoding anything. Progressive streams are peeked
-  ## successfully (status `jsOk`, `info.progressive`); the other unsupported
-  ## kinds give their status. The limits, the output and the colour model of `opts`
-  ## are checked as `decodeJpeg` checks them, so a peek that succeeds is not
-  ## followed by a refusal for those reasons. A frame refused for its size still
-  ## reports the width, height and components it claimed.
+  ## Reads through the first scan header without decoding samples. Once the
+  ## frame and output options are accepted, a cut or damaged stream returns
+  ## `jsOk` with the first frame and any JFIF, Adobe and restart interval
+  ## information read so far; `colour` and `inverted` follow from it, so on a cut
+  ## stream they may differ from a decode of the whole file.
+  ## A progressive stream gives `jsOk` (and `info.progressive`); the kinds that
+  ## are not supported give their own status.
+  ## Checks the frame, limits, output and colour model of `opts` as `decodeJpeg`
+  ## does. A frame refused for its size still reports its claimed width, height
+  ## and component count.
   var d = JpegDecoder(opts: opts, peeking: true)
   if data.len < 2 or data[0] != 0xFF or data[1] != 0xD8:
     result.status = jsNotJpeg
   else:
     d.pos = 2
-    var s = walk(d, data)
-    if s == jsOk and not d.hasFrame:
-      s = jsNoFrame
-    if s == jsOk:
-      s = checkOutput(d.info, opts) # the same refusals as a decode would give
-    result.status = s
+    let s = walk(d, data)
     result.info = d.info
     if d.hasFrame:
+      result.status = checkOutput(d.info, opts)
       result.mcusTotal = d.mcusX * d.mcusY
+    elif s == jsOk:
+      result.status = jsNoFrame
+    else:
+      result.status = s
 
 proc prepare(d: var JpegDecoder, dstLen: int): JpegStatus =
   ## Colour, output and buffer checks, then the planes: before the first scan.
@@ -392,9 +394,10 @@ proc decodeJpeg*(
   ## `outputSize` bytes (`jsBufferSize` otherwise; nothing is written). A
   ## picture that decodes only in part still fills the whole picture area (see
   ## the module description); `result.written` is 0 when no picture was
-  ## started. The result's `info` is valid from the frame header on. `dec`
-  ## keeps its memory between calls, so decoding many pictures of one size
-  ## allocates only the first time.
+  ## started. The result's `info` is valid from the frame header on. It reports
+  ## JFIF, Adobe, colour, inversion and restart interval information at the
+  ## first scan header. `dec` keeps its memory between calls, so decoding many
+  ## pictures of one size allocates only the first time.
   decodeImpl(dec, data, tables, dst, opts)
 
 proc decodeJpeg*(

@@ -98,13 +98,15 @@ type
     incomplete*: bool
       ## progressive, set by a decode: the script ended before every
       ## coefficient reached its last bit (a coarser picture)
-    jfif*: bool ## a JFIF segment was seen
-    adobe*: bool ## an Adobe APP14 segment was seen
+    jfif*: bool ## a JFIF segment was seen before the first scan
+    adobe*: bool ## an Adobe APP14 segment was seen before the first scan
     adobeTransform*: int ## its transform byte (0 when `adobe` is false)
     inverted*: bool
       ## the four components are stored inverted (CMYK with an Adobe segment)
     colour*: JpegColour ## the colour model by the default rule
-    restartInterval*: int ## MCUs between restart markers (0: none) as far as read
+    restartInterval*: int
+      ## MCUs between restart markers in force at the first scan (0: none); a later
+      ## change governs the scans after it and is not reported
 
   JpegResult* = object ## The outcome of a peek or a decode.
     status*: JpegStatus ## what stopped it, or no problem; `describe` words it
