@@ -1,0 +1,55 @@
+# Nim compiler artifacts
+nimcache/
+bin/
+htmldocs/
+*.exe
+*.out
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+/tests/tester
+
+# Dependencies: atlas.lock pins them, `nim depsSync` checks them out
+deps/*
+!deps/atlas.config
+.atlas/
+.nimble-paths
+
+# Private sample data stays local
+/samples/
+
+# Local development environment (not published)
+/.agents/
+/.claude/
+/.codex/
+/.cursor/
+/.devcontainer/
+/.mcp/
+/.scratch/
+/STATE.md
+/AGENTS.md
+/CLAUDE.md
+
+# Editor and OS metadata
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Release folders written by packaging tasks
+/dist/
+
+# Credentials and sign-in files never belong in a repository
+auth.json
+.credentials.json
+hosts.yml
+.netrc
+.env
+*.pem
+*.key
+id_rsa*
+id_ed25519*

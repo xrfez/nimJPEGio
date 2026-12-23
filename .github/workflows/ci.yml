@@ -1,0 +1,80 @@
+# Background check on every push, never a merge gate (.agents/workflow.md).
+# PUBLIC repositories only: every job is skipped in a private one, where GitHub bills the minutes
+# (Windows at twice, macOS at ten times the Linux rate; 2,000 free a month). Owner, 2026-12-09.
+# What it encodes (AGENTS.md, "Tests and CI"): tests also run NATIVELY on Windows, because
+# path names (long vs 8.3), memory-mapped files and line endings differ there; the .exe is
+# cross-built with zig as in the container, checked for stray DLLs, then run on Windows.
+name: CI
+
+on:
+  push:
+    branches: [main, devel]
+    paths: ['**', '!**.md']          # a docs-only push does not run it
+  pull_request:
+    branches: [main, devel]
+    paths: ['**', '!**.md']
+  workflow_dispatch:                  # the "Run workflow" button / gh workflow run
+
+concurrency:                          # one run per branch at a time; a newer push WAITS (only the
+  group: ci-${{ github.workflow }}-${{ github.ref }}   # newest waiting one is kept), so every run
+  cancel-in-progress: false           # finishes and says something (owner, 2026-12-17)
+
+jobs:
+  linux:
+    if: ${{ !github.event.repository.private }}   # free on public repositories only
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jiro4989/setup-nim-action@v2
+        with: { nim-version: '2.4.2' }
+      # Safe here: CI has no bind-mounted sibling repositories.
+      - name: Fetch dependencies
+        run: if [ "$(jq '.items | length' atlas.lock)" -gt 0 ]; then atlas rep atlas.lock; fi
+      - run: nim depsCheck
+      # Compiles only what changed since an older run of the same compiler.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/nim
+          key: nimcache-linux-2.4.2-${{ github.sha }}
+          restore-keys: nimcache-linux-2.4.2-
+      - name: nph, the formatter tformat checks with (keep in step with the nim-dev image)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/nph.tar.gz" https://github.com/arnetheduck/nph/releases/download/v0.7.0/nph-linux_x64.tar.gz
+          echo "1a01337e704e18471cf5d584547ff82ce92cb54df1e44b25c5027c73cc67479f  $RUNNER_TEMP/nph.tar.gz" | sha256sum --check --strict -
+          mkdir -p "$HOME/.local/bin" && tar -xzf "$RUNNER_TEMP/nph.tar.gz" -C "$HOME/.local/bin" nph
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Tests (the format guard included)
+        run: nim test
+      - run: nim nimPortable
+      - name: Docs build
+        run: nim docs
+
+  windows-tests:
+    if: ${{ !github.event.repository.private }}   # free on public repositories only
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - name: Keep line endings as committed     # tests that compare text compare bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: jiro4989/setup-nim-action@v2
+        with: { nim-version: '2.4.2' }
+      - name: Fetch dependencies
+        run: if [ "$(jq '.items | length' atlas.lock)" -gt 0 ]; then atlas rep atlas.lock; fi
+      - uses: actions/cache@v4
+        with:
+          path: nimcache-win
+          key: nimcache-windows-2.4.2-${{ github.sha }}
+          restore-keys: nimcache-windows-2.4.2-
+      # No display on the runner; timing tests apart, after the others (a loaded runner skews them).
+      - name: Tests
+        env: { XDG_CACHE_HOME: nimcache-win }
+        run: nim c -r --hints:off tests/tester.nim --no-display --no-timing --timeout:900
+      - name: Timing tests
+        env: { XDG_CACHE_HOME: nimcache-win }
+        run: |
+          if grep -l '^## Runs alone' tests/t*.nim >/dev/null 2>&1; then
+            nim c -r --hints:off tests/tester.nim --no-display --only-timing --timeout:900
+          fi

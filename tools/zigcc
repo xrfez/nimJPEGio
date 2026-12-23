@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# zig cc as a C compiler/linker for Nim (--cc:clang --clang.exe:tools/zigcc).
+exec zig cc "$@"
