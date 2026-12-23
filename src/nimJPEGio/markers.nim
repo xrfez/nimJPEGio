@@ -1,8 +1,8 @@
 ## `markers` walks segments and reads frame headers and standalone tables.
-## Imports `tables` and `types`.
+## Imports `layout`, `tables` and `types`.
 
 import std/importutils
-import ./[tables, types]
+import ./[layout, tables, types]
 
 {.push raises: [].}
 
@@ -44,7 +44,7 @@ func defaultColour(info: JpegInfo): JpegColour =
     else:
       result = jcYcck
 
-proc setGeometry(d: var JpegDecoder, hmax, vmax: int) =
+proc setFullGeometry(d: var JpegDecoder, hmax, vmax: int) =
   ## Count source blocks before rounding the visible sample dimensions.
   let w = d.info.width
   let h = d.info.height
@@ -68,6 +68,27 @@ proc setGeometry(d: var JpegDecoder, hmax, vmax: int) =
     c.ch = (h * c.v * c.side + srcMcuH - 1) div srcMcuH
     c.stride = c.gridW * c.side
     c.rows = c.gridH * c.side
+
+proc setReducedGeometry(d: var JpegDecoder, plan: JpegLayout) =
+  let side = 8 div d.opts.scale.divisor
+  d.mcusX = plan.mcusX
+  d.mcusY = plan.mcusY
+  d.outW = plan.width
+  d.outH = plan.height
+  d.mcuW = side * plan.hmax
+  d.mcuH = side * plan.vmax
+  for i in 0 ..< d.ncomp:
+    let p = plan.planes[i]
+    let c = addr d.comps[i]
+    c.bw = p.bw
+    c.bh = p.bh
+    c.gridW = p.gridW
+    c.gridH = p.gridH
+    c.side = p.side
+    c.cw = p.width
+    c.ch = p.height
+    c.stride = p.stride
+    c.rows = p.rows
 
 proc parseSof(
     d: var JpegDecoder, data: openArray[byte], a, b, marker: int
@@ -93,8 +114,10 @@ proc parseSof(
   d.info.width = w # reported even when the frame is refused, so a caller can say
   d.info.height = h # what the stream claimed
   d.info.components = nf
-  if w > d.opts.maxWidth or h > d.opts.maxHeight or
-      int64(w) * int64(h) * int64(nf) > int64(d.opts.maxSamples):
+  if d.opts.scale == jscFull and (
+    w > d.opts.maxWidth or h > d.opts.maxHeight or
+    int64(w) * int64(h) * int64(nf) > int64(d.opts.maxSamples)
+  ):
     return jsTooLarge
   var hmax = 1
   var vmax = 1
@@ -117,9 +140,21 @@ proc parseSof(
     hmax = max(hmax, hs)
     vmax = max(vmax, vs)
   d.ncomp = nf
-  setGeometry(d, hmax, vmax)
+  let progressive = marker == 0xC2
+  if d.opts.scale == jscFull:
+    setFullGeometry(d, hmax, vmax)
+  else:
+    var info = d.info
+    info.progressive = progressive
+    # An incompatible output is reported after the frame, when colour is resolved.
+    # One channel leaves the source sample limit in force even for that output.
+    let channels = max(1, outputChannels(info, d.opts.output))
+    let plan = planLayout(info, channels, d.opts.scale, d.opts, d.opts.maxSourceBlocks)
+    if plan.status != jsOk:
+      return plan.status
+    setReducedGeometry(d, plan)
   d.info.precision = 8
-  d.info.progressive = marker == 0xC2
+  d.info.progressive = progressive
   d.hasFrame = true
   result = jsOk
 

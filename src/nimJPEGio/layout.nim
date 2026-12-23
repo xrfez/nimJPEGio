@@ -5,19 +5,11 @@ import ./types
 {.push raises: [].}
 
 const
-  DefaultMaxSourceBlocks* = 1 shl 22 ## Padded source blocks allowed on a reduced decode.
   MaxFrameAxis = 65535
   PlaneSlack = 4'i64 shl 20
   CoefficientSlack = 8'i64 shl 20
 
 type
-  JpegScale* = enum
-    ## Reduction of each output axis.
-    jscFull
-    jscHalf
-    jscQuarter
-    jscEighth
-
   PlaneLayout* = object ## Geometry of one component, in blocks or samples.
     gridW*, gridH*: int ## Padded block grid for interleaved scans.
     bw*, bh*: int ## Visible block grid for non-interleaved scans.

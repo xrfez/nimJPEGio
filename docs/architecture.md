@@ -6,11 +6,11 @@ How the code is laid out and why. Keep it true: change it in the same commit as 
 
 Internal modules live under `src/nimJPEGio/`. The imports below list internal modules.
 
-- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `markers`, `output`, `progressive`, `sequential`, and `types`.
+- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `layout`, `markers`, `output`, `progressive`, `sequential`, and `types`.
 - `types` defines the API data types and shared decoder state. It has no decoder imports.
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
 - `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
-- `markers` walks segments and reads frame headers and standalone tables. Imports `tables` and `types`.
+- `markers` walks segments and reads frame headers and standalone tables. Imports `layout`, `tables` and `types`.
 - `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
 - `dctconsts` defines the 13-bit fixed-point DCT weights.
 - `input` splits grey, RGB, RGBA and CMYK pixels into padded rows, with optional RGB to YCbCr conversion or CMYK inversion. It has no decoder imports.
@@ -20,11 +20,21 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
 - `reducedidct` transforms an 8x8 block of dequantised coefficients directly into 4x4, 2x2 or 1x1 samples. It has no decoder imports.
 - `blocks` reads sequential and progressive coefficients from the entropy stream. Imports `bitreader`, `tables`, and `types`.
-- `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`, `idct`, and `types`.
-- `progressive` validates scan scripts, assembles coefficient planes, and transforms the completed blocks. Imports `bitreader`, `blocks`, `idct`, `tables`, and `types`.
-- `upsampling` scales component planes to full-width rows. Imports `types`.
+- `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`, `idct`, `reducedidct`, and `types`.
+- `progressive` validates scan scripts, assembles coefficient planes, and transforms the completed blocks. Imports `bitreader`, `blocks`, `idct`, `reducedidct`, `tables`, and `types`.
+- `upsampling` scales component planes to rows at the selected output width. Imports `types`.
 - `colour` converts rows between colour models. It has no decoder imports.
 - `output` writes rows to the caller's buffer and fills damaged regions. Imports `colour`, `types`, and `upsampling`.
+
+## Reduced decoding
+
+The frame header gives the source MCU grid for all scales. At a reduced scale,
+`layout` checks the sample, source-block and progressive coefficient-store limits
+for both the header peek and the decode. Scan traversal and validity use source
+block coordinates. Each inverse transform writes at its component's output block
+side. Components sampled at half the maximum on both axes use twice the reduced side,
+so their rows copy directly. Output rows and the filled areas of damaged MCUs use
+the selected scale. Progressive scans retain all 64 coefficients per padded block.
 
 ## Layers and import rules
 
@@ -44,6 +54,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
 ## Tests
 - `tests/tjpegread.nim`: fixtures against libjpeg's samples, refusals, damaged streams.
   `tests/data/jpeg/make.py` writes the fixtures.
+- `tests/tjpegscale.nim` covers reduced decoding, damage, resource limits and decoder reuse.
 - `tests/tjpeglayout.nim` checks scaled geometry, full-size fixture parity, and buffer budgets.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.

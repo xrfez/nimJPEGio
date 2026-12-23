@@ -8,19 +8,21 @@ JPEG 2000, and it does not write JPEG.
 import nimJPEGio
 
 let file = readFile("picture.jpg")
-let header = peekJpeg(file.toOpenArrayByte(0, file.high))
+let opts = JpegOptions(output: joRgb, scale: jscEighth)
+let header = peekJpeg(file.toOpenArrayByte(0, file.high), opts)
 if not header.ok:
   quit describe(header.status)
 
-var pixels = newSeq[byte](outputSize(header.info, joRgb))
-let decoded = decodeJpeg(
-  file.toOpenArrayByte(0, file.high), pixels, JpegOptions(output: joRgb)
-)
+var pixels = newSeq[byte](outputSize(header.info, opts))
+let decoded = decodeJpeg(file.toOpenArrayByte(0, file.high), pixels, opts)
 if decoded.written == 0:
   quit describe(decoded.status)
-# For a sound 7 by 5 picture this prints: 7 x 5: no problem
+# A sound 7 by 5 source produces a 1 by 1 thumbnail and prints 7 x 5: no problem
 echo header.info.width, " x ", header.info.height, ": ", describe(decoded.status)
 ```
+
+`JpegInfo` reports the source dimensions. Use `outputWidth(info, opts.scale)` and
+`outputHeight(info, opts.scale)` for the thumbnail dimensions, rounded up.
 
 A damaged or cut stream can still give a picture: `written` is then not 0, `status` says
 what went wrong and `mcus` counts the blocks (MCUs) decoded without a fault.
@@ -46,16 +48,27 @@ keeping the picture of the earlier scans.
 
 In `JpegOptions`:
 
-| field        | default | limit                                                  |
-|--------------|---------|--------------------------------------------------------|
-| `maxWidth`   | 65535   | widest frame accepted                                  |
-| `maxHeight`  | 65535   | highest frame accepted                                 |
-| `maxSamples` | 2^26    | `width * height * channels`, of the frame and output   |
-| `maxScans`   | 500     | scans of a progressive stream                          |
+| Field | Default | Limit |
+|-------|---------|-------|
+| `maxWidth` | 65535 | Source width |
+| `maxHeight` | 65535 | Source height |
+| `maxSamples` | 2^26 | Scaled area times source components, and scaled area times output channels |
+| `maxSourceBlocks` | 2^22 | Padded source blocks at a reduced scale |
+| `maxScans` | 500 | Progressive scans |
 
-Besides your output buffer, a decode holds one plane per component, together at most
-twice `maxSamples` bytes plus 4 MiB. A progressive decode also holds two bytes for every
-byte of those planes. Lower `maxSamples` for input you do not trust.
+`JpegOptions.scale` defaults to `jscFull`. Use `jscHalf`, `jscQuarter` or `jscEighth`
+to reduce both output axes. Pass the same options to `peekJpeg` and `decodeJpeg` to
+check the reduced limits before allocating an output buffer.
+
+At full size, the component planes together may use up to twice `maxSamples` bytes
+plus 4 MiB. Reduced decodes allocate planes at the selected scale with whole-MCU
+padding. Progressive decodes need 128 bytes per padded source block at every scale.
+At reduced scales that store may use up to four times `maxSamples` bytes plus 8 MiB.
+
+At reduced scales, `maxSamples` bounds the scaled picture. Entropy work follows
+the source block and scan counts. A progressive scan can visit up to
+`maxSourceBlocks` blocks regardless of output size.
+For untrusted input, lower `maxSourceBlocks` and `maxScans` as well as `maxSamples`.
 
 ## Build
 

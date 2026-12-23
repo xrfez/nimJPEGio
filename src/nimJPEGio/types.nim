@@ -8,6 +8,9 @@ const
     ## (libjpeg's default script has 10 for colour and 6 for grey, a script that splits
     ## the bands and the bits finely a few hundred); the next one is refused with `jsBadScan`.
 
+  DefaultMaxSourceBlocks* = 1 shl 22
+    ## The default limit on padded source blocks at a reduced scale.
+
   FastBits* = 9
     ## Mask an index into `Huff.fast` to this many bits, and hold at least that many.
 
@@ -46,7 +49,7 @@ type
     jsDnl ## the frame height is zero (defined by a DNL marker): not supported
     jsComponents ## a component count other than 1, 3 or 4
     jsBadSampling ## a sampling factor outside 1..4
-    jsTooLarge ## the frame is above the caller's width, height or sample limit
+    jsTooLarge ## the frame exceeds a dimension, sample, block or workspace limit
     jsBufferSize ## the caller's buffer is smaller than the picture
     jsBadColour ## the stated colour model or output does not fit the components
 
@@ -70,14 +73,34 @@ type
     joRgba ## four samples per pixel, the last 255 (`fillAlpha` in filled MCUs)
     joCmyk ## four samples per pixel (CMYK or YCCK streams only), as stored
 
+  JpegScale* = enum ## Reduction of each output axis, rounded up.
+    jscFull ## Full size.
+    jscHalf ## One half.
+    jscQuarter ## One quarter.
+    jscEighth ## One eighth.
+
   JpegOptions* = object ## What to decode into and the limits that guard it.
     output*: JpegOutput = joStored ## the layout of the output samples
+    scale*: JpegScale = jscFull
+      ## Output scale. Source axes still count against `maxWidth` and `maxHeight`.
+      ## At reduced scales, `maxSamples` counts scaled samples. Entropy work
+      ## follows the source block and scan counts. Lower `maxSourceBlocks` and
+      ## `maxScans` for untrusted input. Use `peekJpeg` with the same options to
+      ## check the reduced limits.
     colour*: JpegColour = jcDefault ## the colour model, or `jcDefault` for the rule
     maxWidth*: int = 65535 ## frames wider than this are refused (`jsTooLarge`)
     maxHeight*: int = 65535 ## frames higher than this are refused
     maxSamples*: int = 1 shl 26
-      ## largest `width * height * components` accepted, and
-      ## largest `width * height * output channels`
+      ## Caps both output area times source components and output area times
+      ## output channels. At reduced scales, the area is scaled and entropy work
+      ## follows source block and scan counts. Lower `maxSourceBlocks` and
+      ## `maxScans` for untrusted input. Use `peekJpeg` with the same options to
+      ## check the reduced limits.
+    maxSourceBlocks*: int = DefaultMaxSourceBlocks
+      ## Caps padded source blocks at reduced scales only. A scan may visit
+      ## that many blocks regardless of `maxSamples`. For untrusted input,
+      ## lower this and `maxScans` to limit entropy work, and use `peekJpeg`
+      ## with the same options to check the reduced limits.
     fill*: byte = 0
       ## the value of every colour sample of an MCU that could not be decoded
     fillAlpha*: byte = 0 ## the alpha of such an MCU in `joRgba` (0: transparent)
@@ -88,7 +111,7 @@ type
       ## most scans of a progressive stream (`jsBadScan` beyond)
 
   JpegInfo* = object ## What the headers say, without decoding the picture.
-    width*, height*: int ## the picture's size in pixels
+    width*, height*: int ## the source picture's size in pixels
     components*: int ## 1, 3 or 4
     precision*: int ## bits per sample (8)
     hSamp*, vSamp*: array[4, int]
@@ -164,3 +187,18 @@ type
     pquant: array[4, array[64, uint16]] ## progressive: quantisation tables as first used
     pquantSet: array[4, bool]
     scans: int ## progressive: scans accepted so far
+
+func outputChannels*(info: JpegInfo, output: JpegOutput): int =
+  ## Samples per pixel of `output` for this stream, 0 when the combination is
+  ## impossible (`joCmyk` needs four components).
+  case output
+  of joStored:
+    info.components
+  of joGrey:
+    1
+  of joRgb:
+    3
+  of joRgba:
+    4
+  of joCmyk:
+    if info.components == 4: 4 else: 0

@@ -39,7 +39,7 @@
 ## skips a bit or refines what was never sent is refused (a corrupt file may therefore
 ## show less than a decoder that only warns would show). Together with a limit of
 ## `JpegOptions.maxScans` scans (default `MaxProgressiveScans`, 500; a caller may lower
-## it), this bounds the time: the worst work is `maxScans` passes over the picture, whatever
+## it), this bounds the time: the worst work is `maxScans` passes over the source block grid, whatever
 ## the stream says (a scan sent 500 times is refused at its second sending). The first scan of a component needs its quantisation table (it is the table
 ## as first used that dequantises the whole component), and a scan needs the Huffman
 ## tables it uses at its own place in the stream (tables may be defined again between
@@ -74,9 +74,11 @@
 ## frame geometry (the grids are sized from it) and is checked by the compiler
 ## in debug and release builds; only `-d:danger` leaves it unchecked.
 ##
-## The caller supplies `outputSize` bytes. Component planes are padded to whole
-## MCUs and together may use up to twice `maxSamples` bytes plus 4 MiB.
-## Progressive decoding also needs 128 bytes per block in the padded grids.
+## The caller supplies `outputSize(info, opts)` bytes. At full size, the component
+## planes may use up to twice `maxSamples` bytes plus 4 MiB. Reduced decodes size
+## the component planes at the selected scale, with whole-MCU padding.
+## Progressive decoding also needs 128 bytes per padded source block. At reduced
+## scales that store is capped at four times `maxSamples` bytes plus 8 MiB.
 ## A reusable `JpegDecoder` retains its workspace until reset with `JpegDecoder()`
 ## or dropped. It keeps no reference to the input. Use a separate decoder per thread.
 ##
@@ -128,11 +130,12 @@
 ## the JFIF equations in 16-bit fixed point.
 
 import std/importutils
-import ./nimJPEGio/[markers, output, progressive, sequential, types]
+import ./nimJPEGio/[layout, markers, output, progressive, sequential, types]
 
 export
-  JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegOptions, JpegInfo, JpegResult,
-  JpegTables, JpegDecoder, MaxProgressiveScans, readJpegTables
+  JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,
+  JpegResult, JpegTables, JpegDecoder, MaxProgressiveScans, outputChannels,
+  readJpegTables
 
 {.push raises: [].}
 
@@ -169,36 +172,32 @@ func ok*(r: JpegResult): bool {.inline.} =
   ## True for `jsOk`, including a successful header peek or an incomplete progressive script.
   r.status == jsOk
 
-func outputChannels*(info: JpegInfo, output: JpegOutput): int =
-  ## Samples per pixel of `output` for this stream, 0 when the combination is
-  ## impossible (`joCmyk` needs four components).
-  case output
-  of joStored:
-    info.components
-  of joGrey:
-    1
-  of joRgb:
-    3
-  of joRgba:
-    4
-  of joCmyk:
-    if info.components == 4: 4 else: 0
-
 func outputBytes(w, h, ch: int): int =
-  if ch == 0 or w <= 0 or h <= 0:
-    result = 0
-  else:
-    let n = int64(w) * int64(h) * int64(ch)
-    result =
-      if n > int64(high(int)):
-        0
-      else:
-        int(n)
+  result = 0
+  if w > 0 and h > 0 and ch > 0:
+    if w <= high(int) div h div ch:
+      result = w * h * ch
+
+func outputWidth*(info: JpegInfo, scale: JpegScale): int {.inline.} =
+  ## Output width at `scale`, rounded up, or zero for a nonpositive source width.
+  scaledAxis(info.width, scale)
+
+func outputHeight*(info: JpegInfo, scale: JpegScale): int {.inline.} =
+  ## Output height at `scale`, rounded up, or zero for a nonpositive source height.
+  scaledAxis(info.height, scale)
 
 func outputSize*(info: JpegInfo, output: JpegOutput): int {.inline.} =
-  ## Bytes `decodeJpeg` needs for the picture in `output`, 0 when impossible
-  ## or when the size does not fit an `int`.
+  ## Full-size output bytes, or zero for an invalid, impossible or unrepresentable size.
   outputBytes(info.width, info.height, outputChannels(info, output))
+
+func outputSize*(info: JpegInfo, opts: JpegOptions): int {.inline.} =
+  ## Output bytes at `opts.scale`, or zero for an invalid, impossible or
+  ## unrepresentable size. Use `peekJpeg` with `opts` to check decode limits.
+  outputBytes(
+    info.outputWidth(opts.scale),
+    info.outputHeight(opts.scale),
+    outputChannels(info, opts.output),
+  )
 
 func outputSize(d: JpegDecoder): int {.inline.} =
   outputBytes(d.outW, d.outH, outputChannels(d.info, d.opts.output))
@@ -226,7 +225,7 @@ proc checkOutput(d: JpegDecoder): JpegStatus =
   let size = outputSize(d)
   if need != d.info.components or size == 0:
     result = jsBadColour
-  elif int64(size) > int64(d.opts.maxSamples):
+  elif size > d.opts.maxSamples:
     result = jsTooLarge # the output counts against the sample limit too
   else:
     result = jsOk
@@ -240,8 +239,9 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
   ## A progressive stream gives `jsOk` (and `info.progressive`); the kinds that
   ## are not supported give their own status.
   ## Checks the frame, limits, output and colour model of `opts` as `decodeJpeg`
-  ## does. A frame refused for its size still reports its claimed width, height
-  ## and component count.
+  ## does, including the reduced source-block and progressive memory limits.
+  ## A frame refused for its size still reports its claimed width, height and
+  ## component count.
   var d = JpegDecoder(opts: opts, peeking: true)
   if data.len < 2 or data[0] != 0xFF or data[1] != 0xD8:
     result.status = jsNotJpeg
@@ -266,17 +266,18 @@ proc prepare(d: var JpegDecoder, dstLen: int): JpegStatus =
   let size = outputSize(d)
   if dstLen < size:
     return jsBufferSize
-  var padded = 0'i64
-  for i in 0 ..< d.ncomp:
-    padded += int64(d.comps[i].stride) * int64(d.comps[i].rows)
-  # twice the limit plus slack for the rounding up to whole MCUs, saturated
-  let room =
-    if int64(d.opts.maxSamples) > (high(int64) - (1 shl 22)) div 2:
-      high(int64)
-    else:
-      int64(d.opts.maxSamples) * 2 + (1 shl 22)
-  if padded > room or padded > int64(high(int)) div 2:
-    return jsTooLarge
+  if d.opts.scale == jscFull:
+    var padded = 0'i64
+    for i in 0 ..< d.ncomp:
+      padded += int64(d.comps[i].stride) * int64(d.comps[i].rows)
+    # twice the limit plus slack for the rounding up to whole MCUs, saturated
+    let room =
+      if int64(d.opts.maxSamples) > (high(int64) - (1 shl 22)) div 2:
+        high(int64)
+      else:
+        int64(d.opts.maxSamples) * 2 + (1 shl 22)
+    if padded > room or padded > int64(high(int)) div 2:
+      return jsTooLarge
   d.inverted =
     case d.opts.inverted
     of jiAuto: d.info.inverted
@@ -327,13 +328,15 @@ proc reset(d: var JpegDecoder, tables: JpegTables, opts: JpegOptions) =
   d.peeking = false
   d.inverted = false
 
-proc decodeImpl(
+proc decodeFrame(
     d: var JpegDecoder,
     data: openArray[byte],
     tables: JpegTables,
     dst: var openArray[byte],
     opts: JpegOptions,
+    reduced: static bool,
 ): JpegResult =
+  privateAccess(JpegDecoder)
   reset(d, tables, opts)
   if data.len < 2 or data[0] != 0xFF or data[1] != 0xD8:
     result.status = jsNotJpeg
@@ -361,7 +364,7 @@ proc decodeImpl(
           if d.info.progressive:
             runProgScan(d, data)
           else:
-            runScan(d, data)
+            runScan(d, data, reduced)
       if status != jsOk or allDone(d):
         running = false
   result.info = d.info
@@ -369,7 +372,7 @@ proc decodeImpl(
     result.mcusTotal = d.mcusX * d.mcusY
   if d.started:
     if d.info.progressive:
-      finishProgressive(d)
+      finishProgressive(d, reduced)
     if d.info.progressive:
       d.info.incomplete = not progressiveComplete(d)
       result.info.incomplete = d.info.incomplete
@@ -386,6 +389,18 @@ proc decodeImpl(
       status = jsDamaged
   result.status = status
 
+proc decodeImpl(
+    d: var JpegDecoder,
+    data: openArray[byte],
+    tables: JpegTables,
+    dst: var openArray[byte],
+    opts: JpegOptions,
+): JpegResult =
+  if opts.scale == jscFull:
+    result = decodeFrame(d, data, tables, dst, opts, false)
+  else:
+    result = decodeFrame(d, data, tables, dst, opts, true)
+
 proc decodeJpeg*(
     dec: var JpegDecoder,
     data: openArray[byte],
@@ -395,8 +410,8 @@ proc decodeJpeg*(
 ): JpegResult =
   ## Decodes the image stream `data`, using `tables` for any table the stream
   ## does not define itself, into `dst` as interleaved 8-bit samples in the
-  ## layout `opts.output`, row by row, no padding. `dst` must hold at least
-  ## `outputSize` bytes (`jsBufferSize` otherwise; nothing is written). A
+  ## layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must
+  ## hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written). A
   ## picture that decodes only in part still fills the whole picture area (see
   ## the module description); `result.written` is 0 when no picture was
   ## started. The result's `info` is valid from the frame header on. It reports

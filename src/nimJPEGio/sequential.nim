@@ -1,8 +1,8 @@
 ## `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`,
-## `idct`, and `types`.
+## `idct`, `reducedidct`, and `types`.
 
 import std/importutils
-import ./[bitreader, blocks, idct, types]
+import ./[bitreader, blocks, idct, reducedidct, types]
 
 {.push raises: [].}
 
@@ -83,9 +83,14 @@ proc markSequentialMcu(
         d.done[ci][Y * gridW + X] = true
 
 proc decodeSequentialScan(
-    d: var JpegDecoder, data: openArray[byte], scan: SequentialScan
+    d: var JpegDecoder,
+    data: openArray[byte],
+    scan: SequentialScan,
+    reduced: static bool,
 ): JpegStatus =
   ## Decodes the scan's MCUs into the component planes.
+  privateAccess(JpegDecoder)
+  privateAccess(JpegTables)
   let ns = scan.ns
   let sc = scan.sc
   let dcSel = scan.dcSel
@@ -154,8 +159,15 @@ proc decodeSequentialScan(
                   coef[i] = 0
               else:
                 let stride = d.comps[ci].stride
-                let base = (Y * stride + X) * d.comps[ci].side
-                idct(coef, d.planes[ci], base, stride, k == 0)
+                let side = d.comps[ci].side
+                let base = (Y * stride + X) * side
+                when reduced:
+                  if side != 8:
+                    reducedIdct(coef, d.planes[ci], base, stride, side)
+                  else:
+                    idct(coef, d.planes[ci], base, stride, k == 0)
+                else:
+                  idct(coef, d.planes[ci], base, stride, k == 0)
         inc si
       if r.cnt < r.fake:
         result = if r.ended or r.code == 0xD9: jsTruncated else: jsDamaged
@@ -166,8 +178,11 @@ proc decodeSequentialScan(
     inc m
   d.pos = min(r.pos, data.len)
 
-proc runScan*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
+proc runScan*(
+    d: var JpegDecoder, data: openArray[byte], reduced: static bool
+): JpegStatus =
   ## Parses the scan header at `d.sosA`..`d.sosB` and decodes the scan.
+  privateAccess(JpegDecoder)
   var scan: SequentialScan
   result = parseSequentialScan(d, data, scan)
   if result != jsOk:
@@ -175,4 +190,4 @@ proc runScan*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
   d.started = true
   for i in 0 ..< scan.ns:
     d.comps[scan.sc[i]].scanned = true
-  result = decodeSequentialScan(d, data, scan)
+  result = decodeSequentialScan(d, data, scan, reduced)

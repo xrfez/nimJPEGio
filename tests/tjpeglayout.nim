@@ -256,7 +256,7 @@ block large420:
     "large thumbnail output and plane bytes"
   doAssert plan.coefficientBytes == 0 and plan.workspaceBytes == 7_148_024,
     "large baseline workspace"
-  doAssert DefaultMaxSourceBlocks == 1 shl 22, "default padded block cap"
+  doAssert JpegOptions().maxSourceBlocks == 1 shl 22, "default padded block cap"
   doAssert planLayout(info, 3, jscEighth, opts, Blocks).status == jsOk,
     "exact block cap"
   doAssert planLayout(info, 3, jscEighth, opts, Blocks - 1).status == jsTooLarge,

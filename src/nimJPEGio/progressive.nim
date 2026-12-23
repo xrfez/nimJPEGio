@@ -1,8 +1,8 @@
 ## `progressive` validates scan scripts, assembles coefficient planes, and transforms
-## the completed blocks. Imports `bitreader`, `blocks`, `idct`, `tables`, and `types`.
+## the completed blocks. Imports `bitreader`, `blocks`, `idct`, `reducedidct`, `tables`, and `types`.
 
 import std/importutils
-import ./[bitreader, blocks, idct, tables, types]
+import ./[bitreader, blocks, idct, reducedidct, tables, types]
 
 {.push raises: [].}
 
@@ -271,9 +271,10 @@ proc dequantBlock(
 when not defined(jpegChecked):
   {.pop.}
 
-proc finishProgressive*(d: var JpegDecoder) =
+proc finishProgressive*(d: var JpegDecoder, reduced: static bool) =
   ## The inverse transform of every block whose DC is known, from the coefficient
   ## store and the quantisation tables as the component's first scan used them.
+  privateAccess(JpegDecoder)
   var coef: array[64, int32]
   for ci in 0 ..< d.ncomp:
     let c = d.comps[ci]
@@ -286,4 +287,10 @@ proc finishProgressive*(d: var JpegDecoder) =
             let acZero =
               dequantBlock(d.coefs[ci].toOpenArray(base, base + 63), d.pquant[ci], coef)
             let offset = (by * c.stride + bx) * c.side
-            idct(coef, d.planes[ci], offset, c.stride, acZero)
+            when reduced:
+              if c.side != 8:
+                reducedIdct(coef, d.planes[ci], offset, c.stride, c.side)
+              else:
+                idct(coef, d.planes[ci], offset, c.stride, acZero)
+            else:
+              idct(coef, d.planes[ci], offset, c.stride, acZero)
