@@ -63,6 +63,13 @@
 ## by 26"); the extra bits of an end-of-band run left out; the quantisation table taken from
 ## the wrong slot ("stored differs by 120").
 ##
+## Stopping the peek at SOF missed the moved Adobe segment. Parsing post-SOF
+## tables stopped the peek before Adobe, and forwarding a post-SOF error
+## refused a cut segment. Removing the length checks caused bounds errors or
+## let JFIF through after a bad segment. Keeping the walk going after SOS
+## lost the first scan, and keeping it going after an error hid a bad table.
+## Accepting a second SOF replaced the first frame.
+##
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
 ## and `-d:release`: `nim c -r [-d:jpegChecked|-d:release|-d:danger] tests/tjpegread.nim`.
@@ -186,6 +193,12 @@ proc dropSegment(d: openArray[byte], marker: int): seq[byte] =
     last = e
   result.add d[last ..< d.len]
 
+proc headerSegment(d: openArray[byte], marker: int): seq[byte] =
+  for (m, s, e) in segments(d):
+    if m == marker:
+      return @d[s ..< e]
+  doAssert false, "missing header segment " & toHex(marker, 2)
+
 proc sofAt(d: openArray[byte]): int =
   for (m, s, _) in segments(d):
     if m >= 0xC0 and m <= 0xC2:
@@ -253,6 +266,85 @@ proc meanDiff(a, b: openArray[byte]): float =
   for i in 0 ..< a.len:
     t += abs(int(a[i]) - int(b[i]))
   result = t / a.len
+
+proc testPeekMarkers() =
+  block peek_markers_after_frame:
+    for (name, marker) in [
+      ("ycck_32x24_q90", 0xEE),
+      ("enc_cmyk_jfif_24x16", 0xE0),
+      ("enc_rst_fill_48x24", 0xDD),
+    ]:
+      let d = fixture(name)
+      let moved = headerSegment(d, marker)
+      let bare = dropSegment(d, marker)
+      let sof = sofAt(bare)
+      let frameEnd = sof + 2 + be16(bare, sof + 2)
+      let (full, pixels) = decodeFull(d, JpegOptions(output: joRgb))
+      doAssert full.ok, name
+      for spacer in [newSeq[byte](), @[0'u8], @[0xFF'u8, 0xFF]]:
+        let stream = bare[0 ..< frameEnd] & spacer & moved & bare[frameEnd ..< bare.len]
+        let p = peekJpeg(stream)
+        let (r, buf) = decodeFull(stream, JpegOptions(output: joRgb))
+        doAssert r == full and buf == pixels, name & ": moved marker changed the decode"
+        doAssert p.info == r.info, name & ": peek missed a marker after SOF"
+        doAssert p.mcusTotal == r.mcusTotal, name
+
+  block peek_tables_and_comment:
+    let d = fixture("ycck_32x24_q90")
+    let bare = dropSegment(d, 0xEE)
+    let sof = sofAt(bare)
+    let frameEnd = sof + 2 + be16(bare, sof + 2)
+    let adobe = headerSegment(d, 0xEE)
+    let comment = @[0xFF'u8, 0xFE, 0, 4, 0xFF, 0xDA]
+    let (full, pixels) = decodeFull(d, JpegOptions())
+    doAssert full.ok
+    let stream =
+      bare[0 ..< frameEnd] & headerSegment(d, 0xDB) & headerSegment(d, 0xC4) & comment &
+      adobe & bare[frameEnd ..< bare.len]
+    let (r, buf) = decodeFull(stream, JpegOptions())
+    doAssert r == full and buf == pixels
+    doAssert peekJpeg(stream).info == r.info, "peek missed Adobe after tables and COM"
+    for marker in [0xC4'u8, 0xDB]:
+      let badTable = @[0xFF'u8, marker, 0, 3, 0xFF]
+      let bad = bare[0 ..< frameEnd] & badTable & adobe
+      let p = peekJpeg(bad)
+      doAssert p.ok and p.info == full.info,
+        "peek parsed the " & toHex(marker, 2) & " table"
+      doAssert decode(bad, JpegOptions(), 32 * 24 * 4)[0].status == jsBadTable
+      let beforeFrame = bare[0 ..< sof] & badTable & bare[sof ..< bare.len]
+      doAssert peekJpeg(beforeFrame).status == jsBadTable
+
+proc testPeekCutFrame() =
+  block peek_keeps_accepted_frame:
+    let d = fixture("ycck_32x24_q90")
+    let bare = dropSegment(d, 0xEE)
+    let sof = sofAt(bare)
+    let frameEnd = sof + 2 + be16(bare, sof + 2)
+    let prefix = bare[0 ..< frameEnd] & headerSegment(d, 0xEE)
+    let frame = peekJpeg(d)
+    let other = fixture("ycc444_7x5_q75")
+    let jfif = headerSegment(other, 0xE0)
+    for (tail, status, name) in [
+      (newSeq[byte](), jsNoScan, "end after SOF"),
+      (@[0xFF'u8, 0xFF], jsNoScan, "cut fill bytes"),
+      (@[0xFF'u8, 0xD9] & jfif, jsNoScan, "EOI"),
+      (@[0xFF'u8, 0xFE, 0], jsTruncated, "cut segment length"),
+      (@[0xFF'u8, 0xDD, 0, 4, 0], jsTruncated, "cut segment body"),
+      (@[0xFF'u8, 0xFE, 0, 1] & jfif, jsBadMarker, "short segment length"),
+      (@[0xFF'u8, 0xDD, 0, 2] & jfif, jsBadMarker, "bad DRI length"),
+      (@[0xFF'u8, 0xD8] & jfif, jsBadMarker, "unexpected SOI"),
+      (headerSegment(other, 0xC0) & jfif, jsBadFrame, "second SOF"),
+    ]:
+      let stream = prefix & tail
+      let p = peekJpeg(stream)
+      doAssert p == frame, name & ": peek changed the accepted frame"
+      doAssert decode(stream, JpegOptions(), 32 * 24 * 4)[0].status == status, name
+    doAssert peekJpeg(prefix & @[0xFF'u8, 0xDA, 0, 2] & jfif) == frame,
+      "peek read a marker beyond SOS"
+    doAssert peekJpeg(prefix, JpegOptions(maxWidth: 31)).status == jsTooLarge
+    var badFrame = prefix
+    badFrame[sof + 4] = 12
+    doAssert peekJpeg(badFrame).status == jsPrecision
 
 proc main*() =
   # ---------------------------------------------------------------- the fixtures
@@ -401,6 +493,9 @@ proc main*() =
   proc patched(d: openArray[byte], at: int, v: byte): seq[byte] =
     result = @d
     result[at] = v
+
+  testPeekMarkers()
+  testPeekCutFrame()
 
   block refusals:
     let base = fixture("ycc420_64x48_q75")

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `peekJpeg` reads JFIF, Adobe and restart interval markers through the first scan header. A cut or damaged stream still reports an accepted frame.
+
 ## 0.1.0 (2026-12-23)
 
 First version: a JPEG reader.
