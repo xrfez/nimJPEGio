@@ -289,7 +289,8 @@ proc targetOf(req: string): string =
     stops.incl '@'
   for i, ch in result:
     if ch in stops or i == tildeVersion:
-      return result[0 ..< i]
+      result.setLen(i)
+      break
 
 proc packageOf(req: string): string =
   ## The final component of a path or URL, or the package name in "bar#head".
