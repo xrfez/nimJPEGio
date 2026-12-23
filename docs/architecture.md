@@ -12,7 +12,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list decoder mod
 - `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
 - `markers` walks segments and reads frame headers and standalone tables. Imports `tables` and `types`.
 - `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
-- `idct` transforms dequantised blocks into samples. It has no decoder imports.
+- `dctconsts` defines the 13-bit fixed-point DCT weights.
+- `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
 - `reducedidct` transforms an 8x8 block of dequantised coefficients directly into 4x4, 2x2 or 1x1 samples. It has no decoder imports.
 - `blocks` reads sequential and progressive coefficients from the entropy stream. Imports `bitreader`, `tables`, and `types`.
 - `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`, `idct`, and `types`.
@@ -40,6 +41,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegread.nim`: fixtures against libjpeg's samples, refusals, damaged streams.
   `tests/data/jpeg/make.py` writes the fixtures.
 - `tests/tjpeglayout.nim` checks scaled geometry, full-size fixture parity, and buffer budgets.
+- `tests/tjpegfdct.nim` checks the twelve DCT weights against integer literals.
 - `tests/tjpegidct.nim`: the 32-bit inverse DCT against the 64-bit one at its limit.
 - `tests/tjpegreducedidct.nim` checks the reduced transforms against cosine sums, a two-pass integer reference and averages of full-size samples.
 - `tests/tjpegparity.nim` compares 1,500 streams with `tests/data/jpeg/parity.txt`
