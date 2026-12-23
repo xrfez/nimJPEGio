@@ -6,7 +6,6 @@ import ./types
 
 const
   MaxFrameAxis = 65535
-  PlaneSlack = 4'i64 shl 20
   CoefficientSlack = 8'i64 shl 20
 
 type
@@ -21,15 +20,8 @@ type
     status*: JpegStatus
     width*, height*: int ## Output dimensions.
     hmax*, vmax*: int ## Largest source sampling factors.
-    mcusX*, mcusY*, mcusTotal*: int ## Source MCU grid and validity flags.
+    mcusX*, mcusY*: int ## Source MCU grid.
     planes*: array[4, PlaneLayout]
-    sourceSamples*: int ## Output area times the source component count.
-    outputBytes*: int ## Output area times the output channel count.
-    sourceBlocks*: int ## Padded source blocks and block validity flags.
-    planeBytes*, coefficientBytes*: int ## Total plane and dense coefficient bytes.
-    rowBytes*, mapEntries*: int ## Capacity per component for upsampling.
-    workspaceBytes*: int
-      ## Decoder payload bound in bytes, excluding the caller's output.
 
 func divisor*(scale: JpegScale): int {.inline.} =
   ## Divisor of an output axis at this scale.
@@ -82,23 +74,27 @@ func planeLayout(
   )
 
 func reducedBudgetsFit(
-    sourceBlocks, planeBytes, coefficientBytes, maxSamples, maxSourceBlocks: int64
+    sourceBlocks, coefficientBytes, maxSamples, maxSourceBlocks: int64
 ): bool =
-  # Invert the byte caps so even high(int) never overflows when scaled.
-  sourceBlocks <= maxSourceBlocks and (planeBytes - PlaneSlack + 1) div 2 <= maxSamples and
+  # Invert the byte cap so even high(int) never overflows when scaled.
+  sourceBlocks <= maxSourceBlocks and
     (coefficientBytes - CoefficientSlack + 3) div 4 <= maxSamples
 
-func planFrame(
-    info: JpegInfo, channels: int, scale: JpegScale, maxSamples, maxSourceBlocks: int
-): JpegLayout =
-  var hmax, vmax: int64
+func samplingMaxima(info: JpegInfo): tuple[h, v: int64] =
   for i in 0 ..< info.components:
     let h = info.hSamp[i]
     let v = info.vSamp[i]
     if h notin 1 .. 4 or v notin 1 .. 4:
-      return JpegLayout(status: jsBadSampling)
-    hmax = max(hmax, int64(h))
-    vmax = max(vmax, int64(v))
+      return (0'i64, 0'i64)
+    result.h = max(result.h, int64(h))
+    result.v = max(result.v, int64(v))
+
+func planFrame(
+    info: JpegInfo, channels: int, scale: JpegScale, maxSamples, maxSourceBlocks: int
+): JpegLayout =
+  let (hmax, vmax) = samplingMaxima(info)
+  if hmax == 0:
+    return JpegLayout(status: jsBadSampling)
 
   # The guarded JPEG ranges bound padded axes to 65544 samples, across at most
   # four components. Even the total dense store and workspace fit in int64.
@@ -116,6 +112,9 @@ func planFrame(
       mcusY = ceilDiv(int64(info.height), 8 * vmax)
       mcusTotal = mcusX * mcusY
       baseSide = 8 div int64(scale.divisor)
+    # Reduced components sample no faster than the output on either axis.
+    # Each axis adds at most 15 pixels of MCU padding at reduced scales, so
+    # the sample limit bounds the planes with that fixed padding per axis.
     var sourceBlocks, planeBytes: int64
     for i in 0 ..< info.components:
       let p = planeLayout(info, i, hmax, vmax, mcusX, mcusY, baseSide)
@@ -138,11 +137,7 @@ func planFrame(
     if workspaceBytes > int64(high(int)) or (
       scale != jscFull and
       not reducedBudgetsFit(
-        sourceBlocks,
-        planeBytes,
-        coefficientBytes,
-        int64(maxSamples),
-        int64(maxSourceBlocks),
+        sourceBlocks, coefficientBytes, int64(maxSamples), int64(maxSourceBlocks)
       )
     ):
       result = JpegLayout(status: jsTooLarge)
@@ -153,15 +148,6 @@ func planFrame(
       result.vmax = int(vmax)
       result.mcusX = int(mcusX)
       result.mcusY = int(mcusY)
-      result.mcusTotal = int(mcusTotal)
-      result.sourceSamples = int(sourceSamples)
-      result.outputBytes = int(outputBytes)
-      result.sourceBlocks = int(sourceBlocks)
-      result.planeBytes = int(planeBytes)
-      result.coefficientBytes = int(coefficientBytes)
-      result.rowBytes = int(rowBytes)
-      result.mapEntries = width
-      result.workspaceBytes = int(workspaceBytes)
 
 func planLayout*(
     info: JpegInfo,
@@ -171,9 +157,12 @@ func planLayout*(
     maxSourceBlocks = DefaultMaxSourceBlocks,
 ): JpegLayout =
   ## Sizes the buffers for the frame and the resolved output channel count.
-  ## Returns jsTooLarge for invalid axes, exceeded limits or unrepresentable sizes.
-  ## The block and byte caps apply only to reduced scales. A full-scale plan
-  ## supplies geometry under the axis and sample limits.
+  ## Returns `jsTooLarge` for invalid axes, exceeded limits or unrepresentable
+  ## sizes, `jsComponents` for an unsupported component count, `jsBadSampling`
+  ## for invalid sampling or `jsBadColour` for an unsupported channel count.
+  ## Every field other than status is zero on refusal. The block and coefficient
+  ## caps apply at reduced scales. Full-size decoding checks its plane cap during
+  ## preparation, independently of this plan.
   if info.width notin 1 .. MaxFrameAxis or info.height notin 1 .. MaxFrameAxis or
       info.width > opts.maxWidth or info.height > opts.maxHeight:
     result = JpegLayout(status: jsTooLarge)

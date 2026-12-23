@@ -32,7 +32,8 @@ The frame header gives the source MCU grid for all scales. At a reduced scale,
 `layout` checks the sample, source-block and progressive coefficient-store limits
 for both the header peek and the decode. Scan traversal and validity use source
 block coordinates. Each inverse transform writes at its component's output block
-side. Components sampled at half the maximum on both axes use twice the reduced side,
+side. At reduced scales, the sample limit bounds plane size because each plane fits
+within the output dimensions plus up to 15 samples of MCU padding on each axis. Components sampled at half the maximum on both axes use twice the reduced side,
 so their rows copy directly. Output rows and the filled areas of damaged MCUs use
 the selected scale. Progressive scans retain all 64 coefficients per padded block.
 

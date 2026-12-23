@@ -1,8 +1,9 @@
 ## Checks scaled geometry, full-size decoder parity and the limits before allocation.
 ## The assertions catch changed scale divisors, axis rounding, block grids, chroma
 ## promotion, dense-store sizing, and removal of the geometry and budget checks.
+## Removing the workspace capacity check makes the i386 compile-time assertion fail.
 
-import std/[assertions, importutils, os]
+import std/[assertions, importutils, os, osproc]
 import nimJPEGio
 import nimJPEGio/layout {.all.}
 
@@ -42,16 +43,14 @@ proc checkFullSize(name: string) =
   var
     dst = newSeq[byte](outputSize(header.info, joStored))
     decoder: JpegDecoder
-  let decoded = decoder.decodeJpeg(data, dst)
+  let decoded = decoder.decodeJpeg(data, dst, JpegOptions(maxSourceBlocks: 0))
   doAssert decoded.ok, name
   let plan = planLayout(decoded.info, decoded.info.components, jscFull, Unlimited)
   doAssert plan.status == jsOk, name
-  doAssert (plan.width, plan.height, plan.outputBytes) ==
-    (decoded.info.width, decoded.info.height, decoded.written),
+  doAssert (plan.width, plan.height) == (decoded.info.width, decoded.info.height),
     "fixture output: " & name
-  doAssert (plan.mcusX, plan.mcusY, plan.mcusTotal) ==
-    (decoder.mcusX, decoder.mcusY, decoded.mcusTotal), "fixture MCU grid: " & name
-  var blocks, planes, coefficients: int
+  doAssert (plan.mcusX, plan.mcusY) == (decoder.mcusX, decoder.mcusY),
+    "fixture MCU grid: " & name
   for i in 0 ..< decoded.info.components:
     let
       p = plan.planes[i]
@@ -62,11 +61,15 @@ proc checkFullSize(name: string) =
       "fixture padding: " & name
     doAssert (p.gridW, p.gridH) == (c.stride div 8, c.rows div 8),
       "fixture block grid: " & name
-    blocks += decoder.done[i].len
-    planes += decoder.planes[i].len
-    coefficients += decoder.coefs[i].len * sizeof(int16)
-  doAssert (plan.sourceBlocks, plan.planeBytes, plan.coefficientBytes) ==
-    (blocks, planes, coefficients), "fixture buffer sizes: " & name
+    let blocks = p.gridW * p.gridH
+    doAssert decoder.done[i].len == blocks and decoder.planes[i].len == p.stride * p.rows,
+      "fixture buffer sizes: " & name
+    let coefficients =
+      if decoded.info.progressive:
+        64 * blocks
+      else:
+        0
+    doAssert decoder.coefs[i].len == coefficients, "fixture coefficient store: " & name
 
 block fullSizeFixtures:
   for name in [
@@ -114,15 +117,6 @@ proc checkGeometry(
       "scaled frame axes"
     doAssert (int64(plan.hmax), int64(plan.vmax)) == (hmax, vmax), "sampling maxima"
     doAssert (int64(plan.mcusX), int64(plan.mcusY)) == (mcusX, mcusY), "source MCU axes"
-    doAssert int64(plan.mcusTotal) == mcusX * mcusY, "MCU flags"
-    doAssert int64(plan.sourceSamples) == width * height * 3, "source sample count"
-    doAssert int64(plan.outputBytes) == width * height * 4,
-      "output depends on requested channels"
-    doAssert int64(plan.sourceBlocks) == expectedBlocks, "padded block count"
-    doAssert int64(plan.planeBytes) == expectedPlanes, "plane byte count"
-    doAssert int64(plan.rowBytes) == width + 8 and int64(plan.mapEntries) == width,
-      "row and map capacities"
-    doAssert int64(plan.workspaceBytes) == expectedWorkspace, "total baseline workspace"
     for i in 0 .. 2:
       let
         p = plan.planes[i]
@@ -223,23 +217,18 @@ block invalidGeometry:
     "invalid vertical sampling"
 
 block reducedByteCaps:
-  # Synthetic byte totals exercise the exact thresholds despite block granularity.
+  # A synthetic byte total exercises the dense threshold despite block granularity.
   const
     Samples = 17'i64
     Blocks = 3'i64
-    PlaneCap = 2 * Samples + (4 shl 20)
     DenseCap = 4 * Samples + (8 shl 20)
-  doAssert reducedBudgetsFit(Blocks, PlaneCap, DenseCap, Samples, Blocks),
-    "exact reduced caps"
-  doAssert not reducedBudgetsFit(Blocks + 1, PlaneCap, DenseCap, Samples, Blocks),
+  doAssert reducedBudgetsFit(Blocks, DenseCap, Samples, Blocks), "exact reduced caps"
+  doAssert not reducedBudgetsFit(Blocks + 1, DenseCap, Samples, Blocks),
     "one block over reduced cap"
-  doAssert not reducedBudgetsFit(Blocks, PlaneCap + 1, DenseCap, Samples, Blocks),
-    "one plane byte over cap"
-  doAssert not reducedBudgetsFit(Blocks, PlaneCap, DenseCap + 1, Samples, Blocks),
+  doAssert not reducedBudgetsFit(Blocks, DenseCap + 1, Samples, Blocks),
     "one coefficient byte over cap"
-  doAssert reducedBudgetsFit(
-    Blocks, PlaneCap, DenseCap, int64(high(int)), int64(high(int))
-  ), "native maximum limits"
+  doAssert reducedBudgetsFit(Blocks, DenseCap, int64(high(int)), int64(high(int))),
+    "native maximum limits"
 
 block large420:
   const
@@ -251,11 +240,7 @@ block large420:
   let opts = JpegOptions(maxSamples: Samples)
   let plan = planLayout(info, 3, jscEighth, opts)
   doAssert plan.status == jsOk, "large baseline thumbnail"
-  doAssert plan.sourceBlocks == Blocks, "large thumbnail block count"
-  doAssert plan.outputBytes == 4_500_000 and plan.planeBytes == 4_500_000,
-    "large thumbnail output and plane bytes"
-  doAssert plan.coefficientBytes == 0 and plan.workspaceBytes == 7_148_024,
-    "large baseline workspace"
+  doAssert (plan.width, plan.height) == (1500, 1000), "large thumbnail axes"
   doAssert JpegOptions().maxSourceBlocks == 1 shl 22, "default padded block cap"
   doAssert planLayout(info, 3, jscEighth, opts, Blocks).status == jsOk,
     "exact block cap"
@@ -269,13 +254,10 @@ block large420:
     "dense coefficient budget applies at eighth scale"
   let dense =
     planLayout(progressive, 3, jscEighth, JpegOptions(maxSamples: DenseSamples))
-  doAssert dense.status == jsOk and dense.coefficientBytes == DenseBytes,
-    "exact dense progressive cap"
-  doAssert dense.workspaceBytes == plan.workspaceBytes + DenseBytes,
-    "total progressive workspace"
+  doAssert dense.status == jsOk, "exact dense progressive cap"
   doAssert planLayout(
     progressive, 3, jscEighth, JpegOptions(maxSamples: DenseSamples - 1)
-  ).status == jsTooLarge, "one sample below the dense cap"
+  ) == JpegLayout(status: jsTooLarge), "one sample below the dense cap"
   doAssert planLayout(progressive, 3, jscFull, Unlimited, 1).status == jsOk,
     "full scale skips reduced caps"
 
@@ -288,3 +270,11 @@ when sizeof(int) == 4:
     # The total crosses the native limit while the dense store alone still fits.
     doAssert planLayout(above, 3, jscEighth, Unlimited, high(int)).status == jsTooLarge,
       "dense workspace exceeds native capacity"
+else:
+  block check32BitCapacity:
+    # `nim check` evaluates the 32-bit assertions without a 32-bit C toolchain.
+    let command =
+      quoteShell(getCurrentCompilerExe()) &
+      " check --cpu:i386 --hints:off --warnings:off " & quoteShell(currentSourcePath())
+    let (output, code) = execCmdEx(command)
+    doAssert code == 0, "32-bit layout capacity check failed\n" & output
