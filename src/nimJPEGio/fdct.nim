@@ -57,6 +57,7 @@ proc transformLine(
 proc fdct*(data: var array[64, int32]) =
   ## Replaces an 8x8 row-major block in -128..127 with natural-order DCT
   ## coefficients scaled by eight. The row pass retains two fractional bits.
+  ## The caller ensures the range: beyond it the result can wrap.
   for r in 0 ..< 8:
     transformLine(data, r * 8, 1, 13 - 2)
   for c in 0 ..< 8:

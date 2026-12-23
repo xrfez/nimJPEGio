@@ -1,4 +1,6 @@
 ## Fixed-point weights for the 8x8 integer DCT, scaled by 2^13.
+## A name holds the first digits of its weight: `F0298` is 0.298631336 * 2^13, `F1175`
+## is 1.175875602 * 2^13.
 
 {.push raises: [].}
 
