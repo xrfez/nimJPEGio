@@ -9,15 +9,14 @@
 ## `-d:jpegChecked`: the 32-bit arithmetic is then checked for
 ## overflow at the limit.
 ##
-## It includes the module to reach the private procs; the decoder's public API is not
-## widened for it.
+## It imports the internal IDCT module directly.
 ##
-## Seen to fail: `FastIdctLimit` raised to 1174 (and to 1400): the checked build stops with
+## Seen to fail: without the internal IDCT module, the import fails to compile.
+## `FastIdctLimit` raised to 1174 (and to 1400): the checked build stops with
 ## an overflow in the 32-bit pass, so the limit is tight; one constant of the 32-bit pass
 ## changed by one: "fast and wide differ".
 
-include nimJPEGio
-{.pop.}
+import nimJPEGio/idct
 
 proc checkBlock(c: array[64, int32], what: string) =
   var a = c

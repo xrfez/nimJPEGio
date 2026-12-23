@@ -3,14 +3,26 @@
 How the code is laid out and why. Keep it true: change it in the same commit as the code.
 
 ## Modules
-- `src/nimJPEGio.nim`: the whole decoder and its public API. One decode goes through the
-  marker walk and table parsing, the entropy decoding of each scan (sequential or
-  progressive), the inverse DCT, then upsampling and colour conversion into the caller's
-  buffer.
+
+Internal modules live under `src/nimJPEGio/`. The imports below list decoder modules.
+
+- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `markers`, `output`, `progressive`, `sequential`, and `types`.
+- `types` defines the API data types and shared decoder state. It has no decoder imports.
+- `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
+- `markers` walks segments and reads frame headers and standalone tables. Imports `tables` and `types`.
+- `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
+- `idct` transforms dequantised blocks into samples. It has no decoder imports.
+- `blocks` reads sequential and progressive coefficients from the entropy stream. Imports `bitreader`, `tables`, and `types`.
+- `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`, `idct`, and `types`.
+- `progressive` validates scan scripts, assembles coefficient planes, and transforms the completed blocks. Imports `bitreader`, `blocks`, `idct`, `tables`, and `types`.
+- `upsampling` scales component planes to full-width rows. Imports `types`.
+- `colour` converts rows between colour models. It has no decoder imports.
+- `output` writes rows to the caller's buffer and fills damaged regions. Imports `colour`, `types`, and `upsampling`.
 
 ## Layers and import rules
-The module imports only the Nim standard library. It does no file or network access: the
-caller passes the bytes and the output buffer.
+
+The decoder uses the Nim standard library and does no file or network access. The caller
+passes the bytes and the output buffer.
 
 ## Threads and data ownership
 The library starts no thread and holds no global mutable state. A `JpegDecoder` owns its
