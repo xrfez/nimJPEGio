@@ -6,6 +6,10 @@
 ## package's requirement, never the project's own, and failing when stale.
 ## The path regressions fail if a bare tilde ends a target, `~=` stays attached to a target,
 ## or backslashes stop delimiting names.
+## Under AddressSanitizer, returning a slice of the stripped target leaked the original
+## string in the locked transitive requirement case.
+## Without `run`'s leak assertion, a leak on a path where the tool is expected to fail
+## passed, its exit code taken for the refusal.
 
 import std/[json, os, osproc, strutils]
 
@@ -26,6 +30,11 @@ proc main() =
   )
   doAssert ccode == 0, cout
   var n = 0
+
+  proc run(args: string): (string, int) =
+    result = execCmdEx(quoteShell(tool) & " " & args)
+    # LeakSanitizer can exit with the same code as an expected command failure.
+    doAssert "LeakSanitizer: detected memory leaks" notin result[0], result[0]
 
   # A project whose nim.cfg, paths and nimble copy agree with its lock, so only `requires`
   # can make check fail. Returns check's output and exit code.
@@ -61,7 +70,7 @@ proc main() =
       writeFile(root / nimbleName, nimble)
     if unused.len > 0:
       writeFile(root / "deps.unused", unused)
-    execCmdEx(quoteShell(tool) & " check --root:" & quoteShell(root))
+    run("check --root:" & quoteShell(root))
 
   const winim = "https://github.com/khchen/winim"
   let child: Dep = ("child", "https://github.com/a/child", "")
@@ -206,10 +215,7 @@ proc main() =
       doAssert gcode == 0, gout
     discard check("", @[])
     let addRoot = fx / ("p" & $n)
-    (o, c) = execCmdEx(
-      quoteShell(tool) & " add " & quoteShell(repo) & " --dry --root:" &
-        quoteShell(addRoot)
-    )
+    (o, c) = run("add " & quoteShell(repo) & " --dry --root:" & quoteShell(addRoot))
     doAssert " -> deps/foo," in o, "add cut the path at RUNNER~1:\n" & o
     doAssert c == 0 and "NOT IN THE LOCK" in o,
       "add counted b/foo as the package itself:\n" & o
@@ -224,15 +230,14 @@ proc main() =
     ]:
       for suffix in ["", "~= 1.2", " ~= 1.2", ">= 1.0", " >= 1.0", "#head", " #head"]:
         let req = target & suffix
-        (o, c) = execCmdEx(
-          quoteShell(tool) & " add " & quoteShell(req) & " --dry --dir:occupied --root:" &
-            quoteShell(root)
+        (o, c) = run(
+          "add " & quoteShell(req) & " --dry --dir:occupied --root:" & quoteShell(root)
         )
         doAssert c != 0 and "foo is already in the lock" in o,
           "add did not find the locked package for " & req & ":\n" & o
-    (o, c) = execCmdEx(
-      quoteShell(tool) & " add " & quoteShell(r"C:\Users\a\foo~") &
-        " --dry --dir:occupied --root:" & quoteShell(root)
+    (o, c) = run(
+      "add " & quoteShell(r"C:\Users\a\foo~") & " --dry --dir:occupied --root:" &
+        quoteShell(root)
     )
     doAssert c != 0 and "foo~ is already in the lock" in o,
       "add did not keep the trailing tilde:\n" & o

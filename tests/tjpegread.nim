@@ -73,6 +73,9 @@
 ## made decode disagree with peek. Ignoring a later DRI during decoding
 ## accepted a scan that lacked the restart markers it required.
 ##
+## Under AddressSanitizer, assigning `(r, _) = decodeFull(...)` in the restart
+## tests leaked the returned buffers on Nim 2.4.2. Access the result field directly.
+##
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
 ## and `-d:release`: `nim c -r [-d:jpegChecked|-d:release|-d:danger] tests/tjpegread.nim`.
@@ -391,7 +394,7 @@ proc testFirstScanInfo() =
       # The next scan has several MCUs and carries no restart markers.
       let restartEach = @[0xFF'u8, 0xDD, 0, 4, 0, 1]
       let stream = d[0 ..< at] & restartEach & d[at ..< d.len]
-      let (r, _) = decodeFull(stream, JpegOptions())
+      let r = decodeFull(stream, JpegOptions())[0]
       doAssert r.status == jsDamaged, name & ": late DRI did not govern the next scan"
       doAssert r.info.restartInterval == 0, name & ": decode reported a late DRI"
 
@@ -433,7 +436,7 @@ proc main*() =
       if d == 0:
         inc exact
       # replication gives the same picture only without subsampling; it must still decode
-      let (r2, _) = decodeFull(data, JpegOptions(output: o, fancy: false))
+      let r2 = decodeFull(data, JpegOptions(output: o, fancy: false))[0]
       doAssert r2.ok, f.name
       if f.hasRgb:
         let (r3, rgb) = decodeFull(data, JpegOptions(output: joRgb))
@@ -765,7 +768,7 @@ proc main*() =
     # a damaged byte in the middle: damaged or ok, valid picture either way
     var dm = d
     dm[d.len div 2] = dm[d.len div 2] xor 0xFF
-    let (r, _) = decodeFull(dm, JpegOptions())
+    let r = decodeFull(dm, JpegOptions())[0]
     doAssert r.status in {jsOk, jsDamaged, jsTruncated} and r.written > 0
     # damage right at the start of the scan data
     var early = d
@@ -789,27 +792,27 @@ proc main*() =
     # out of order: the second marker where the first belongs
     var o = d
     o[marks[0]] = 0xD1
-    var (r, _) = decodeFull(o, JpegOptions())
+    var r = decodeFull(o, JpegOptions())[0]
     doAssert r.status == jsDamaged and r.mcus == 2, $r.status & " " & $r.mcus
     o = d
     o[marks[1]] = 0xD0
-    (r, _) = decodeFull(o, JpegOptions())
+    r = decodeFull(o, JpegOptions())[0]
     doAssert r.status == jsDamaged and r.mcus == 4
     # a marker that is not a restart marker, and a missing one
     o = d
     o[marks[0]] = 0xE1
-    (r, _) = decodeFull(o, JpegOptions())
+    r = decodeFull(o, JpegOptions())[0]
     doAssert r.status == jsDamaged and r.mcus == 2
     o = d
     o = o[0 ..< marks[0] - 1] & o[marks[0] + 1 ..< o.len]
-    (r, _) = decodeFull(o, JpegOptions())
+    r = decodeFull(o, JpegOptions())[0]
     doAssert r.status != jsOk and r.written > 0
     # an interval of 3 set by a changed DRI: the markers come at the wrong places
     var dri = d
     for (m, s, e) in segments(d):
       if m == 0xDD:
         dri[s + 5] = 3
-    (r, _) = decodeFull(dri, JpegOptions())
+    r = decodeFull(dri, JpegOptions())[0]
     doAssert r.status != jsOk
 
   # ---------------------------------------------------------------- hostile input
@@ -921,10 +924,10 @@ proc main*() =
   block unusual_and_edge:
     # a stream ending right after the last MCU, without the EOI marker, is whole
     let d = fixture("ycc420_64x48_q75")
-    let (r, _) = decodeFull(d[0 ..< d.len - 2], JpegOptions())
+    let r = decodeFull(d[0 ..< d.len - 2], JpegOptions())[0]
     doAssert r.ok
     # trailing bytes after EOI are ignored
-    let (r2, _) = decodeFull(d & @[1'u8, 2, 3, 0xFF, 0xD8], JpegOptions())
+    let r2 = decodeFull(d & @[1'u8, 2, 3, 0xFF, 0xD8], JpegOptions())[0]
     doAssert r2.ok
     # an APP and a COM segment of 60000 bytes are skipped
     var pad = @[0xFF'u8, 0xFE, 0xEA, 0x62] & newSeq[byte](0xEA62 - 2)
@@ -1030,7 +1033,7 @@ proc main*() =
       rep.add d[sos[0] ..< sos[1]]
     rep.add [0xFF'u8, 0xD9]
     let t0 = epochTime()
-    let (r, _) = decodeFull(rep, JpegOptions())
+    let r = decodeFull(rep, JpegOptions())[0]
     doAssert r.status == jsBadScan and r.written > 0, $r.status
     doAssert epochTime() - t0 < 0.5
 
