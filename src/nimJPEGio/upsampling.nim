@@ -1,5 +1,6 @@
 ## `upsampling` scales component planes to full-width rows. Imports `types`.
 
+from std/bitops import fastLog2
 import ./types
 
 {.push raises: [].}
@@ -45,11 +46,12 @@ proc upsampleRow*(
     c: Comp,
     plane: openArray[byte],
     xmap: openArray[int32],
-    vmax, w, y: int,
+    mcuH, w, y: int,
     kind: int,
     dst: var openArray[byte],
 ): bool =
-  ## Row `y` of the component at full size into `dst` (at least `w + 8` long);
+  ## Row `y` at output width into `dst` (at least `w + c.side` long).
+  ## `mcuH` is the height of a whole MCU in output pixels. Returns
   ## false when nothing was written (the caller then clears the row).
   ## Everything the loops index is tested here first; the loops then run
   ## without the compiler's checks. The triangle kinds are for components at
@@ -57,7 +59,8 @@ proc upsampleRow*(
   let st = c.stride
   let cw = c.cw
   if st < 1 or c.rows < 1 or int64(st) * int64(c.rows) > int64(plane.len) or
-      dst.len < w + 8 or y < 0 or cw < 1 or c.ch < 1 or cw > st or c.ch > c.rows or w < 1:
+      dst.len < w + c.side or y < 0 or cw < 1 or c.ch < 1 or cw > st or c.ch > c.rows or
+      w < 1:
     return false
   case kind
   of KindCopy:
@@ -131,7 +134,7 @@ proc upsampleRow*(
       when not defined(jpegChecked):
         {.pop.}
   else:
-    let sy = min((y * c.v) div vmax, c.ch - 1)
+    let sy = min((y * c.v * c.side) div mcuH, c.ch - 1)
     if xmap.len >= w:
       result = true
       let o = sy * st
@@ -154,14 +157,16 @@ proc upsampleGuarded*(
   ## empty plane never reaches a good MCU. Plain checked code: damaged pictures
   ## are rare.
   let st = c.stride
-  let gw = st div 8
   if st < 1 or c.rows < 1 or int64(st) * int64(c.rows) > int64(plane.len) or
       dst.len < (if kind == KindH1V2: c.cw else: 2 * c.cw) or y < 0 or c.cw < 1 or
-      c.ch < 1 or c.cw > st or c.ch > c.rows or done.len < gw * (c.rows div 8):
+      c.ch < 1 or c.cw > st or c.ch > c.rows or done.len < c.gridW * c.gridH:
     return false
   result = true
+  # The transform side is a power of two. Compute the shift once per row.
+  let shift = fastLog2(c.side)
   template ok(x, yy: int): bool =
-    x >= 0 and x < c.cw and yy >= 0 and yy < c.ch and done[(yy shr 3) * gw + (x shr 3)]
+    x >= 0 and x < c.cw and yy >= 0 and yy < c.ch and
+      done[(yy shr shift) * c.gridW + (x shr shift)]
 
   template at(x, yy: int): int =
     int(plane[yy * st + x])

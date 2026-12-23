@@ -108,7 +108,7 @@ proc markDcBlocks(
         d.comps[ci].v
       else:
         1
-    let gridW = d.comps[ci].stride div 8
+    let gridW = d.comps[ci].gridW
     for by in 0 ..< vv:
       for bx in 0 ..< hh:
         var X, Y: int
@@ -196,7 +196,7 @@ proc decodeProgressiveScan(
             d.comps[ci].v
           else:
             1
-        let gridW = d.comps[ci].stride div 8
+        let gridW = d.comps[ci].gridW
         for by in 0 ..< vv:
           for bx in 0 ..< hh:
             if good:
@@ -208,7 +208,7 @@ proc decodeProgressiveScan(
                 X = m mod d.comps[ci].bw
                 Y = m div d.comps[ci].bw
               let base = (Y * gridW + X) * 64
-              if X >= gridW or Y * 8 >= d.comps[ci].rows or base < 0 or
+              if X >= gridW or Y >= d.comps[ci].gridH or base < 0 or
                   base + 64 > d.coefs[ci].len:
                 good = false
               elif isDc:
@@ -277,12 +277,13 @@ proc finishProgressive*(d: var JpegDecoder) =
   var coef: array[64, int32]
   for ci in 0 ..< d.ncomp:
     let c = d.comps[ci]
-    let gw = c.stride div 8
-    if d.pquantSet[ci] and gw * (c.rows div 8) <= d.done[ci].len:
-      for by in 0 ..< min(c.bh, c.rows div 8):
-        for bx in 0 ..< min(c.bw, gw):
-          let base = (by * gw + bx) * 64
-          if d.done[ci][by * gw + bx] and base + 64 <= d.coefs[ci].len:
+    if d.pquantSet[ci] and c.gridW * c.gridH <= d.done[ci].len:
+      for by in 0 ..< min(c.bh, c.gridH):
+        for bx in 0 ..< min(c.bw, c.gridW):
+          let index = by * c.gridW + bx
+          let base = index * 64
+          if d.done[ci][index] and base + 64 <= d.coefs[ci].len:
             let acZero =
               dequantBlock(d.coefs[ci].toOpenArray(base, base + 63), d.pquant[ci], coef)
-            idct(coef, d.planes[ci], by * 8 * c.stride + bx * 8, c.stride, acZero)
+            let offset = (by * c.stride + bx) * c.side
+            idct(coef, d.planes[ci], offset, c.stride, acZero)

@@ -76,7 +76,7 @@
 ##
 ## The caller supplies `outputSize` bytes. Component planes are padded to whole
 ## MCUs and together may use up to twice `maxSamples` bytes plus 4 MiB.
-## Progressive decoding also needs two bytes per padded sample for coefficients.
+## Progressive decoding also needs 128 bytes per block in the padded grids.
 ## A reusable `JpegDecoder` retains its workspace until reset with `JpegDecoder()`
 ## or dropped. It keeps no reference to the input. Use a separate decoder per thread.
 ##
@@ -184,19 +184,24 @@ func outputChannels*(info: JpegInfo, output: JpegOutput): int =
   of joCmyk:
     if info.components == 4: 4 else: 0
 
-func outputSize*(info: JpegInfo, output: JpegOutput): int =
-  ## Bytes `decodeJpeg` needs for the picture in `output`, 0 when impossible
-  ## or when the size does not fit an `int`.
-  let ch = outputChannels(info, output)
-  if ch == 0 or info.width <= 0 or info.height <= 0:
+func outputBytes(w, h, ch: int): int =
+  if ch == 0 or w <= 0 or h <= 0:
     result = 0
   else:
-    let n = int64(info.width) * int64(info.height) * int64(ch)
+    let n = int64(w) * int64(h) * int64(ch)
     result =
       if n > int64(high(int)):
         0
       else:
         int(n)
+
+func outputSize*(info: JpegInfo, output: JpegOutput): int {.inline.} =
+  ## Bytes `decodeJpeg` needs for the picture in `output`, 0 when impossible
+  ## or when the size does not fit an `int`.
+  outputBytes(info.width, info.height, outputChannels(info, output))
+
+func outputSize(d: JpegDecoder): int {.inline.} =
+  outputBytes(d.outW, d.outH, outputChannels(d.info, d.opts.output))
 
 proc allDone(d: JpegDecoder): bool =
   if d.info.progressive:
@@ -209,19 +214,19 @@ proc allDone(d: JpegDecoder): bool =
 
 # ------------------------------------------------------------------ public procs
 
-proc checkOutput(info: JpegInfo, opts: JpegOptions): JpegStatus =
+proc checkOutput(d: JpegDecoder): JpegStatus =
   ## Whether the colour model and the output fit the stream and the output is
   ## within the sample limit; peek and decode agree through this one test.
-  let model = if opts.colour == jcDefault: info.colour else: opts.colour
+  let model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
   let need =
     case model
     of jcGrey: 1
     of jcYCbCr, jcRgb: 3
     else: 4
-  let size = outputSize(info, opts.output)
-  if need != info.components or size == 0:
+  let size = outputSize(d)
+  if need != d.info.components or size == 0:
     result = jsBadColour
-  elif int64(size) > int64(opts.maxSamples):
+  elif int64(size) > int64(d.opts.maxSamples):
     result = jsTooLarge # the output counts against the sample limit too
   else:
     result = jsOk
@@ -245,7 +250,7 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
     let s = walk(d, data)
     result.info = d.info
     if d.hasFrame:
-      result.status = checkOutput(d.info, opts)
+      result.status = checkOutput(d)
       result.mcusTotal = d.mcusX * d.mcusY
     elif s == jsOk:
       result.status = jsNoFrame
@@ -255,10 +260,10 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
 proc prepare(d: var JpegDecoder, dstLen: int): JpegStatus =
   ## Colour, output and buffer checks, then the planes: before the first scan.
   d.model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
-  result = checkOutput(d.info, d.opts)
+  result = checkOutput(d)
   if result != jsOk:
     return
-  let size = outputSize(d.info, d.opts.output)
+  let size = outputSize(d)
   if dstLen < size:
     return jsBufferSize
   var padded = 0'i64
@@ -280,16 +285,14 @@ proc prepare(d: var JpegDecoder, dstLen: int): JpegStatus =
   for i in 0 ..< d.ncomp:
     let c = d.comps[i]
     d.planes[i].setLen(c.stride * c.rows)
-    let gw = c.stride div 8
-    d.done[i].setLen(gw * (c.rows div 8))
-    for y in 0 ..< c.rows div 8:
-      for x in 0 ..< gw:
-        d.done[i][y * gw + x] = x >= c.bw or y >= c.bh
+    d.done[i].setLen(c.gridW * c.gridH)
+    for y in 0 ..< c.gridH:
+      for x in 0 ..< c.gridW:
+        d.done[i][y * c.gridW + x] = x >= c.bw or y >= c.bh
   if d.info.progressive:
-    # the coefficient store: 16 bits per padded sample of every component (twice
-    # the planes' bytes), zeroed so that nothing of an earlier picture is in it
+    # Each padded source block holds 64 coefficients, zeroed between pictures.
     for i in 0 ..< d.ncomp:
-      let n = d.comps[i].stride * d.comps[i].rows
+      let n = d.comps[i].gridW * d.comps[i].gridH * 64
       d.coefs[i].setLen(n)
       if n > 0:
         zeroMem(addr d.coefs[i][0], n * sizeof(int16))
@@ -313,8 +316,10 @@ proc reset(d: var JpegDecoder, tables: JpegTables, opts: JpegOptions) =
   d.started = false
   d.ri = 0
   d.ncomp = 0
-  d.hmax = 1
-  d.vmax = 1
+  d.outW = 0
+  d.outH = 0
+  d.mcuW = 0
+  d.mcuH = 0
   d.mcusX = 0
   d.mcusY = 0
   d.comps = default(array[4, Comp])
@@ -376,7 +381,7 @@ proc decodeImpl(
       if not (d.info.progressive and d.sawEoi and dcSent):
         status = jsTruncated
     result.mcus = emit(d, dst)
-    result.written = outputSize(d.info, d.opts.output)
+    result.written = outputSize(d)
     if status == jsOk and result.mcus != result.mcusTotal:
       status = jsDamaged
   result.status = status
