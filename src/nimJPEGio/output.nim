@@ -128,6 +128,8 @@ proc countGoodMcus(d: var JpegDecoder, anyBad: var bool): int =
 
 proc prepareRows(d: var JpegDecoder): array[4, int] =
   ## Compare samples per MCU with output pixels per MCU before edge rounding.
+  # libjpeg drops the triangle filter when a block becomes one sample, so do the same.
+  let fancy = d.opts.fancy and d.opts.scale != jscEighth
   for i in 0 ..< d.ncomp:
     let c = d.comps[i]
     let sw = c.h * c.side
@@ -135,11 +137,11 @@ proc prepareRows(d: var JpegDecoder): array[4, int] =
     d.rows[i].setLen(d.outW + c.side)
     if sw == d.mcuW and sh == d.mcuH:
       result[i] = KindCopy
-    elif d.opts.fancy and d.mcuW == 2 * sw and d.mcuH == sh and c.cw > 2:
+    elif fancy and d.mcuW == 2 * sw and d.mcuH == sh and c.cw > 2:
       result[i] = KindH2V1
-    elif d.opts.fancy and d.mcuW == 2 * sw and d.mcuH == 2 * sh and c.cw > 2:
+    elif fancy and d.mcuW == 2 * sw and d.mcuH == 2 * sh and c.cw > 2:
       result[i] = KindH2V2
-    elif d.opts.fancy and d.mcuW == sw and d.mcuH == 2 * sh:
+    elif fancy and d.mcuW == sw and d.mcuH == 2 * sh:
       result[i] = KindH1V2
     else:
       result[i] = KindRepeat

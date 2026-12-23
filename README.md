@@ -8,6 +8,32 @@ JPEG 2000, and it does not write JPEG.
 import nimJPEGio
 
 let file = readFile("picture.jpg")
+let opts = JpegOptions(output: joRgb)
+let header = peekJpeg(file.toOpenArrayByte(0, file.high), opts)
+if not header.ok:
+  quit describe(header.status)
+
+var pixels = newSeq[byte](outputSize(header.info, opts))
+let decoded = decodeJpeg(file.toOpenArrayByte(0, file.high), pixels, opts)
+if decoded.written == 0:
+  quit describe(decoded.status)
+# For a sound 7 by 5 picture this prints: 7 x 5: no problem
+echo header.info.width, " x ", header.info.height, ": ", describe(decoded.status)
+```
+
+A damaged or cut stream can still give a picture: `written` is then not 0, `status` says
+what went wrong and `mcus` counts the blocks (MCUs) decoded without a fault.
+
+## Decoding small
+
+`JpegOptions.scale` defaults to `jscFull`. Use `jscHalf`, `jscQuarter` or `jscEighth` to
+reduce both output axes, rounding up. Pass the same options to `peekJpeg`, `outputSize`
+and `decodeJpeg`, so that the limits are checked for the reduced picture.
+
+```nim
+import nimJPEGio
+
+let file = readFile("picture.jpg")
 let opts = JpegOptions(output: joRgb, scale: jscEighth)
 let header = peekJpeg(file.toOpenArrayByte(0, file.high), opts)
 if not header.ok:
@@ -17,15 +43,13 @@ var pixels = newSeq[byte](outputSize(header.info, opts))
 let decoded = decodeJpeg(file.toOpenArrayByte(0, file.high), pixels, opts)
 if decoded.written == 0:
   quit describe(decoded.status)
-# A sound 7 by 5 source produces a 1 by 1 thumbnail and prints 7 x 5: no problem
-echo header.info.width, " x ", header.info.height, ": ", describe(decoded.status)
+let width = outputWidth(header.info, opts.scale)
+let height = outputHeight(header.info, opts.scale)
+# For a sound 7 by 5 picture this prints: 1 x 1: no problem
+echo width, " x ", height, ": ", describe(decoded.status)
 ```
 
-`JpegInfo` reports the source dimensions. Use `outputWidth(info, opts.scale)` and
-`outputHeight(info, opts.scale)` for the thumbnail dimensions, rounded up.
-
-A damaged or cut stream can still give a picture: `written` is then not 0, `status` says
-what went wrong and `mcus` counts the blocks (MCUs) decoded without a fault.
+`JpegInfo` keeps reporting the source dimensions.
 
 ## What it reads
 
@@ -55,10 +79,6 @@ In `JpegOptions`:
 | `maxSamples` | 2^26 | Scaled area times source components, and scaled area times output channels |
 | `maxSourceBlocks` | 2^22 | Padded source blocks at a reduced scale |
 | `maxScans` | 500 | Progressive scans |
-
-`JpegOptions.scale` defaults to `jscFull`. Use `jscHalf`, `jscQuarter` or `jscEighth`
-to reduce both output axes. Pass the same options to `peekJpeg` and `decodeJpeg` to
-check the reduced limits before allocating an output buffer.
 
 At full size, the component planes together may use up to twice `maxSamples` bytes
 plus 4 MiB. Reduced decodes allocate planes at the selected scale with whole-MCU

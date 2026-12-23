@@ -126,8 +126,8 @@
 ## standard's tolerance for 8-bit data. Chroma is upsampled with the triangle
 ## filter ("fancy") for 2:1 horizontally with 1:1 or 2:1 vertically (and 1:1
 ## horizontally with 2:1 vertically), and by replication for every other
-## ratio; `JpegOptions.fancy = false` replicates everywhere. YCbCr to RGB uses
-## the JFIF equations in 16-bit fixed point.
+## ratio; `JpegOptions.fancy = false` replicates everywhere, and so does
+## `jscEighth`. YCbCr to RGB uses the JFIF equations in 16-bit fixed point.
 
 import std/importutils
 import ./nimJPEGio/[layout, markers, output, progressive, sequential, types]

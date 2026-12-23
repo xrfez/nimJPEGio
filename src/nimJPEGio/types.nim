@@ -106,7 +106,9 @@ type
     fillAlpha*: byte = 0 ## the alpha of such an MCU in `joRgba` (0: transparent)
     inverted*: JpegInverted = jiAuto
       ## whether four-component samples are stored inverted
-    fancy*: bool = true ## triangle upsampling where it applies; false: replication
+    fancy*: bool = true
+      ## triangle upsampling where it applies; false: replication. At `jscEighth`
+      ## subsampled chroma is replicated either way, as libjpeg does.
     maxScans*: int = MaxProgressiveScans
       ## most scans of a progressive stream (`jsBadScan` beyond)
 

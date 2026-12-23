@@ -3,8 +3,10 @@
 ## output size checks removed, and the source-block, sample, coefficient-store
 ## and scan limits bypassed one at a time. Removing the short-buffer check,
 ## damage filling, guarded interpolation or coefficient clearing also fails.
+## Filtering chroma at 1/8 fails the libjpeg reference and, on whole and damaged
+## streams, the comparisons with `fancy` off; a shortened `scaled.txt` fails too.
 
-import std/[algorithm, assertions, importutils, os, sequtils]
+import std/[algorithm, assertions, importutils, os, sequtils, strutils]
 import nimJPEGio
 import utils/jpegwrite
 
@@ -128,6 +130,44 @@ proc check420(w, h: int, script: ScriptKind) =
             doAssert buf[i] == byte(expected), "DC-only samples"
         checkGuard(buf, size)
 
+func fnv1a(data: openArray[byte]): uint64 =
+  result = 0xCBF29CE484222325'u64
+  for b in data:
+    result = (result xor uint64(b)) * 0x100000001B3'u64
+
+block libjpegReference:
+  # Lines of `scaled.txt`: name, divisor, width, height, digest of libjpeg's samples.
+  let lines = readFile(Fixtures / "scaled.txt").splitLines.filterIt(it.len > 0)
+  doAssert lines.len >= 271, "reference lines missing: " & $lines.len
+  var differing: seq[string]
+  for line in lines:
+    let fields = line.split(' ')
+    doAssert fields.len == 5, line
+    let name = fields[0]
+    let scale =
+      case fields[1]
+      of "2":
+        jscHalf
+      of "4":
+        jscQuarter
+      of "8":
+        jscEighth
+      else:
+        raiseAssert "unknown divisor: " & line
+    let data = fixture(name)
+    let info = peekJpeg(data).info
+    var opts = JpegOptions(scale: scale)
+    if info.components == 4:
+      opts.output = joCmyk
+    if name == "enc_prog_deep_scans_8x8":
+      opts.maxScans = 900
+    let got = decode(data, info, opts)
+    if not got.res.ok or $outputWidth(info, scale) != fields[2] or
+        $outputHeight(info, scale) != fields[3] or
+        fnv1a(got.pixels).toHex.toLowerAscii != fields[4]:
+      differing.add name & "/" & fields[1]
+  doAssert differing.len == 0, "differs from libjpeg: " & differing.join(" ")
+
 block sizesAndOutputs:
   for (w, h) in [(1, 1), (7, 5), (17, 33), (35, 19)]:
     for script in [skSequential, skProgressive]:
@@ -193,13 +233,20 @@ proc splitTables(data: openArray[byte]): tuple[tables: JpegTables, image: seq[by
 block overloadsAndReuse:
   let sequential = fixture("enc_420_nonint_35x19")
   let progressive = fixture("enc_prog_default_420_35x19")
+  let sequential422 = fixture("ycc422_64x48_q75")
+  let progressive422 = fixture("enc_prog_dcfirst_422_33x20")
   var dec: JpegDecoder
   for scale in [jscFull, jscEighth, jscHalf, jscQuarter, jscFull, jscHalf]:
-    for data in [sequential, progressive]:
+    for data in [sequential, progressive, sequential422, progressive422]:
       let opts = JpegOptions(scale: scale, output: joRgba)
       let size = outputSize(peekJpeg(data, opts).info, opts)
       var buf = guarded(size)
       let expected = decode(data, peekJpeg(data).info, opts)
+      if scale == jscEighth:
+        var plain = opts
+        plain.fancy = false
+        doAssert expected == decode(data, peekJpeg(data).info, plain),
+          "chroma filtered at 1/8"
       let reused = dec.decodeJpeg(data, buf, opts)
       doAssert reused == expected.res and buf[0 ..< size] == expected.pixels,
         "reused decoder differs"
@@ -360,6 +407,11 @@ proc checkPartial(
   doAssert r == fresh.res and buf[0 ..< size] == fresh.pixels,
     "partial picture depended on previous decoder contents"
   checkGuard(buf, size)
+  if opts.scale == jscEighth:
+    var plain = opts
+    plain.fancy = false
+    doAssert buf[0 ..< size] == decode(data, info, plain).pixels,
+      "damaged chroma filtered at 1/8"
   if r.written == 0:
     doAssert buf == guarded(size), "write before scan"
   else:
@@ -381,7 +433,10 @@ proc checkPartial(
   result = r.status
 
 block damage:
-  for name in ["ycc420_64x48_rst2", "ycc422_64x48_q75", "enc_prog_rst_420_48x24"]:
+  for name in [
+    "ycc420_64x48_rst2", "ycc422_64x48_q75", "enc_prog_rst_420_48x24",
+    "enc_prog_dcfirst_422_33x20",
+  ]:
     let data = fixture(name)
     let info = peekJpeg(data).info
     let other = fixture("progressive_64x48")
