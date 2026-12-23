@@ -6,6 +6,8 @@
 ## A 32-bit even product overflowed on a random block with `-d:jpegChecked`.
 ## Ignoring base or stride and removing the clamp, either transform branch,
 ## each layout check or coefficient clearing separately also failed.
+## Removing the overflow and bounds push failed this file at compile time
+## (`overflow checks still on`).
 
 import std/[assertions, math, random]
 import nimJPEGio/idct

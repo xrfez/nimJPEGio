@@ -11,15 +11,24 @@ const
   ]
   Weights2: array[1, Weights] = [[32768'i64, 29692, 0, -10426, 0, 6967, 0, -5906]]
 
+# `reducedLine`, `sample` and `transform` run without overflow and bounds checks.
+# `reducedIdct` has tested `dst`, `base` and `stride`: `side` is 1, 2 or 4, the
+# offset and stride are not negative, and the square fits. Coefficients are within
+# +-2^16. Weights are at most 2^15, so a column pass leaves at most 1246560 and a
+# row pass at most 185241 before the level shift. Both fit in int32; the int64
+# products fit in 64 bits. `-d:jpegChecked` builds these three with the checks on.
+when not defined(jpegChecked):
+  {.push overflowChecks: off, boundChecks: off.}
+  static:
+    doAssert not compileOption("overflowChecks"), "overflow checks still on"
+    doAssert not compileOption("boundChecks"), "bounds checks still on"
+
 func reducedLine[N: static int](
     src: openArray[int32],
     start, step: int,
     weights: array[N, Weights],
     shift: static int,
 ): array[2 * N, int32] =
-  # Eight weights of magnitude at most 2^15 and inputs up to 2^16 give at
-  # most 2^34 before rounding. Shifting by at least 12 leaves at most 2^22
-  # for the row pass, whose sum is at most 2^40 before rounding.
   for i, w in weights:
     var even = 1'i64 shl (shift - 1)
     var odd = 0'i64
@@ -49,13 +58,17 @@ proc transform[N: static int](
     for x, value in row:
       dst[base + y * stride + x] = sample(value)
 
+when not defined(jpegChecked):
+  {.pop.}
+
 proc reducedIdct*(
     coef: var array[64, int32], dst: var openArray[byte], base, stride, side: int
 ) {.raises: [].} =
   ## Writes a square of side 4, 2 or 1 at `base` with rows `stride` bytes apart.
   ## Takes dequantised coefficients in natural order clamped to +-2^16 and
   ## clears them after writing. Samples are level-shifted by 128 and clamped
-  ## to 0..255. An invalid side, negative offset or stride, or insufficient
+  ## to 0..255. The transform runs with overflow and bounds checks off within
+  ## those bounds. An invalid side, negative offset or stride, or insufficient
   ## space leaves both buffers unchanged.
   # Check the last row without overflowing on a large stride.
   if side in [1, 2, 4] and base >= 0 and stride >= 0 and base <= dst.len - side and
