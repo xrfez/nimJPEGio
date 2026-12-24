@@ -1,12 +1,17 @@
 ## Compares stored JPEG samples with the machine's libjpeg.
+## From the repository's root: `nim r -d:release tools/compare.nim FOLDER [--scales]`.
+## The `compare` command in config.nims passes FOLDER to `nim` as well, and `nim` takes
+## a last argument for the project, which can fail for a folder outside the repository;
+## this form runs the tool itself.
 
-import std/[json, jsonutils, os, osproc, streams, strformat, strutils]
+import std/[json, jsonutils, os, osproc, streams, strformat, strutils, times]
 import ../bench/libjpeg
 import ../src/nimJPEGio
 from ../src/nimJPEGio/files import readJpegBytes
 
 when defined(posix):
-  from std/posix import RLimit, setrlimit
+  from std/posix import
+    FD_SET, FD_ZERO, RLimit, TFdSet, Timeval, read, select, setrlimit
   var RlimitCore {.importc: "RLIMIT_CORE", header: "<sys/resource.h>".}: cint
 
 type
@@ -38,14 +43,16 @@ type
     size: StoredSize
     diff: SampleDiff
 
-  Reply = object
+  Reply* = object
     ours: LocalDecode
     reference: ReferenceDecode
     receivedOurs, receivedReference: bool
     diagnostic: string
+    lastDiagnostic: string
     exitCode: int
+    stopped: bool
 
-  Outcome = enum
+  Outcome* = enum
     coEqual = "equal"
     coPixels = "pixels differ"
     coSize = "dimensions differ"
@@ -60,14 +67,16 @@ type
     process: Process
     path: string
     scale: int
+    started: float
+    output: string
+    stopped: bool
     frame: Frame
     expected: set[Expected]
     details: seq[string]
 
-  Summary = object
+  Summary* = object
     differing: int
-    byScale: array[JpegScale, array[Outcome, int]]
-    refusals: array[JpegScale, array[JpegStatus, int]]
+    byScale*: array[JpegScale, array[Outcome, int]]
     expected: array[Expected, int]
 
 const
@@ -77,6 +86,10 @@ const
   MaxSourceBlocks = MaxSamples div 64
   # A legal progressive script can send each bit of each coefficient separately.
   MaxScans = 4096
+  # A worker that runs longer is stopped: a libjpeg that loops must not stop the run.
+  WorkerSeconds = 300.0
+  # A worker that writes more than this is stopped: its records are a few hundred bytes.
+  MaxWorkerOutput = 1 shl 20
   OursPrefix = "ours "
   ReferencePrefix = "reference "
   Usage = "Usage: nim compare FOLDER [--scales]"
@@ -225,11 +238,14 @@ proc libjpegAvailable(exe: string): bool =
     if diagnostic.len != 0:
       echo diagnostic
 
-proc readReply(worker: Process, code: int): Reply =
-  result = Reply(exitCode: code)
+proc readReply*(output: string, code: int, stopped: bool): Reply =
+  ## Reads a worker's output: its records, the first diagnostic line, and with a
+  ## nonzero exit code the last one too.
+  result = Reply(exitCode: code, stopped: stopped)
   # The workers emit two short records and libjpeg's standard handler emits at
   # most the first warning and the fatal error. No pixel data go through the pipe.
-  for line in worker.outputStream.readAll().splitLines():
+  var last: string
+  for line in output.splitLines():
     if line.startsWith(OursPrefix):
       result.ours = jsonTo(parseJson(line.substr(OursPrefix.len)), LocalDecode)
       result.receivedOurs = true
@@ -237,18 +253,29 @@ proc readReply(worker: Process, code: int): Reply =
       result.reference =
         jsonTo(parseJson(line.substr(ReferencePrefix.len)), ReferenceDecode)
       result.receivedReference = true
-    elif result.diagnostic.len == 0:
-      result.diagnostic = line.strip()
+    else:
+      let text = line.strip()
+      if text.len != 0:
+        if result.diagnostic.len == 0:
+          result.diagnostic = text
+        else:
+          # After a warning, the last line is the error that ended the decode.
+          last = text
+  if code != 0:
+    result.lastDiagnostic = last
 
-func outcome(reply: Reply): Outcome =
+func outcome*(reply: Reply): Outcome =
+  ## Classifies a file by what each side made of it.
   let
     oursOpen = reply.ours.size.width != 0
     oursPartial = reply.ours.status != jsOk
     referencePartial = reply.diagnostic.len != 0
     differentSize = reply.ours.size != reply.reference.size
-  if not reply.receivedOurs or reply.ours.inputError.len != 0:
+  # Exit 1 is libjpeg's own error exit; any other code is a crash or a worker that failed.
+  if reply.exitCode notin {0, 1} or not reply.receivedOurs or
+      reply.ours.inputError.len != 0:
     result = coFailed
-  elif reply.exitCode != 0:
+  elif reply.exitCode == 1:
     result = if oursOpen: coTheirRefusal else: coBothRefuse
   elif not reply.receivedReference:
     result = coFailed
@@ -301,24 +328,31 @@ func sizeText(size: StoredSize): string =
   if size.width != 0:
     result = &" {size.width}x{size.height}x{size.components}"
 
-func replyText(reply: Reply, kind: Outcome, scale: int): string =
+func replyText*(reply: Reply, kind: Outcome, scale: int): string =
+  ## The line printed for a file that differs at one scale.
   result = &"1/{Denominators[scale]} {kind}"
   if reply.receivedOurs:
     if reply.ours.inputError.len != 0:
       result.add " ours=" & escape(reply.ours.inputError) & " libjpeg=skipped"
     else:
       result.add " ours=" & $reply.ours.status & sizeText(reply.ours.size)
-      if reply.exitCode != 0:
+      if reply.stopped:
+        result.add " libjpeg=stopped"
+      elif reply.exitCode != 0:
         result.add &" libjpeg=exit({reply.exitCode})"
       elif reply.receivedReference:
         let status = if reply.diagnostic.len == 0: "ok" else: "warning"
         result.add " libjpeg=" & status & sizeText(reply.reference.size)
       else:
         result.add " libjpeg=no result"
+  elif reply.stopped:
+    result.add " worker=stopped"
   else:
     result.add &" worker=exit({reply.exitCode})"
   if reply.diagnostic.len != 0:
     result.add " " & escape(reply.diagnostic)
+  if reply.lastDiagnostic.len != 0:
+    result.add " " & escape(reply.lastDiagnostic)
   let d = reply.reference.diff
   if d.count != 0:
     result.add &" max={d.maxDelta} differing={d.count}" &
@@ -329,8 +363,6 @@ proc record(job: var Job, summary: var Summary, reply: Reply) =
     kind = reply.outcome()
     scale = JpegScale(job.scale)
   inc summary.byScale[scale][kind]
-  if kind == coOurRefusal:
-    inc summary.refusals[scale][reply.ours.status]
   if job.scale == 0:
     job.frame = reply.ours.frame
   job.expected = job.expected + reply.ours.frame.expected
@@ -354,7 +386,45 @@ proc printFile(summary: var Summary, job: Job) =
     echo escape(job.path),
       " [", frameText(job.frame), expected, "] ", job.details.join(" | ")
 
-proc compareAll(exe: string, paths: seq[string], scales: int): Summary =
+when defined(posix):
+  proc readChunk(job: var Job): int =
+    ## Appends the next bytes the worker has written; 0 at the end of its output.
+    var chunk = newString(4096)
+    result = read(job.process.outputHandle, addr chunk[0], chunk.len)
+    if result < 0:
+      raiseOSError(osLastError(), "reading the output of a worker")
+    if result > 0:
+      job.output.add chunk[0 ..< result]
+
+  proc readReady(job: var Job) =
+    ## Appends one chunk of what the worker has written, if any is there, without
+    ## waiting: a full pipe must not hold the worker while the others run.
+    var
+      ready: TFdSet
+      nowait: Timeval
+    let fd = job.process.outputHandle
+    FD_ZERO(ready)
+    FD_SET(fd, ready)
+    if select(fd + 1, addr ready, nil, nil, addr nowait) > 0:
+      discard job.readChunk()
+
+  proc readRest(job: var Job) =
+    ## Reads to the end of the output of a worker that has ended.
+    while job.readChunk() != 0:
+      discard
+
+else:
+  proc readReady(job: var Job) =
+    discard
+
+  proc readRest(job: var Job) =
+    job.output.add job.process.outputStream.readAll()
+
+proc compareAll*(
+    exe: string, paths: seq[string], scales: int, limit = WorkerSeconds
+): Summary =
+  ## Runs a worker per file and scale, at most four at a time. A worker that runs
+  ## longer than `limit` seconds, or writes more than `MaxWorkerOutput` bytes, is stopped.
   var
     slots = newSeq[Job](min(paths.len, clamp(countProcessors(), 1, 4)))
     next, finished: int
@@ -369,9 +439,15 @@ proc compareAll(exe: string, paths: seq[string], scales: int): Summary =
     var progressed = false
     for job in slots.mitems:
       if job.process != nil:
-        let code = job.process.peekExitCode()
-        if code != -1:
-          job.record(result, job.process.readReply(code))
+        job.readReady()
+        if job.process.running and
+            (epochTime() - job.started > limit or job.output.len >= MaxWorkerOutput):
+          job.process.kill()
+          job.stopped = true
+        if job.stopped or not job.process.running:
+          let code = job.process.waitForExit()
+          job.readRest()
+          job.record(result, readReply(job.output, code, job.stopped))
           job.process.close()
           job.process = nil
           inc job.scale
@@ -386,6 +462,9 @@ proc compareAll(exe: string, paths: seq[string], scales: int): Summary =
           inc next
         if job.path.len != 0:
           job.process = launch(exe, ["--compare-file", job.path, $job.scale])
+          job.started = epochTime()
+          job.output = ""
+          job.stopped = false
           progressed = true
     if not progressed:
       sleep(10)
@@ -397,20 +476,30 @@ proc printSummary(summary: Summary, files, scales: int) =
     var counts: seq[string]
     let scale = JpegScale(i)
     for kind in Outcome:
-      var count = &"{kind}={summary.byScale[scale][kind]}"
-      if kind == coOurRefusal and summary.byScale[scale][kind] != 0:
-        var statuses: seq[string]
-        for status in JpegStatus:
-          let n = summary.refusals[scale][status]
-          if n != 0:
-            statuses.add &"{status}={n}"
-        count.add " (" & statuses.join(", ") & ")"
-      counts.add count
+      counts.add &"{kind}={summary.byScale[scale][kind]}"
     echo &"  1/{Denominators[i]} ", counts.join(", ")
   var counts: seq[string]
   for reason in Expected:
     counts.add &"{reason}={summary.expected[reason]}"
   echo "  Expected differences by file: ", counts.join(", ")
+
+proc jpegPaths*(folder: string): seq[string] =
+  ## The .jpg, .jpeg and .jpe files below folder, links to files included.
+  for path in walkDirRec(
+    folder, {pcFile, pcLinkToFile}, checkDir = true, skipSpecial = true
+  ):
+    let lower = path.toLowerAscii
+    if lower.endsWith(".jpg") or lower.endsWith(".jpeg") or lower.endsWith(".jpe"):
+      result.add path
+
+proc compareFolder*(exe, folder: string, scales: int): int =
+  ## Prints the report for the JPEG files below folder. Returns 1 without a usable libjpeg.
+  if libjpegAvailable(exe):
+    let paths = jpegPaths(folder)
+    compareAll(exe, paths, scales).printSummary(paths.len, scales)
+    result = 0
+  else:
+    result = 1
 
 proc main(args: seq[string]) =
   var folder: string
@@ -426,14 +515,7 @@ proc main(args: seq[string]) =
     quit(Usage, 1)
   if not dirExists(folder):
     quit("No such folder " & escape(folder), 1)
-  let exe = getAppFilename()
-  if libjpegAvailable(exe):
-    var paths: seq[string]
-    for path in walkDirRec(folder, checkDir = true, skipSpecial = true):
-      let lower = path.toLowerAscii
-      if lower.endsWith(".jpg") or lower.endsWith(".jpeg") or lower.endsWith(".jpe"):
-        paths.add path
-    compareAll(exe, paths, scales).printSummary(paths.len, scales)
+  quit compareFolder(getAppFilename(), folder, scales)
 
 when isMainModule:
   let args = commandLineParams()

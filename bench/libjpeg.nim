@@ -21,7 +21,8 @@ type
     gammaAndMode: array[20, byte]
     dctMethod: DctMethod
     fancyUpsampling: cint
-    remainingOptions: array[32, byte]
+    blockSmoothing: cint
+    remainingOptions: array[28, byte]
     outputWidth, outputHeight: cuint
     outColorComponents: cint
     outputComponents: cint
@@ -98,6 +99,7 @@ when sizeof(pointer) == 8 and sizeof(clong) == 8:
     doAssert offsetOf(Decompress, jpegColorSpace) == 60
     doAssert offsetOf(Decompress, dctMethod) == 96
     doAssert offsetOf(Decompress, fancyUpsampling) == 100
+    doAssert offsetOf(Decompress, blockSmoothing) == 104
     doAssert offsetOf(Decompress, outputWidth) == 136
 
 proc malloc(size: csize_t): pointer {.importc, cdecl, header: "<stdlib.h>".}
@@ -141,6 +143,8 @@ proc decodeStored*(
     onRow: proc(size: StoredSize, y: int, row: openArray[byte]),
 ): StoredSize =
   ## Decodes at 1/denominator with the accurate integer DCT and fancy upsampling.
+  ## Block smoothing is off, as in this library, which does not smooth a picture
+  ## whose scans are not all there.
   ## Calls `onRow` with each borrowed row in the JPEG's colour space. Fatal
   ## errors use libjpeg's standard handler, which prints to stderr and exits.
   var d: Decoder
@@ -160,6 +164,7 @@ proc decodeStored*(
   raw.scaleDenom = denominator
   raw.dctMethod = JdctIslow
   raw.fancyUpsampling = 1
+  raw.blockSmoothing = 0
   discard lib.api.jpeg_start_decompress(raw)
   result = StoredSize(
     width: int(raw.outputWidth),
