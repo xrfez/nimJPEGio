@@ -1,4 +1,57 @@
-# Read, set and copy JPEG metadata
+# Read, strip and replace JPEG metadata
+
+## Take out what is private
+
+Use `stripMetadata` with a fresh byte sequence before sharing a JPEG. It drops
+GPS tags, camera details, previews, XMP, comments and other optional metadata.
+It also drops metadata between scans and everything after the first image.
+The coded picture is copied byte for byte. The output keeps JFIF density, Adobe
+colour markers, a complete ICC profile and only the EXIF orientation needed
+to display the image as before. Damaged ICC chunk sets are dropped.
+
+```nim
+import nimJPEGio
+
+let photo = readFile("camera.jpg")
+var shared: seq[byte]
+let status = stripMetadata(photo.toOpenArrayByte(0, photo.high), shared)
+if not status.ok: quit describe(status)
+writeFile("share.jpg", shared)
+```
+
+Inspect the photo itself before sharing it. Faces, signs and other visible
+details are still there. Retained headers, profile contents and coding choices
+can also identify a source.
+
+## Replace a profile without re-encoding
+
+Use `replaceMetadata` to provide a new set of APP and comment segments.
+Choose a profile that describes the stored samples. This example also keeps
+the display orientation in a minimal EXIF block. `replaceMetadata` accepts
+an empty segment list when you want only JFIF and Adobe headers. Removing
+orientation or an ICC profile can change how viewers display the photo.
+
+```nim
+import nimJPEGio
+
+let photo = readFile("camera.jpg")
+let profile = readFile("profile.icc")
+let header = peekJpeg(photo)
+if not header.ok: quit describe(header.status)
+var segments, profiled: seq[byte]
+var status = setOrientation(segments, max(1, header.info.orientation))
+if not status.ok: quit describe(status)
+status = addIccProfile(segments, profile.toOpenArrayByte(0, profile.high))
+if not status.ok: quit describe(status)
+status = replaceMetadata(photo.toOpenArrayByte(0, photo.high), profiled, segments)
+if not status.ok: quit describe(status)
+writeFile("profiled.jpg", profiled)
+```
+
+Both calls append to the output sequence. Check the status before saving it.
+See [the framing rules](../limits.md#editing-metadata) for what success means.
+
+## Read resolution and profiles
 
 Use `pixelsPerInch` for resolution in both axes. It uses JFIF first and
 EXIF if JFIF has no physical density. Zero means no physical density was

@@ -4,6 +4,9 @@
 
 - Added an `encodeJpeg` overload for writing tiles with the quantisation and Huffman
   tables already stored in a TIFF's JPEGTables tag.
+- `stripMetadata` removes private tags and trailers from JPEG bytes while keeping JFIF and
+  Adobe headers, the embedded ICC profile if complete, and the EXIF orientation if needed.
+  `replaceMetadata` takes caller-supplied segments. Both copy the coded picture as it is.
 
 ## 0.4.0 (2026-12-24)
 
