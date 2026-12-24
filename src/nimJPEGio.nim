@@ -167,6 +167,7 @@ func describe*(s: JpegStatus): string =
   of jsTooLarge: "the picture is larger than the limits allow"
   of jsBufferSize: "the buffer is smaller than the picture"
   of jsBadColour: "the colour model or output does not fit the components"
+  of jsBadSize: "the width, height or row stride is not valid"
 
 func ok*(r: JpegResult): bool {.inline.} =
   ## True for `jsOk`, including a successful header peek or an incomplete progressive script.

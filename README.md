@@ -68,6 +68,9 @@ frame height defined by a DNL marker, and component counts other than 1, 3 or 4.
 its own `JpegStatus`. A progressive scan script that the standard forbids is refused too,
 keeping the picture of the earlier scans.
 
+An exhaustive `case` on `JpegStatus` must also handle `jsBadSize` for invalid dimensions
+or row stride. The decoder never returns this status.
+
 ## Limits you can set
 
 In `JpegOptions`:

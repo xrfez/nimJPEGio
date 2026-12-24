@@ -1,4 +1,4 @@
-## `types` defines the API data types and shared decoder state. It has no decoder imports.
+## `types` defines the API data types, encoder options and shared decoder state. It has no decoder imports.
 
 {.push raises: [].}
 
@@ -29,7 +29,7 @@ type Huff* = object ## Index `vals` only below `nvals`, and only when `valid`.
 
 type
   JpegStatus* = enum
-    jsOk ## the whole picture decoded
+    jsOk ## the operation succeeded
     jsDamaged ## the scan data is invalid after `JpegResult.mcus` good MCUs
     jsTruncated ## the data ends before the picture is complete
     jsNotJpeg ## the data does not start with an SOI marker
@@ -52,6 +52,7 @@ type
     jsTooLarge ## the frame exceeds a dimension, sample, block or workspace limit
     jsBufferSize ## the caller's buffer is smaller than the picture
     jsBadColour ## the stated colour model or output does not fit the components
+    jsBadSize ## a nonpositive dimension or an effective stride shorter than one row
 
   JpegColour* = enum
     jcDefault ## (an option only) use the default rule; never reported in `JpegInfo`
@@ -65,6 +66,34 @@ type
     jiAuto ## inverted when the stream has an Adobe segment (four components)
     jiYes ## the four components are stored as 255 minus the ink
     jiNo ## the four components are ink amounts
+
+  JpegLayout* = enum ## Interleaved 8-bit samples, row after row.
+    jlGrey ## one grey sample
+    jlRgb ## red, green, blue
+    jlRgba ## red, green, blue, alpha (alpha is discarded)
+    jlCmyk ## cyan, magenta, yellow, black ink amounts (0: no ink)
+
+  JpegSubsampling* = enum ## Chroma sampling for YCbCr and YCCK.
+    jss420 ## half width and half height
+    jss422 ## half width and full height
+    jss444 ## full width and height
+
+  JpegHuffman* = enum
+    jhOptimised ## tables built from the picture's symbol counts
+    jhStandard ## the standard tables from T.81 Annex K
+
+  JpegEncodeOptions* = object ## How a picture is written.
+    layout*: JpegLayout = jlRgb ## the input sample layout
+    stride*: int = 0 ## bytes from one row to the next (0: tightly packed)
+    quality*: int = 75 ## libjpeg quality, clamped to 1..100
+    colour*: JpegColour = jcDefault
+      ## stored model (default: grey, YCbCr for RGB(A), or CMYK)
+    subsampling*: JpegSubsampling = jss420 ## used for YCbCr and YCCK
+    huffman*: JpegHuffman = jhOptimised ## how to choose the Huffman tables
+    restartInterval*: int = 0
+      ## MCUs between restart markers, clamped to 0..65535 (0: none)
+    sharedTables*: bool = false ## omit tables supplied by `writeJpegTables`
+    inverted*: JpegInverted = jiAuto ## store 255 minus ink in CMYK (auto with Adobe)
 
   JpegOutput* = enum
     joStored ## the components as stored: 1, 3 or 4 samples per pixel
