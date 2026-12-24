@@ -1,11 +1,5 @@
 ## Runs alone: timed scan-limit refusals fail if the machine is busy.
-## Progressive streams (55 of the fixtures: Pillow's libjpeg default script in many
-## samplings, sizes 1 to 5 wide and tall, restart intervals, grey, 4 components; and
-## streams of the encoder in make.py, which writes any scan script: libjpeg's default,
-## spectral selection only, DC first then one AC scan per component, successive
-## approximation in 2 and 3 bits, band-split scripts, flat pictures with long end-of-band
-## runs, tables defined per scan, chroma tables of their own, Huffman codes of 2 to 15
-## bits) decode to exactly what libjpeg gives. Also: every rule of the scan script broken
+## Every rule of the scan script broken
 ## in one scan of a valid stream (refinement before first, overlapping bands, a bit
 ## skipped, Ah/Al not following, Se below Ss, a DC scan with Se 5, an AC scan of two
 ## components, a repeated scan) is refused with the picture of the earlier scans kept;
@@ -28,9 +22,7 @@
 ## decoded); the check that a first scan was not sent before, the check that a refinement
 ## follows the bit above, the Se = 0 rule of DC scans, the one-component rule of AC scans,
 ## the Al = Ah - 1 rule, the Ah and Al limit and the Se limit, each taken out (the refusal
-## of its case became jsDamaged or jsOk); the zero-run symbol made 15 long ("stored differs
-## by 26"); the extra bits of an end-of-band run left out; the quantisation table taken from
-## the wrong slot ("stored differs by 120").
+## of its case became jsDamaged or jsOk); the extra bits of an end-of-band run left out.
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
 ## and `-d:release`: `nim c -r [-d:jpegChecked|-d:release|-d:danger] tests/tjpegreadprogressive.nim`.
@@ -46,6 +38,7 @@ proc meanDiff(a, b: openArray[byte]): float =
   result = t / a.len
 
 proc main*() =
+  ## Runs the progressive scan-rule, cut, restart and limit checks.
   # ---------------------------------------------------------------- progressive
 
   block progressive_scan_script_rules:

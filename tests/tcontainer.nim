@@ -3,20 +3,29 @@
 ## package the Dockerfile lacks (a line of ci.yml that ends in `# container: not needed` is left out:
 ## a job the container does not do), or when a README no longer names what is there. CI's job
 ## `container` proves that the image builds and that the suite passes in it.
-## The package scan assumes CI uses no folded `run:` blocks, shell redirections, or step names
-## that look like `apt install` commands.
+## The package scan assumes CI uses no folded `run:` blocks or redirections in its install
+## commands, and no step names that look like `apt install` commands.
 ##
 ## Seen to fail: the Dockerfile's `ARG NIM_VERSION` changed by hand ("ci.yml uses Nim 2.4.2, the
 ## Dockerfile 2.4.0").
 ## Restoring the old `apt-get install` substring search misses other forms and includes comments.
 ## Disabling the comment cut counted the comment words and `git` in the clang case below.
+## Joining continuations before dropping a `#` line returned no packages for the continued
+## RUN below (`@[]`, expected `@["clang", "git"]`).
 
 import std/[os, strutils]
 
 proc installed(text: string): seq[string] =
   ## The packages of every `apt-get install` and `apt install` in `text`, with options before or
-  ## after `install`, continuation lines included and comments left out.
-  for line in text.replace("\\\n", " ").splitLines:
+  ## after `install`, continuation lines included and comments left out. A `#` line is dropped
+  ## before continuations are joined: Docker allows one inside a continued RUN.
+  var body = ""
+  for line in text.splitLines:
+    if not line.startsWith('#'):
+      if body.len > 0:
+        body.add '\n'
+      body.add line
+  for line in body.replace("\\\n", " ").splitLines:
     if "# container: not needed" in line:
       continue
     var commentStart = line.len
@@ -45,6 +54,7 @@ block aptPackages:
       "RUN apt-get show clang && apt install --no-install-recommends \\\n  git",
       @["git"],
     ),
+    ("apt-get install -y \\\n# for asan\nclang \\\ngit", @["clang", "git"]),
   ]
   var failures: seq[string]
   for (command, expected) in cases:
