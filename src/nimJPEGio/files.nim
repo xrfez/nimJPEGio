@@ -1,7 +1,7 @@
 ## Reads JPEG input bytes in bounded chunks.
 
 import std/syncio
-import ./[decoder, decoderstate, types]
+import ./[picture, types]
 
 proc readJpegBytes*(
     path: string, maxBytes: int, data: var seq[byte]
@@ -42,20 +42,8 @@ proc readJpeg*(
   ## `maxBytes`. Process memory can briefly exceed that as the buffer moves.
   ## A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
   var data: seq[byte] = @[]
-  result.status = readJpegBytes(path, maxBytes, data)
-  if result.status == jsOk:
-    var dec: JpegDecoder
-    var decoded = decodeJpeg(dec, data, result.pixels, opts)
-    if decoded.status == jsBufferSize:
-      result.pixels = newSeq[byte](outputSize(decoded.info, opts))
-      decoded = decodeJpeg(dec, data, result.pixels, opts)
-    result.status = decoded.status
-    result.info = decoded.info
-    result.orientation = decoded.info.orientation
-    if decoded.written == 0:
-      result.pixels = @[] # `setLen(0)` would keep the capacity
-    else:
-      result.pixels.setLen(decoded.written)
-      result.width = outputWidth(decoded.info, opts.scale)
-      result.height = outputHeight(decoded.info, opts.scale)
-      result.channels = outputChannels(decoded.info, opts.output)
+  let status = readJpegBytes(path, maxBytes, data)
+  if status == jsOk:
+    result = decodeJpeg(data, opts)
+  else:
+    result = JpegPicture(status: status, output: opts.output)

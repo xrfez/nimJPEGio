@@ -47,8 +47,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   the first scan or EOI. Imports `segmentwalk` and `types`.
 - `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
 - `files` reads a path in growing chunks with a byte limit and an EOF probe. It provides
-  `readJpeg`, which passes the resulting bytes to the decoder. Imports `decoder`, `decoderstate`
-  and `types`.
+  `readJpeg`, which passes the resulting bytes to `picture`. Imports `picture` and `types`.
+- `picture` turns bytes into a `JpegPicture` with pixels of its own, and peeks at a
+  string. Imports `decoder`, `decoderstate` and `types`.
 - `writefile` provides `writeJpeg`, which encodes in memory before opening a file
   for unbuffered output. Imports `encodeoptions`, `encoder` and `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
@@ -129,9 +130,9 @@ the selected scale. Progressive scans retain all 64 coefficients per padded bloc
 
 ## Layers and import rules
 
-`decodeJpeg` takes in-memory input and a caller-owned output buffer. In `files`,
-`readJpeg` uses the bounded file reader, then calls `decodeJpeg`. It sizes the pixel
-buffer when the decoder reaches its output buffer check. The file is closed before
+The decoder takes in-memory input and a caller-owned output buffer. `picture` calls
+it and sizes new pixels when the decoder reaches its output buffer check. In `files`,
+`readJpeg` uses the bounded file reader, then `picture`. The file is closed before
 decoding begins. File reads can block the calling thread.
 
 `writeJpeg` calls `encodeJpeg` before opening the file. An encoding refusal
@@ -197,6 +198,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   headers, the size limit, and that a refusal leaves the destination alone.
 - `tests/tjpegorient.nim` checks the EXIF mappings, buffer refusals and applying `upright` twice.
 - `tests/tjpegfiles.nim` checks file errors, the byte limit, partial pictures and parity with `decodeJpeg`.
+- `tests/tjpegpicture.nim` checks `decodeJpeg` into a picture against `readJpeg` and the
+  buffer call, and that each form of the calls compiles.
 - `tests/tjpegwritefile.nim` checks file output against `encodeJpeg`, replacement,
   untouched paths on refusal, file errors and readback with `readJpeg`.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
