@@ -62,7 +62,7 @@ reading any following DNL, DAC, DHP or EXP marker.
 | --- | --- | --- |
 | `maxWidth` | 65535 | Source width |
 | `maxHeight` | 65535 | Source height |
-| `maxSamples` | 2^26 | Scaled area times source components and scaled area times output channels |
+| `maxSamples` | 2^28 | Scaled area times source components and scaled area times output channels |
 | `maxSourceBlocks` | 2^22 | Padded source blocks at a reduced scale |
 | `maxScans` | 500 | Progressive scans |
 
@@ -70,6 +70,23 @@ At full size, the component planes may use up to twice `maxSamples` bytes plus
 4 MiB. Reduced decodes allocate planes at the chosen scale with whole-MCU padding.
 Progressive decodes also need 128 bytes per padded source block at every scale.
 At reduced scales that store is capped at four times `maxSamples` bytes plus 8 MiB.
+
+The default `maxSamples` admits 89 megapixels in RGB, or 67 megapixels in RGBA
+or from a CMYK file. The default `maxSourceBlocks` admits 178 megapixels at
+4:2:0 and 89 megapixels at 4:4:4, less a little for padding.
+
+### Limits for uploads
+
+With the default limits, a progressive file of under 200 bytes can make
+`readJpeg` take about 1 GiB of memory, the returned pixels included. A 32-bit
+program can run out of memory there. A program that takes uploads should lower
+three limits.
+For pictures of up to 20 megapixels read as RGB, set
+`JpegOptions(maxSamples: 60_000_000, maxSourceBlocks: 1_000_000, maxScans: 50)`.
+The same file then takes at most about 230 MiB. For CMYK files or RGBA output,
+use 80,000,000 samples and 1,300,000 blocks. A larger picture gives `jsTooLarge`
+at full size. At a reduced scale it is accepted while its blocks fit. A
+progressive file with more scans gives `jsBadScan`; this library writes at most 18.
 
 At reduced scales, entropy work still follows source block and scan counts.
 Each progressive scan can visit up to `maxSourceBlocks` blocks. For untrusted

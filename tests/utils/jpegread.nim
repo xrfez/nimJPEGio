@@ -59,7 +59,7 @@ proc decodeFull*(data: openArray[byte], opts: JpegOptions): (JpegResult, seq[byt
   ## Returns the `JpegResult` and the picture bytes.
   let pk = peekJpeg(data)
   doAssert pk.status == jsOk, $pk.status
-  result = decode(data, opts, outputSize(pk.info, opts.output))
+  result = decode(data, opts, outputSize(pk.info, opts))
 
 proc maxDiff*(a, b: openArray[byte]): int =
   ## Returns the largest absolute sample difference. `a` and `b` must be the same length.

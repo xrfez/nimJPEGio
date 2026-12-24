@@ -1,7 +1,8 @@
 ## Checks the file boundary, byte limits and parity with the memory decoder.
 ## Seen to fail with the open/read skipped, the byte cap or EOF checks removed,
 ## `JpegOptions.output` defaulting to `joStored`, `readJpeg` with a default output
-## of its own, or the decoder's status or pixels dropped;
+## of its own, `JpegOptions.maxSamples` defaulting to 2^29, or the decoder's status
+## or pixels dropped;
 ## the empty `pixels` of a refused picture left as it was or only shortened to
 ## length 0; `close(file)` removed; a FIFO read with one `read` call per chunk.
 ## The FIFO test hung with an immediate child exit when the reader was in the
@@ -189,6 +190,11 @@ proc greyWithoutTable(side: int): string =
 
 proc checkRefusedPixels(dir: string) =
   let path = dir / "no_table.jpg"
+  # 3 * 9460 * 9460 is just over the 2^28 samples of the default limit.
+  writeFile(path, greyWithoutTable(9460))
+  let large = readJpeg(path)
+  doAssert large.status == jsTooLarge and large.pixels.capacity == 0,
+    "over the default sample limit: " & $large.status
   for side in [7, 4600]:
     writeFile(path, greyWithoutTable(side))
     let refused = readJpeg(path)

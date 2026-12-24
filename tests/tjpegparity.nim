@@ -300,7 +300,7 @@ proc decodeCase(
   result.add $peeked.status
   var size =
     if peeked.status == jsOk:
-      outputSize(peeked.info, c.opts.output)
+      outputSize(peeked.info, c.opts)
     else:
       16
   if r.next(40) == 0:

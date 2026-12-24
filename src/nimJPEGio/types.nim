@@ -128,12 +128,12 @@ type
     colour*: JpegColour = jcDefault ## the colour model, or `jcDefault` for the rule
     maxWidth*: int = 65535 ## frames wider than this are refused (`jsTooLarge`)
     maxHeight*: int = 65535 ## frames higher than this are refused
-    maxSamples*: int = 1 shl 26
+    maxSamples*: int = 1 shl 28
       ## Caps both output area times source components and output area times
-      ## output channels. At reduced scales, the area is scaled and entropy work
-      ## follows source block and scan counts. Lower `maxSourceBlocks` and
-      ## `maxScans` for untrusted input. Use `peekJpeg` with the same options to
-      ## check the reduced limits.
+      ## output channels. The default admits 89 megapixels in RGB. At reduced
+      ## scales, the area is scaled and entropy work follows source block and scan
+      ## counts. Lower `maxSourceBlocks` and `maxScans` for untrusted input. Use
+      ## `peekJpeg` with the same options to check the reduced limits.
     maxSourceBlocks*: int = DefaultMaxSourceBlocks
       ## Caps padded source blocks at reduced scales only. A scan may visit
       ## that many blocks regardless of `maxSamples`. For untrusted input,

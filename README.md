@@ -30,6 +30,7 @@ echo picture.width, " x ", picture.height, ": ", describe(picture.status)
 
 Start at the [documentation index](docs/index.md).
 See [limits and statuses](docs/limits.md) for supported formats, limits and errors.
+A program that takes uploads should set [lower limits](docs/limits.md#limits-for-uploads).
 
 ## Build
 

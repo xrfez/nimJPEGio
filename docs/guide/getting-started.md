@@ -25,7 +25,9 @@ else:
 
 Use the same options when you peek, size the buffer and decode. Check
 `decoded.status` if you need a complete picture. See
-[common mistakes](../limits.md#common-mistakes) for partial results.
+[common mistakes](../limits.md#common-mistakes) for partial results. The default
+limits admit large photos. For files from strangers, set the lower
+[limits for uploads](../limits.md#limits-for-uploads).
 
 ```nim
 import nimJPEGio

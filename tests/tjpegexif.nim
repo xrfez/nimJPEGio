@@ -103,7 +103,7 @@ proc checkImage(
   doAssert header.ok, label & ": peek " & $header.status
   doAssert (header.info.width, header.info.height) == (width, height), label & ": size"
   expectFacts(header.info, expected, label)
-  let size = outputSize(header.info, joStored)
+  let size = outputSize(header.info, Stored)
   var
     dec: JpegDecoder
     tables: JpegTables

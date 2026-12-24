@@ -189,7 +189,7 @@ proc main*() =
     ]:
       let d = fixture(name)
       let pk = peekJpeg(d)
-      let size = outputSize(pk.info, joStored)
+      let size = outputSize(pk.info, Stored)
       var partial = 0
       for n in 0 .. d.len:
         let (r, _) = decode(d.toOpenArray(0, n - 1), Stored, size)
@@ -209,7 +209,7 @@ proc main*() =
     for name in ["grey_7x5_q75", "ycc420_7x5_q75", "enc_h4_sampling_41x9"]:
       let d = fixture(name)
       let pk = peekJpeg(d)
-      let size = outputSize(pk.info, joStored)
+      let size = outputSize(pk.info, Stored)
       var m = d
       var count = 0
       for i in 0 ..< d.len:
@@ -279,7 +279,7 @@ proc main*() =
     for name in ["ycc420_64x48_q75", "ycc444_64x48_q30", "grey_64x48_q75"]:
       let d = fixture(name)
       let ds = sosAt(d) + 2 + be16(d, sosAt(d) + 2)
-      let size = outputSize(peekJpeg(d).info, joStored)
+      let size = outputSize(peekJpeg(d).info, Stored)
       for iter in 0 ..< 100:
         var g = d
         for i in ds ..< g.len:
@@ -314,10 +314,11 @@ proc main*() =
     doAssert n == 10
 
   block caps_and_output:
-    # a stream of a few bytes that claims 16384 x 16384: refused at the frame header
+    # a stream of a few bytes that claims 20000 x 20000: refused at the frame header
     # by the default limits, in far less than a millisecond of work
     let claim = @[
-      0xFF'u8, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0x40, 0, 0x40, 0, 1, 1, 0x11, 0, 0xFF, 0xD9
+      0xFF'u8, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0x4E, 0x20, 0x4E, 0x20, 1, 1, 0x11, 0, 0xFF,
+      0xD9,
     ]
     let t0 = epochTime()
     for i in 0 ..< 1000:
@@ -332,7 +333,7 @@ proc main*() =
       let (r, _) = decode(grey, JpegOptions(maxSamples: 100, output: o), 7 * 5 * 4)
       doAssert r.status == jsTooLarge and r.written == 0, $o
     doAssert decode(grey, JpegOptions(maxSamples: 140, output: joRgba), 140)[0].ok
-    doAssert JpegOptions().maxSamples == 1 shl 26
+    doAssert JpegOptions().maxSamples == 1 shl 28
 
   block inverted_option:
     let cm = fixture("cmyk_17x9_q50")
@@ -570,18 +571,18 @@ proc main*() =
     let grey = fixture("grey_7x5_q75")
     var g = grey
     let sof = sofAt(g)
-    g[sof + 5] = 0x20 # 8192 x 8192: 2^26 samples, at the default limit
+    g[sof + 5] = 0x40 # 16384 x 16384: 2^28 samples, at the default limit
     g[sof + 6] = 0
-    g[sof + 7] = 0x20
+    g[sof + 7] = 0x40
     g[sof + 8] = 0
     doAssert peekJpeg(g, Stored).status == jsOk
     doAssert peekJpeg(g, JpegOptions(output: joRgb)).status == jsTooLarge
     doAssert peekJpeg(g, JpegOptions(output: joRgba)).status == jsTooLarge
     var c = fixture("ycc444_7x5_q75")
-    let s2 = sofAt(c) # 4096 x 5461 colour
-    c[s2 + 5] = 0x15
-    c[s2 + 6] = 0x55
-    c[s2 + 7] = 0x10
+    let s2 = sofAt(c) # 8192 x 10922 colour
+    c[s2 + 5] = 0x2A
+    c[s2 + 6] = 0xAA
+    c[s2 + 7] = 0x20
     c[s2 + 8] = 0
     doAssert peekJpeg(c).status == jsOk
     doAssert peekJpeg(c, JpegOptions(output: joRgb)).status == jsOk
@@ -613,14 +614,15 @@ proc main*() =
   block refused_size_is_reported:
     # a frame refused for its size says what it claimed
     let claim = @[
-      0xFF'u8, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0x40, 0, 0x30, 0, 1, 1, 0x11, 0, 0xFF, 0xD9
+      0xFF'u8, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0x40, 0, 0x4E, 0x20, 1, 1, 0x11, 0, 0xFF,
+      0xD9,
     ]
     let p = peekJpeg(claim)
-    doAssert p.status == jsTooLarge and p.info.width == 0x3000 and
+    doAssert p.status == jsTooLarge and p.info.width == 0x4E20 and
       p.info.height == 0x4000 and p.info.components == 1
     var tiny: array[8, byte]
     let r = decodeJpeg(claim, tiny, Stored)
-    doAssert r.status == jsTooLarge and r.info.width == 0x3000 and
+    doAssert r.status == jsTooLarge and r.info.width == 0x4E20 and
       r.info.height == 0x4000
 
   echo "tjpegreadhostile: ok"

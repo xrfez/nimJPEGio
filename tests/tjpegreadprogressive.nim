@@ -168,7 +168,7 @@ proc main*() =
     ]:
       let d = fixture(name)
       let pk = peekJpeg(d)
-      let size = outputSize(pk.info, joStored)
+      let size = outputSize(pk.info, Stored)
       let (full, fb) = decode(d, Stored, size)
       doAssert full.ok
       let n = scanSpans(d).len
@@ -403,9 +403,10 @@ proc main*() =
     let m0 = getTotalMem()
     doAssert decode(big, Stored, 100)[0].status == jsBufferSize
     doAssert getTotalMem() - m0 < 1 shl 20
-    # 16384 x 16384: above the default limit
-    big[sof + 5] = 0x40
-    big[sof + 7] = 0x40
+    # 20000 x 20000: above the default limit
+    for i in [5, 7]:
+      big[sof + i] = 0x4E
+      big[sof + i + 1] = 0x20
     doAssert decode(big, Stored, 100)[0].status == jsTooLarge
     # the same claim in a small stream, decoded into a buffer that fits: the work is the
     # picture's (here 8192 x 8192 grey), not the stream's; it ends truncated

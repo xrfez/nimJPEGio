@@ -38,16 +38,6 @@ Raises nothing.
 ### `outputSize`
 
 ```nim fragment
-func outputSize(info: JpegInfo; output: JpegOutput): int
-```
-
-Full-size output bytes, or zero for an invalid, impossible or unrepresentable size.
-
-Raises nothing.
-
-### `outputSize`
-
-```nim fragment
 func outputSize(info: JpegInfo; opts: JpegOptions): int
 ```
 
@@ -568,11 +558,11 @@ JpegOptions {.requiresInit.} = object
   colour*: JpegColour = jcDefault ## the colour model, or `jcDefault` for the rule
   maxWidth*: int = 65535     ## frames wider than this are refused (`jsTooLarge`)
   maxHeight*: int = 65535    ## frames higher than this are refused
-  maxSamples*: int = 67108864 ## Caps both output area times source components and output area times
-                              ## output channels. At reduced scales, the area is scaled and entropy work
-                              ## follows source block and scan counts. Lower `maxSourceBlocks` and
-                              ## `maxScans` for untrusted input. Use `peekJpeg` with the same options to
-                              ## check the reduced limits.
+  maxSamples*: int = 268435456 ## Caps both output area times source components and output area times
+                               ## output channels. The default admits 89 megapixels in RGB. At reduced
+                               ## scales, the area is scaled and entropy work follows source block and scan
+                               ## counts. Lower `maxSourceBlocks` and `maxScans` for untrusted input. Use
+                               ## `peekJpeg` with the same options to check the reduced limits.
   maxSourceBlocks*: int = 4194304 ## Caps padded source blocks at reduced scales only. A scan may visit
                                   ## that many blocks regardless of `maxSamples`. For untrusted input,
                                   ## lower this and `maxScans` to limit entropy work, and use `peekJpeg`

@@ -97,7 +97,7 @@
 ## for file errors. Decode allocations use checked sizes. The caller
 ## sets the largest width, height and sample count (`JpegOptions`); a frame
 ## above them is refused before any allocation (a 140-byte stream that claims
-## 16384 x 16384 is refused by the default limits at its frame header). Every
+## 20000 x 20000 is refused by the default limits at its frame header). Every
 ## index and size is tested by an ordinary `if`, so a `-d:danger` build is as
 ## safe as a debug build, with these exceptions: the bit reader, the block
 ## decoders (sequential and progressive), the inverse DCT and the row kernels (upsampling, colour
