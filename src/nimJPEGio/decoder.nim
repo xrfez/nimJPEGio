@@ -117,15 +117,22 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
     else:
       result.status = s
 
-proc prepare(d: var JpegDecoder, dstLen: int): JpegStatus =
-  ## Colour, output and buffer checks, then the planes: before the first scan.
-  d.model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
-  result = checkOutput(d)
-  if result != jsOk:
-    return
-  let size = outputSize(d)
-  if dstLen < size:
-    return jsBufferSize
+proc admitPicture(d: var JpegDecoder, data: openArray[byte], dstLen: int): JpegStatus =
+  ## Starts just after SOI and returns `jsOk` at the first scan only if the frame,
+  ## output and destination fit their limits.
+  result = walk(d, data)
+  if result == jsOk:
+    if d.eoi:
+      result = if d.hasFrame: jsNoScan else: jsNoFrame
+    else:
+      d.model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
+      result = checkOutput(d)
+      if result == jsOk:
+        if dstLen < outputSize(d):
+          result = jsBufferSize
+
+proc allocatePicture(d: var JpegDecoder) =
+  ## Sizes the admitted picture's planes and resets the block and progressive scan state.
   d.inverted =
     case d.opts.inverted
     of jiAuto: d.info.inverted
@@ -149,7 +156,6 @@ proc prepare(d: var JpegDecoder, dstLen: int): JpegStatus =
         d.coefAl[i][k] = -1
       d.pquantSet[i] = false
     d.scans = 0
-  result = jsOk
 
 proc reset(d: var JpegDecoder, tables: JpegTables, opts: JpegOptions) =
   ## A decoder ready for a new stream, keeping its memory.
@@ -176,44 +182,33 @@ proc reset(d: var JpegDecoder, tables: JpegTables, opts: JpegOptions) =
   d.peeking = false
   d.inverted = false
 
-proc decodeImpl(
-    d: var JpegDecoder,
-    data: openArray[byte],
-    tables: JpegTables,
-    dst: var openArray[byte],
-    opts: JpegOptions,
+proc decodeScans(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
+  ## Starts at the first scan with workspace ready and keeps the first fault
+  ## through completion, end of image or refusal.
+  result = jsOk
+  while true:
+    let step =
+      if d.info.progressive:
+        runProgScan(d, data)
+      else:
+        runScan(d, data)
+    if result == jsOk:
+      result = step
+    # Only a scan whose header was accepted can leave more scans to read.
+    if step notin {jsOk, jsDamaged, jsTruncated} or allDone(d):
+      break
+    let next = walk(d, data) # passes over what is left of a damaged scan
+    if next != jsOk or d.eoi:
+      if result == jsOk:
+        result = next
+      break
+
+proc finishDecode(
+    d: var JpegDecoder, dst: var openArray[byte], status: JpegStatus
 ): JpegResult =
-  reset(d, tables, opts)
-  if not hasSoi(data):
-    result.status = jsNotJpeg
-    return
-  d.pos = 2
-  var status = jsOk # the first fault
-  var prepared = false
-  var running = true
-  while running:
-    var step = walk(d, data) # passes over what is left of a damaged scan
-    running = step == jsOk and not d.eoi
-    if running:
-      if not prepared:
-        step = prepare(d, dst.len)
-        prepared = true
-      running = step == jsOk
-      if running:
-        step =
-          if d.info.progressive:
-            runProgScan(d, data)
-          else:
-            runScan(d, data)
-        # damaged or cut data end only their own scan, a refused header the decode
-        running = step in {jsOk, jsDamaged, jsTruncated} and not allDone(d)
-    elif step == jsOk: # the walk came to the end of the image
-      if not d.hasFrame:
-        step = jsNoFrame
-      elif not d.started:
-        step = jsNoScan
-    if status == jsOk:
-      status = step
+  ## Takes the admission or scan status and reports the final outcome, emitting a
+  ## picture if a scan started.
+  result.status = status
   result.info = d.info
   if d.hasFrame:
     result.mcusTotal = d.mcusX * d.mcusY
@@ -223,18 +218,35 @@ proc decodeImpl(
     if d.info.progressive:
       d.info.incomplete = not progressiveComplete(d)
       result.info.incomplete = d.info.incomplete
-    if status == jsOk and not allDone(d):
+    if result.status == jsOk and not allDone(d):
       # whole scans and an end of image, with every DC sent: the script stopped there
       var dcSent = true
       for i in 0 ..< d.ncomp:
         dcSent = dcSent and d.coefAl[i][0] >= 0
       if not (d.info.progressive and d.sawEoi and dcSent):
-        status = jsTruncated
+        result.status = jsTruncated
     result.mcus = emit(d, dst)
     result.written = outputSize(d)
-    if status == jsOk and result.mcus != result.mcusTotal:
-      status = jsDamaged
-  result.status = status
+    if result.status == jsOk and result.mcus != result.mcusTotal:
+      result.status = jsDamaged
+
+proc decodeImpl(
+    d: var JpegDecoder,
+    data: openArray[byte],
+    tables: JpegTables,
+    dst: var openArray[byte],
+    opts: JpegOptions,
+): JpegResult =
+  reset(d, tables, opts)
+  if hasSoi(data):
+    d.pos = 2
+    var status = admitPicture(d, data, dst.len)
+    if status == jsOk:
+      allocatePicture(d)
+      status = decodeScans(d, data)
+    result = finishDecode(d, dst, status)
+  else:
+    result.status = jsNotJpeg
 
 proc decodeJpeg*(
     dec: var JpegDecoder,
