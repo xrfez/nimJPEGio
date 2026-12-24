@@ -16,10 +16,12 @@ func initBitWriter*(dst: openArray[byte]): BitWriter =
 
 proc reserve(w: BitWriter, dst: var seq[byte], extra: int) =
   if dst.len - w.used < extra:
-    # Compute in uint so doubling a native int length cannot overflow.
+    # uint, so adding a native int length cannot overflow before the check.
     let needed = uint(w.used) + uint(extra)
     doAssert needed <= uint(high(int)), "entropy buffer length exceeds int"
-    dst.setLen(int(max(needed, min(uint(dst.len) * 2, uint(high(int))))))
+    # The seq's capacity already grows geometrically. Doubling the length would
+    # zero as many bytes as the caller's buffer already holds, once a scan.
+    dst.setLen(int(needed))
 
 proc reserveBlock*(w: BitWriter, dst: var seq[byte]) {.inline.} =
   ## Makes space for one whole block before writing any of its bits.

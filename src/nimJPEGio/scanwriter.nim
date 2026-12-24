@@ -46,12 +46,18 @@ func planScan(
     components: openArray[ScanComponent], width, height: int, grid: var ScanGrid
 ): bool =
   if components.len in 1 .. 4 and width in 1 .. 65535 and height in 1 .. 65535:
-    var hMax, vMax = 1
+    var
+      hMax, vMax = 1
+      mcuBlocks = 0
     for c in components:
       if c.hSamp notin 1 .. 4 or c.vSamp notin 1 .. 4 or c.table notin 0 .. 1:
         return false
       hMax = max(hMax, c.hSamp)
       vMax = max(vMax, c.vSamp)
+      mcuBlocks += c.hSamp * c.vSamp
+    # T.81 B.2.3: an interleaved MCU holds at most 10 blocks.
+    if components.len > 1 and mcuBlocks > 10:
+      return false
     let frameCols = ceilDiv(width, 8 * hMax)
     let frameRows = ceilDiv(height, 8 * vMax)
     for i, c in components:
@@ -171,6 +177,7 @@ proc walkScan[emit: static bool](
           inc restartIndex
           pred = default(typeof(pred))
         for i in 0 ..< components.len:
+          # A let copies the component's block seq, so this stays a template.
           template c(): untyped =
             components[i]
 
@@ -200,7 +207,8 @@ proc countScan*(
     counts: var ScanCounts,
 ): bool =
   ## Counts the DC and AC symbols in a sequential scan. Returns false for invalid
-  ## geometry or coefficients and leaves counts unchanged on failure.
+  ## geometry or coefficients and leaves counts unchanged on failure. An interleaved
+  ## MCU of more than 10 blocks is invalid geometry.
   var
     pass: ScanPass[false]
     unused: seq[byte] = @[]
@@ -217,6 +225,7 @@ proc writeScan*(
 ): bool =
   ## Appends a sequential scan's entropy bytes and restart markers. Returns false
   ## for invalid geometry or coefficients, or for missing codes, and retains dst.
+  ## An interleaved MCU of more than 10 blocks is invalid geometry.
   let start = dst.len
   var pass = ScanPass[true](codes: codes, writer: initBitWriter(dst))
   if walkScan(pass, dst, components, width, height, restart):

@@ -2,6 +2,8 @@
 ## changed restart numbering and padding, and bypassed each growth check.
 ## Bypassed scan geometry and symbol checks, altered restart boundaries and DC
 ## reset, used zero DC for dummy blocks, and changed run and EOB handling.
+## Grew the spare by the caller's whole buffer, accepted 11 blocks in an
+## interleaved MCU, and removed writeRestart's four-byte reserve.
 
 import std/[assertions, importutils, random]
 import nimJPEGio
@@ -150,6 +152,13 @@ block restartBytes:
       0xD0, 0x7F, 0xFF, 0xD1,
     ], "restart markers must be raw, cyclic and byte-aligned"
 
+block restartEmpty:
+  var empty: seq[byte]
+  var restart = initBitWriter(empty)
+  restart.writeRestart(empty, 0)
+  restart.finish(empty)
+  doAssert empty == @[0xFF'u8, 0xD0], "empty restart or finish"
+
 block growth:
   var dst = @[17'u8, 23, 42]
   var w = initBitWriter(dst)
@@ -160,12 +169,23 @@ block growth:
   for i in 1 .. 100:
     w.putBits(dst, 0xFFFF, 16)
   w.reserveBlock(dst)
-  doAssert dst.len == 1030, "buffer did not double"
+  doAssert dst.len == 403 + BlockReserve, "spare grew by more than one block"
   w.finish(dst)
   doAssert dst.len == 403 and dst[0 .. 2] == @[17'u8, 23, 42], "trim or prefix"
   for i in 0 ..< 200:
     doAssert dst[3 + 2 * i] == 0xFF and dst[4 + 2 * i] == 0,
       "growth disturbed entropy bytes"
+
+block largePrefix:
+  const n = 1 shl 20
+  var prefixed = newSeq[byte](n)
+  for i in 0 ..< n:
+    prefixed[i] = byte(i)
+  var wide = initBitWriter(prefixed)
+  wide.reserveBlock(prefixed)
+  doAssert prefixed.len == n + BlockReserve, "large prefix enlarged the spare"
+  for i in 0 ..< n:
+    doAssert prefixed[i] == byte(i), "large prefix was not kept"
 
 block oversize:
   # Inject the cursor to exercise the native integer limit without allocating it.
@@ -447,6 +467,25 @@ proc checkRefusal(
   doAssert not countScan(components, width, height, 0, counts), message & " count"
   doAssert counts[hcAc][1][256] == 31 and counts[hcDc][0][0] == 0,
     "refused scan changed counts"
+
+block mcuBlocks:
+  # T.81 B.2.3: 10 blocks in an interleaved MCU are allowed, 11 are not.
+  let ten = [
+    ScanComponent(hSamp: 3, vSamp: 3, table: 0, blocks: newSeq[QuantizedBlock](9)),
+    ScanComponent(hSamp: 1, vSamp: 1, table: 1, blocks: newSeq[QuantizedBlock](1)),
+  ]
+  var accepted: seq[byte]
+  doAssert writeScan(accepted, ten, 8, 8, 0, codes), "10 blocks an MCU refused"
+  var tenCounts: ScanCounts
+  doAssert countScan(ten, 8, 8, 0, tenCounts), "10 blocks an MCU refused"
+  let eleven = [
+    ScanComponent(hSamp: 3, vSamp: 3, table: 0, blocks: newSeq[QuantizedBlock](9)),
+    ScanComponent(hSamp: 1, vSamp: 2, table: 1, blocks: newSeq[QuantizedBlock](2)),
+  ]
+  checkRefusal(eleven, 8, 8, codes, "11 blocks an MCU")
+  let alone = [ScanComponent(hSamp: 4, vSamp: 4, blocks: newSeq[QuantizedBlock](16))]
+  var single: seq[byte]
+  doAssert writeScan(single, alone, 8, 8, 0, codes), "non-interleaved 4x4 refused"
 
 block invalidScans:
   var f = fixture(16, 8, 1, 1, 1)
