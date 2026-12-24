@@ -23,32 +23,47 @@ proc greyRow*(src: openArray[byte], grey: var openArray[byte], w, padded: int) =
       grey[x] = src[x]
     extend(grey, w, padded)
 
-proc rgbToYcc(r, g, b: int32, y, cb, cr: var byte) {.inline.} =
-  # The 16-bit fixed-point weights and rounding match libjpeg. Rounding chroma
-  # ties down keeps the largest biased sum at 2^24 - 1.
-  const Offset = (128'i32 shl 16) + 32767
-  y = byte((19595 * r + 38470 * g + 7471 * b + 32768) shr 16)
-  cb = byte((Offset - 11059 * r - 21709 * g + 32768 * b) shr 16)
-  cr = byte((Offset + 32768 * r - 27439 * g - 5329 * b) shr 16)
+proc rgbToYcc(a, b, c: var openArray[byte], w: int) =
+  ## Turns the first `w` samples of the rows R, G, B into Y, Cb, Cr in place.
+  ##
+  ## The weights and the rounding are libjpeg's, in 16-bit fixed point:
+  ##   Y  = 0.5   + ( 19595 R + 38470 G +  7471 B) / 65536
+  ##   Cb = 128.5 + (-11059 R - 21709 G + 32768 B) / 65536, ties down
+  ##   Cr = 128.5 + ( 32768 R - 27439 G -  5329 B) / 65536, ties down
+  ## 38470 and 32768 are too large for a signed 16-bit factor. The Y weights sum to
+  ## 65536 and the chroma weights to 0, so each sum is also one of two differences
+  ## with the smaller weights: 38470 G = 65536 G - 19595 G - 7471 G, and so on.
+  ## The sums are equal, not close, and SSE2 has the products as packed instructions.
+  template high16(sum: int32): int16 =
+    int16(sum shr 16)
+
+  # The callers' `fits` holds w to the length of every row. A difference is at most
+  # 255 in size and the two weights at most 32768 together, so a sum stays below
+  # 2^23, its high half within -128..127 and each result within 0..255.
+  when not defined(jpegChecked):
+    {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
+  for x in 0 ..< w:
+    let
+      green = int16(b[x])
+      redGreen = int16(a[x]) - green
+      blueGreen = int16(c[x]) - green
+      blueRed = int16(c[x]) - int16(a[x])
+      luma = 19595 * int32(redGreen) + 7471 * int32(blueGreen)
+      blueness = 11059 * int32(blueRed) + 21709 * int32(blueGreen)
+      redness = 27439 * int32(redGreen) - 5329 * int32(blueRed)
+    a[x] = byte(green + high16(luma + 32768))
+    b[x] = byte(128 + high16(blueness + 32767))
+    c[x] = byte(128 + high16(redness + 32767))
+  when not defined(jpegChecked):
+    {.pop.}
 
 proc splitRgb(
-    src: openArray[byte],
-    a, b, c: var openArray[byte],
-    w: int,
-    stride: static int,
-    ycc: bool,
+    src: openArray[byte], a, b, c: var openArray[byte], w: int, stride: static int
 ) =
-  if ycc:
-    for x in 0 ..< w:
-      let r = int32(src[stride * x])
-      let g = int32(src[stride * x + 1])
-      let blue = int32(src[stride * x + 2])
-      rgbToYcc(r, g, blue, a[x], b[x], c[x])
-  else:
-    for x in 0 ..< w:
-      a[x] = src[stride * x]
-      b[x] = src[stride * x + 1]
-      c[x] = src[stride * x + 2]
+  for x in 0 ..< w:
+    a[x] = src[stride * x]
+    b[x] = src[stride * x + 1]
+    c[x] = src[stride * x + 2]
 
 proc rgbRow*(
     src: openArray[byte], a, b, c: var openArray[byte], w, padded: int, rgba, ycc: bool
@@ -58,9 +73,11 @@ proc rgbRow*(
   let stride = if rgba: 4 else: 3
   if fits(w, padded, src.len div stride, min(a.len, min(b.len, c.len))):
     if rgba:
-      splitRgb(src, a, b, c, w, 4, ycc)
+      splitRgb(src, a, b, c, w, 4)
     else:
-      splitRgb(src, a, b, c, w, 3, ycc)
+      splitRgb(src, a, b, c, w, 3)
+    if ycc:
+      rgbToYcc(a, b, c, w)
     extend(a, w, padded)
     extend(b, w, padded)
     extend(c, w, padded)
@@ -69,31 +86,21 @@ proc splitCmyk(
     src: openArray[byte],
     a, b, c, k: var openArray[byte],
     w, padded: int,
-    invert: bool,
-    ycc: static bool,
+    invert, ycc: bool,
 ) =
   let capacity = min(min(a.len, b.len), min(c.len, k.len))
   if fits(w, padded, src.len div 4, capacity):
-    let mask = if invert: 255'u8 else: 0'u8
+    let
+      keyMask = if invert: 255'u8 else: 0'u8
+      # R, G, B are 255 - C, M, Y. With `invert` as well the two cancel out.
+      inkMask = if invert != ycc: 255'u8 else: 0'u8
     for x in 0 ..< w:
-      let
-        cyan = src[4 * x] xor mask
-        magenta = src[4 * x + 1] xor mask
-        yellow = src[4 * x + 2] xor mask
-      when ycc:
-        rgbToYcc(
-          255'i32 - int32(cyan),
-          255'i32 - int32(magenta),
-          255'i32 - int32(yellow),
-          a[x],
-          b[x],
-          c[x],
-        )
-      else:
-        a[x] = cyan
-        b[x] = magenta
-        c[x] = yellow
-      k[x] = src[4 * x + 3] xor mask
+      a[x] = src[4 * x] xor inkMask
+      b[x] = src[4 * x + 1] xor inkMask
+      c[x] = src[4 * x + 2] xor inkMask
+      k[x] = src[4 * x + 3] xor keyMask
+    if ycc:
+      rgbToYcc(a, b, c, w)
     extend(a, w, padded)
     extend(b, w, padded)
     extend(c, w, padded)
