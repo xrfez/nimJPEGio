@@ -2,12 +2,15 @@
 ## replacement, and swapped dimensions on readback. Opening on refusal touched
 ## paths for a zero width, short input and an unsupported stored colour.
 ## Ignoring open errors, buffering the full-device write, and ignoring a
-## short count from `fwrite` also failed.
+## short count from `fwrite` also failed. Replacing `close(file)` with
+## `discard` left an entry in `/proc/self/fd` after a good write and after
+## a failed write.
 
 import std/[assertions, os, sequtils, strutils, tempfiles]
 when defined(linux):
   from std/posix import access, F_OK
   from std/syncio import File
+  import std/algorithm
 import nimJPEGio
 
 const Rgb = [12'u8, 34, 56, 78, 90, 123]
@@ -43,6 +46,11 @@ when defined(linux):
       shortenNextWrite = false
     doAssert readFile(path).mapIt(byte(it)) == expected[0 .. ^2],
       "short write did not leave the expected prefix"
+
+  proc descriptorEntries(): seq[string] =
+    for _, name in walkDir("/proc/self/fd", relative = true):
+      result.add(name)
+    result.sort()
 
 proc checkBytes(path: string, pixels: openArray[byte], opts: JpegEncodeOptions) =
   var expected: seq[byte] = @[]
@@ -114,3 +122,25 @@ when defined(linux):
     if access("/dev/full", F_OK) == 0:
       doAssertRaises IOError:
         discard writeJpeg("/dev/full", Rgb, 2, 1)
+
+  block closedDescriptors:
+    let dir = createTempDir("jpegclosefd", "")
+    try:
+      let good = dir / "good.jpg"
+      let beforeGood = descriptorEntries()
+      doAssert writeJpeg(good, Rgb, 2, 1) == jsOk
+      let afterGood = descriptorEntries()
+      doAssert afterGood == beforeGood, "file stayed open after a good write"
+
+      let bad = dir / "bad.jpg"
+      shortenNextWrite = true
+      let beforeBad = descriptorEntries()
+      try:
+        doAssertRaises IOError:
+          discard writeJpeg(bad, Rgb, 2, 1)
+      finally:
+        shortenNextWrite = false
+      let afterBad = descriptorEntries()
+      doAssert afterBad == beforeBad, "file stayed open after a failed write"
+    finally:
+      removeDir(dir)

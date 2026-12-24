@@ -13,7 +13,8 @@ proc writeJpeg*(
   ## any existing file. Returns `jsOk` on success. An encoding refusal returns
   ## the encoder's status and leaves the path untouched.
   ## Raises `IOError` if the file cannot be opened or written. A failed write
-  ## can leave a partial file. Writing can block on the disk.
+  ## can leave a partial file. An error the system reports only when the file
+  ## is closed (a network disk, say) is not seen. Writing can block on the disk.
   ## The defaults are quality 75 and 4:2:0 chroma sampling. Pixels keep their
   ## supplied orientation. Apply `upright` to a picture from `readJpeg` first
   ## to keep its displayed orientation. With `sharedTables`, the file requires
