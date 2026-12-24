@@ -2,7 +2,7 @@
 
 Reads and writes JPEG images in plain Nim using only the standard library.
 It decodes baseline and progressive JPEG into a buffer you own and writes
-baseline JPEG from grey, RGB or RGBA pixels. JPEG 2000 is unsupported.
+both formats from grey, RGB, RGBA or CMYK pixels. JPEG 2000 is unsupported.
 
 ## Install
 
@@ -92,10 +92,13 @@ and `decodeJpeg`, so that the limits are checked for the reduced picture.
 
 ## Writing
 
-`encodeJpeg` appends a baseline JPEG to a byte sequence. A refusal leaves the
+`encodeJpeg` appends a JPEG to a byte sequence. A refusal leaves the
 sequence unchanged. It accepts grey, RGB, RGBA or CMYK rows and discards alpha.
 RGB and RGBA default to YCbCr. Use `colour: jcRgb` to keep RGB samples. The
-defaults are quality 75, 4:2:0 for YCbCr, and optimised Huffman tables.
+defaults are baseline, quality 75, 4:2:0 for YCbCr, and optimised Huffman tables.
+Set `progressive: true` for libjpeg's default progressive scan script.
+Each progressive scan that uses Huffman coding builds its tables from the
+picture, ignoring the `huffman` option for the image.
 
 Stored RGB and CMYK use full-size components and carry an Adobe marker with
 transform 0 in complete streams. Supply CMYK as ink amounts, with zero meaning
@@ -152,7 +155,7 @@ import nimJPEGio
 let picture = readJpeg("picture.jpg")
 if picture.status != jsOk: quit describe(picture.status)
 let profile = readFile("profile.icc")
-var opts = JpegEncodeOptions(quality: 85,
+var opts = JpegEncodeOptions(quality: 85, progressive: true,
   density: JpegDensity(x: 300, y: 300, unit: juInch))
 let added = addIccProfile(opts.segments, profile.toOpenArrayByte(0, profile.high))
 if added != jsOk: quit describe(added)
@@ -169,8 +172,8 @@ it grows; a fresh `JpegEncoder()` holds no spare. With `sharedTables: true`,
 call `writeJpegTables` once with the same options. The tables depend only on
 quality, whether the model is YCbCr, and the Huffman choice. A different quality
 gives wrong colours that no status reports. Tiles omit JFIF, Adobe and
-quantisation tables. Standard Huffman tables are shared, and optimised Huffman
-tables stay in each tile.
+quantisation tables. Baseline tiles share standard Huffman tables when requested.
+Optimised baseline tables and the progressive scan tables stay in each tile.
 With `sharedTables`, both writer calls require the default density and empty
 `segments`. `writeJpegTables` applies the same metadata rules as `encodeJpeg`
 and writes only tables.

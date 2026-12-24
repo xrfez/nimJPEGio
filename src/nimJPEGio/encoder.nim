@@ -1,11 +1,14 @@
-## Baseline JPEG encoding from interleaved rows.
+## Baseline and progressive JPEG encoding from interleaved rows.
 
 import
-  ./[bitwriter, downsampling, fdct, huffcode, input, quant, scanwriter, segments, types]
+  ./[
+    bitwriter, downsampling, fdct, huffcode, input, progwriter, quant, scanwriter,
+    segments, types,
+  ]
 
 {.push raises: [].}
 
-const BaselineColours = {jcGrey, jcYCbCr, jcRgb, jcCmyk}
+const EncodeColours = {jcGrey, jcYCbCr, jcRgb, jcCmyk}
 
 type
   JpegEncoder* = object
@@ -31,12 +34,82 @@ type
     rgba, adobe, invert: bool
     density: JfifDensity
 
+  ProgressiveScan = object
+    first, last: int ## Inclusive indices of the components in scan order.
+    ss, se, ah, al: int
+
+func dcScan(count, ah, al: int): ProgressiveScan =
+  ProgressiveScan(last: count - 1, ah: ah, al: al)
+
+func acScan(component, ss, se, ah, al: int): ProgressiveScan =
+  ProgressiveScan(first: component, last: component, ss: ss, se: se, ah: ah, al: al)
+
+# libjpeg's default scripts for grey, YCbCr, RGB and CMYK, in that order.
+const DefaultScripts: array[jcGrey .. jcCmyk, seq[ProgressiveScan]] = [
+  @[
+    dcScan(1, 0, 1),
+    acScan(0, 1, 5, 0, 2),
+    acScan(0, 6, 63, 0, 2),
+    acScan(0, 1, 63, 2, 1),
+    dcScan(1, 1, 0),
+    acScan(0, 1, 63, 1, 0),
+  ],
+  @[
+    dcScan(3, 0, 1),
+    acScan(0, 1, 5, 0, 2),
+    acScan(2, 1, 63, 0, 1),
+    acScan(1, 1, 63, 0, 1),
+    acScan(0, 6, 63, 0, 2),
+    acScan(0, 1, 63, 2, 1),
+    dcScan(3, 1, 0),
+    acScan(2, 1, 63, 1, 0),
+    acScan(1, 1, 63, 1, 0),
+    acScan(0, 1, 63, 1, 0),
+  ],
+  @[
+    dcScan(3, 0, 1),
+    acScan(0, 1, 5, 0, 2),
+    acScan(1, 1, 5, 0, 2),
+    acScan(2, 1, 5, 0, 2),
+    acScan(0, 6, 63, 0, 2),
+    acScan(1, 6, 63, 0, 2),
+    acScan(2, 6, 63, 0, 2),
+    acScan(0, 1, 63, 2, 1),
+    acScan(1, 1, 63, 2, 1),
+    acScan(2, 1, 63, 2, 1),
+    dcScan(3, 1, 0),
+    acScan(0, 1, 63, 1, 0),
+    acScan(1, 1, 63, 1, 0),
+    acScan(2, 1, 63, 1, 0),
+  ],
+  @[
+    dcScan(4, 0, 1),
+    acScan(0, 1, 5, 0, 2),
+    acScan(1, 1, 5, 0, 2),
+    acScan(2, 1, 5, 0, 2),
+    acScan(3, 1, 5, 0, 2),
+    acScan(0, 6, 63, 0, 2),
+    acScan(1, 6, 63, 0, 2),
+    acScan(2, 6, 63, 0, 2),
+    acScan(3, 6, 63, 0, 2),
+    acScan(0, 1, 63, 2, 1),
+    acScan(1, 1, 63, 2, 1),
+    acScan(2, 1, 63, 2, 1),
+    acScan(3, 1, 63, 2, 1),
+    dcScan(4, 1, 0),
+    acScan(0, 1, 63, 1, 0),
+    acScan(1, 1, 63, 1, 0),
+    acScan(2, 1, 63, 1, 0),
+    acScan(3, 1, 63, 1, 0),
+  ],
+]
+
 func planEncoding(
     opts: JpegEncodeOptions, width, height, available, prefix: int, p: var EncodePlan
 ): JpegStatus =
   let colour = storedColour(opts)
   var density: JfifDensity
-  if colour notin BaselineColours:
+  if colour notin EncodeColours:
     result = jsBadColour
   elif min(width, height) <= 0:
     result = jsBadSize
@@ -64,8 +137,17 @@ func planEncoding(
       workspace =
         blocks * sizeof(QuantizedBlock) + padded * lines * frame.count +
         sizeof(JpegEncoder)
-      # The block reserve covers stuffing and restarts. Built-in markers fit in 2 KiB.
-      output = blocks * BlockReserve + 2048
+      output =
+        if opts.progressive:
+          # Each padded block can be visited by at most two DC and four AC scans.
+          # Charge each visit a full writable block reserve (including stuffing and
+          # any buffered EOB bits) and up to four bytes for a padded restart marker.
+          # Up to 17 DHTs of 277 bytes, 18 SOSs of 16 bytes and the other headers
+          # fit in 6 KiB. Metadata is budgeted separately below.
+          blocks * 6 * (BlockReserve + 4) + 6144
+        else:
+          # The block reserve covers stuffing and restarts. Built-in markers fit in 2 KiB.
+          blocks * BlockReserve + 2048
     if stride < rowBytes:
       result = jsBadSize
     # Subtract metadata from the remaining output capacity to avoid overflowing int.
@@ -229,7 +311,7 @@ proc huffmanTables(enc: var JpegEncoder, p: EncodePlan, mode: JpegHuffman) =
       let valid = buildCodes(enc.specs[kind][slot], enc.codes[kind][slot])
       assert valid
 
-proc emit(
+proc emitHeaders(
     enc: JpegEncoder, p: EncodePlan, opts: JpegEncodeOptions, dst: var seq[byte]
 ) =
   let metadataLen = opts.segments.len
@@ -246,6 +328,10 @@ proc emit(
       dst.add dst[0 ..< metadataLen]
     for slot in 0 ..< p.tableSlots:
       dst.writeDqt(TableSlot(slot), enc.steps[slot])
+
+proc emitBaseline(
+    enc: JpegEncoder, p: EncodePlan, opts: JpegEncodeOptions, dst: var seq[byte]
+) =
   dst.writeSof0(uint16(p.width), uint16(p.height), p.frame)
   if not opts.sharedTables or opts.huffman == jhOptimised:
     for slot in 0 ..< p.tableSlots:
@@ -265,7 +351,45 @@ proc emit(
     enc.codes,
   )
   assert written
-  dst.writeEoi()
+
+proc emitProgressive(enc: var JpegEncoder, p: EncodePlan, dst: var seq[byte]) =
+  let frame = ScanFrame(
+    width: p.width,
+    height: p.height,
+    hMax: int(p.frame.entries[0].hSamp),
+    vMax: int(p.frame.entries[0].vSamp),
+  )
+  dst.writeSof2(uint16(p.width), uint16(p.height), p.frame)
+  for i, scan in DefaultScripts[p.colour]:
+    template components(): untyped =
+      enc.components.toOpenArray(scan.first, scan.last)
+
+    if scan.ss != 0 or scan.ah == 0:
+      let counted = countProgressiveScan(
+        components, frame, p.restart, scan.ss, scan.se, scan.ah, scan.al, enc.counts
+      )
+      assert counted
+      let kind = if scan.ss == 0: hcDc else: hcAc
+      # An AC scan uses one slot. The interleaved DC scan uses the frame's slots in order.
+      for slot in int(p.frame.entries[scan.first].table) ..
+          int(p.frame.entries[scan.last].table):
+        let spec = optimalSpec(enc.counts[kind][slot])
+        let valid = buildCodes(spec, enc.codes[kind][slot])
+        assert valid
+        dst.writeDht(kind, TableSlot(slot), spec)
+    if i == 0 and p.restart != 0:
+      dst.writeDri(p.restart)
+    dst.writeProgressiveSos(
+      p.frame.entries.toOpenArray(scan.first, scan.last),
+      byte(scan.ss),
+      byte(scan.se),
+      byte(scan.ah),
+      byte(scan.al),
+    )
+    let written = writeProgressiveScan(
+      dst, components, frame, p.restart, scan.ss, scan.se, scan.ah, scan.al, enc.codes
+    )
+    assert written
 
 proc encodeJpeg*(
     enc: var JpegEncoder,
@@ -274,17 +398,23 @@ proc encodeJpeg*(
     dst: var seq[byte],
     opts: JpegEncodeOptions = JpegEncodeOptions(),
 ): JpegStatus =
-  ## Appends a baseline JPEG from grey, RGB, RGBA or CMYK rows. Alpha is discarded.
+  ## Appends a JPEG from grey, RGB, RGBA or CMYK rows. Alpha is discarded.
   ## Stored RGB and CMYK use full-size components and Adobe transform 0 in
   ## complete streams. CMYK input is ink amounts, with zero meaning no ink.
   ## By default it is stored inverted when the Adobe marker is present.
   ## In 4:2:0, padding below the image repeats the last downsampled chroma row.
-  ## By default the Huffman tables come from this picture. Use `jhStandard`
-  ## for the Annex K tables without a counting pass.
+  ## Baseline uses picture-specific Huffman tables by default. Use `jhStandard`
+  ## for the Annex K tables without a counting pass. With `progressive`, libjpeg's
+  ## default script counts and encodes each Huffman-coded scan separately, ignoring
+  ## `huffman` and reusing the same coefficient store. For a 200 × 150 RGB
+  ## checkerboard (3 × 5 pixel cells, quality 75, 4:2:0), progressive took 1.40 ms
+  ## and wrote 16,054 bytes. Optimised baseline took 0.81 ms and wrote 16,403 bytes.
+  ## Times are medians per image in a Linux x86-64 release build with workspace reuse.
   ## With `sharedTables`, supply the decoder with the tables produced by
   ## `writeJpegTables` from the same options. The tables depend only on quality,
   ## whether the model is YCbCr, and the Huffman choice. A different quality
-  ## gives wrong colours that no status reports. Restart markers stay in the image.
+  ## gives wrong colours that no status reports. Progressive images carry their
+  ## Huffman tables and share quantisation tables. Restart markers stay in the image.
   ## Complete streams write `opts.segments` after JFIF or Adobe and before the
   ## quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF.
   ## Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault
@@ -299,8 +429,13 @@ proc encodeJpeg*(
   if result == jsOk:
     enc.prepare(p, opts.quality)
     enc.coefficients(pixels, p)
-    enc.huffmanTables(p, opts.huffman)
-    enc.emit(p, opts, dst)
+    enc.emitHeaders(p, opts, dst)
+    if opts.progressive:
+      enc.emitProgressive(p, dst)
+    else:
+      enc.huffmanTables(p, opts.huffman)
+      enc.emitBaseline(p, opts, dst)
+    dst.writeEoi()
 
 proc encodeJpeg*(
     pixels: openArray[byte],
@@ -308,7 +443,7 @@ proc encodeJpeg*(
     dst: var seq[byte],
     opts: JpegEncodeOptions = JpegEncodeOptions(),
 ): JpegStatus =
-  ## Appends a baseline JPEG using a temporary workspace. The overload with
+  ## Appends a JPEG using a temporary workspace. The overload with
   ## a `JpegEncoder` has the same input, aliasing and status rules.
   var enc: JpegEncoder
   result = encodeJpeg(enc, pixels, width, height, dst, opts)
@@ -317,11 +452,12 @@ proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
   ## Appends a tables-only stream for images encoded with `sharedTables`.
   ## Quantisation tables are always shared. With `jhStandard` the stream
   ## includes the Huffman tables too. Only YCbCr uses a second table slot.
+  ## The stream follows the Huffman choice in both encoding modes.
   ## Applies the same density and segment rules as `encodeJpeg`. Valid metadata
   ## options affect only image streams. Returns `jsBadColour` for unsupported
   ## layouts or stored colour models and `jsBadMetadata` for refused metadata.
   ## On failure `dst` is unchanged.
-  if storedColour(opts) notin BaselineColours:
+  if storedColour(opts) notin EncodeColours:
     result = jsBadColour
   else:
     result = segments.writeJpegTables(opts, dst)

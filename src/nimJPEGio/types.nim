@@ -124,10 +124,18 @@ type
       ## `jcRgb` keeps RGB samples. A model the layout cannot give (grey from RGB)
       ## and `jcYcck` are jsBadColour
     subsampling*: JpegSubsampling = jss420 ## of the chroma; ignored where none is stored
-    huffman*: JpegHuffman = jhOptimised ## how to choose the Huffman tables
+    huffman*: JpegHuffman = jhOptimised
+      ## Huffman table choice for baseline images and tables streams. Ignored
+      ## when encoding a progressive image, which builds its own tables per scan.
+    progressive*: bool = false
+      ## Write libjpeg's default progressive scans. Huffman tables come from
+      ## the picture for each coded scan, regardless of `huffman`.
+      ## Annex K tables lack the symbols for end-of-band runs.
     restartInterval*: int = 0
       ## MCUs between restart markers, clamped to 0..65535 (0: none)
-    sharedTables*: bool = false ## omit APP markers and tables from `writeJpegTables`
+    sharedTables*: bool = false
+      ## Omit APP markers, quantisation tables and any standard Huffman tables.
+      ## Picture-specific Huffman tables stay in the image.
     inverted*: JpegInverted = jiAuto
       ## CMYK storage. `jiYes` stores 255 minus ink, `jiNo` stores ink amounts,
       ## and `jiAuto` inverts only when writing the Adobe marker. Grey and RGB(A)

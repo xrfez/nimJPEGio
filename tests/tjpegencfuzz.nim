@@ -1,4 +1,5 @@
 ## Generated writer calls run the same probe as libFuzzer (tests/fuzz/fencode.nim).
+## Both baseline and progressive streams are generated from the input options.
 ## Run with -d:jpegChecked for bounds checks inside the kernels.
 ##
 ## Seen to fail, each by a one-line change to src/: a doAssert on the quality (a Defect);
@@ -13,6 +14,7 @@
 ## changing dst[0]; the end marker left off a picture or the tables stream; rows read at
 ## the packed width instead of the stride. Restoring the RGB and CMYK refusal
 ## also rejected their tables in the probe.
+## Forcing the generated options to baseline left progressive coverage empty.
 ## Growing dst before reading its pixel view can leave the output unchanged and needs
 ## AddressSanitizer to detect the stale read.
 
@@ -30,6 +32,7 @@ proc main*() =
   var
     seen: array[JpegStatus, int]
     colours: set[JpegColour]
+    scanModes: set[bool]
   discard probe([])
   for i in 0 ..< Count:
     var data = newSeq[byte](r.rand(MaxInput))
@@ -39,10 +42,12 @@ proc main*() =
     inc seen[outcome.status]
     if outcome.status == jsOk:
       colours.incl outcome.colour
+      scanModes.incl outcome.progressive
   doAssert seen[jsOk] > Count div 3, "too few successes: " & $seen[jsOk]
   for status in [jsBadSize, jsTooLarge, jsBufferSize, jsBadColour]:
     doAssert seen[status] > Count div 100, "too few of " & $status
   doAssert {jcRgb, jcCmyk} <= colours, "missing stored RGB or CMYK coverage"
+  doAssert scanModes == {false, true}, "missing baseline or progressive coverage"
 
 when isMainModule:
   main()

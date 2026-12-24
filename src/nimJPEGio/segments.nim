@@ -1,4 +1,4 @@
-## Baseline JPEG markers and standalone tables streams.
+## JPEG encoding markers and standalone tables streams.
 
 from std/math import round
 from ./tables import Zigzag
@@ -11,7 +11,7 @@ type
   TableSlot* = range[0'u8 .. 3'u8] ## Identifier of a quantisation or Huffman table.
 
   FrameComponent* {.requiresInit.} = object
-    ## Baseline component. `FrameComponent(id: 1)` uses 1x1 sampling and table slot 0.
+    ## Frame component. `FrameComponent(id: 1)` uses 1x1 sampling and table slot 0.
     id*: byte = 0
     hSamp*: range[1'u8 .. 4'u8] = 1
     vSamp*: range[1'u8 .. 4'u8] = 1
@@ -72,7 +72,7 @@ func planMetadata*(
 func frameComponents*(
     colour: range[jcGrey .. jcYcck], subsampling: JpegSubsampling
 ): FrameComponents =
-  ## Gives the baseline component IDs, sampling factors and table slots for a stored model.
+  ## Gives the component IDs, sampling factors and table slots for a stored model.
   let
     ids =
       case colour
@@ -145,9 +145,10 @@ proc writeDqt*(dst: var seq[byte], slot: TableSlot, steps: array[64, byte]) =
   for i in Zigzag:
     dst.add steps[i]
 
-proc writeSof0*(dst: var seq[byte], width, height: uint16, frame: FrameComponents) =
-  ## Appends an 8-bit baseline frame header for validated positive dimensions.
-  dst.startSegment(0xc0, uint16(6 + 3 * frame.count))
+proc writeFrame(
+    dst: var seq[byte], marker: byte, width, height: uint16, frame: FrameComponents
+) =
+  dst.startSegment(marker, uint16(6 + 3 * frame.count))
   dst.add 8
   dst.addWord(height)
   dst.addWord(width)
@@ -155,6 +156,14 @@ proc writeSof0*(dst: var seq[byte], width, height: uint16, frame: FrameComponent
   for i in 0 ..< frame.count:
     let c = frame.entries[i]
     dst.add [c.id, byte(c.hSamp shl 4 or c.vSamp), byte(c.table)]
+
+proc writeSof0*(dst: var seq[byte], width, height: uint16, frame: FrameComponents) =
+  ## Appends an 8-bit baseline frame header for validated positive dimensions.
+  dst.writeFrame(0xc0, width, height, frame)
+
+proc writeSof2*(dst: var seq[byte], width, height: uint16, frame: FrameComponents) =
+  ## Appends an 8-bit progressive frame header for validated positive dimensions.
+  dst.writeFrame(0xc2, width, height, frame)
 
 proc writeDht*(dst: var seq[byte], kind: HuffClass, slot: TableSlot, spec: HuffSpec) =
   ## Appends one validated Huffman specification, in length then code order.
@@ -172,14 +181,33 @@ proc writeDri*(dst: var seq[byte], interval: uint16) =
   dst.startSegment(0xdd, 2)
   dst.addWord(interval)
 
+proc writeScanHeader(
+    dst: var seq[byte],
+    components: openArray[FrameComponent],
+    ss, se, ah, al, tableMask: byte,
+) =
+  dst.startSegment(0xda, uint16(4 + 2 * components.len))
+  dst.add byte(components.len)
+  for c in components:
+    dst.add [c.id, byte(c.table shl 4 or c.table) and tableMask]
+  dst.add [ss, se, ah shl 4 or al]
+
 proc writeSos*(dst: var seq[byte], frame: FrameComponents) =
   ## Appends a baseline scan header for all frame components.
-  dst.startSegment(0xda, uint16(4 + 2 * frame.count))
-  dst.add byte(frame.count)
-  for i in 0 ..< frame.count:
-    let c = frame.entries[i]
-    dst.add [c.id, byte(c.table shl 4 or c.table)]
-  dst.add [0'u8, 63, 0]
+  dst.writeScanHeader(frame.entries.toOpenArray(0, frame.count - 1), 0, 63, 0, 0, 0xff)
+
+proc writeProgressiveSos*(
+    dst: var seq[byte], components: openArray[FrameComponent], ss, se, ah, al: byte
+) =
+  ## Appends the header of a validated progressive scan with unused selectors zeroed.
+  let tableMask =
+    if ss != 0:
+      0x0f'u8
+    elif ah == 0:
+      0xf0'u8
+    else:
+      0'u8
+  dst.writeScanHeader(components, ss, se, ah, al, tableMask)
 
 proc writeEoi*(dst: var seq[byte]) =
   ## Appends the end-of-image marker.
