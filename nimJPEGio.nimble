@@ -1,6 +1,6 @@
 # Package
 
-version       = "0.2.0"
+version       = "0.3.0"
 author        = "xrfez"
 description   = "Baseline and progressive JPEG decoding and baseline JPEG encoding in plain Nim"
 license       = "MIT"

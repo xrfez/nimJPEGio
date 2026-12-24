@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-24)
 
 - Build and test without installing Nim: a container in `contrib/devcontainer`.
 - Inspect JPEG header segments with `jpegSegments`, which yields byte ranges in the
