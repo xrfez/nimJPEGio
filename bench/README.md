@@ -1,6 +1,6 @@
 # Benchmark
 
-Times decoding and encoding. From the repository's root:
+Times decoding, encoding and turning. From the repository's root:
 
     nim r -d:release bench/bench.nim
 
@@ -21,6 +21,7 @@ test encoder in `tests/utils/jpegwrite.nim`, the rest from `encodeJpeg`.
 | `decode-<seq or prog>-<444, 420 or grey>-<scale>` | decodes a 2048 x 2048 picture to RGB (grey for a grey one) at `full`, `half`, `quarter` or `eighth` size, with a reused decoder |
 | `encode-<444 or 420>-<optimised or standard>` | encodes 2048 x 2048 RGB pixels with either choice of Huffman tables, with a reused encoder |
 | `tiles-decode-420`, `tiles-encode-420` | decodes or encodes 64 tiles of 256 x 256 RGB pixels, one after the other, with one decoder or encoder |
+| `orient-<3 or 4>ch-<0..8>` | turns 4000 x 3000 pixels with 3 or 4 channels for one orientation from 0 to 8 |
 
 ## Reading the timings
 
@@ -33,6 +34,9 @@ least one call a round). The line shows the median round, as nanoseconds a sampl
 megasamples a second, and the spread: the slowest round less the fastest, as a
 percentage of the median. A large spread means the machine was disturbed; run the case
 again.
+
+An `orient-` line is one call a round, the fastest of 7, in milliseconds, and is
+never compared with libjpeg.
 
 ## Comparing with libjpeg-turbo
 

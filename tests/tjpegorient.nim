@@ -4,6 +4,8 @@
 ## Also failed with orientation 6 transposed, the identity copy bypassed, the
 ## output axes kept in stored order, a block unclamped or a column skipped, the
 ## channel dispatch omitted, the tail copied, or upright always applying orientation 5.
+## Shrinking the large picture to 200 by 150 still failed an unclamped last
+## block and orientations 5 to 8 left on the stored axes.
 
 import std/assertions
 import nimJPEGio
@@ -161,5 +163,6 @@ block uprightPictures:
   doAssert upright(invalid) == invalid, "upright invalid orientation"
 
 block largeMappings:
+  # Above the 1..40 sweep, and not a multiple of 32, so the last swapped block is short.
   for channels in [1, 3, 4]:
-    checkOrientations(4000, 3000, channels)
+    checkOrientations(200, 150, channels)
