@@ -1,4 +1,4 @@
-## Checks first-scan entropy and Huffman specifications against progressive JPEGs.
+## Checks first and refinement scan entropy and Huffman specifications against progressive JPEGs.
 ## Logical DC shifts, signed AC shifts, missing ZRLs, and altered EOB run
 ## limits or flushes change the expected counts or bytes. Removing restart
 ## handling or using stored padding for DC changes the entropy. Bypassing
@@ -7,6 +7,11 @@
 ## fails the fixture entropy or optimized table comparisons.
 ## Treating zero as an inferred frame maximum or accepting an oversized
 ## coefficient store lets either scan pass accept invalid geometry.
+## Skipping correction bits, sending ZRL past the last new coefficient,
+## dropping a flush, changing either run limit, or using a stored dummy DC
+## bit changes the refinement counts or bytes. Reserving 510 bytes fails
+## the checked padding write for the maximum refined block. Altering a refinement
+## byte or adding a Huffman symbol to its counts fails the fixture comparisons.
 
 import std/[assertions, importutils, strutils]
 import nimJPEGio
@@ -14,10 +19,10 @@ import nimJPEGio/[huffcode, progwriter, scanwriter]
 import utils/jpegread
 
 privateAccess(JpegDecoder)
+privateAccess(HuffCodes)
 
-# The synthetic encoder transformed the padded blocks in these interleaved
-# DC scans, allowing nonzero dummy DC differences. AC scans use visible
-# blocks only. All fixtures refine to Al = 0.
+# These scans use transformed padding blocks from the synthetic fixture encoder.
+# Their DC differences or raw bits differ from those of predictor-based dummies.
 const PaddedDcFixtures = [
   "enc_prog_default_420_35x19", "enc_prog_nosa_420_35x19", "enc_prog_dcfirst_422_33x20",
   "enc_prog_deep2_420_40x24", "enc_prog_rst_420_48x24", "enc_prog_rst_nosa_420_32x24",
@@ -27,11 +32,33 @@ const PaddedDcFixtures = [
   "enc_prog_420_7x5",
 ]
 
+const PaddedDcRefinements = [
+  ("enc_prog_default_420_35x19", 6),
+  ("enc_prog_deep2_420_40x24", 7),
+  ("enc_prog_deep2_420_40x24", 14),
+  ("enc_prog_rst_420_48x24", 6),
+  ("enc_prog_odd_40x27", 6),
+  ("enc_prog_h4_41x9", 6),
+  ("enc_prog_v4_9x41", 6),
+  ("enc_prog_420_7x1", 6),
+  ("enc_prog_420_2x7", 6),
+  ("enc_prog_420_7x2", 6),
+  ("enc_prog_420_3x7", 6),
+  ("enc_prog_420_7x3", 6),
+  ("enc_prog_420_4x7", 6),
+  ("enc_prog_420_7x4", 6),
+  ("enc_prog_420_5x7", 6),
+  ("enc_prog_420_7x5", 6),
+]
+
 type
   ScanTables = object
     specs: array[HuffClass, array[2, HuffSpec]]
     codes: ScanCodes
     restart: uint16
+
+  FixtureStats = object
+    first, refined, omitted, tables: int
 
   Band = tuple[ss, se, al: int]
   SymbolCount = tuple[symbol: byte, count: int64]
@@ -89,7 +116,7 @@ proc scanComponents(
 func frame(width, height: int, hMax = 1, vMax = 1): ScanFrame =
   ScanFrame(width: width, height: height, hMax: hMax, vMax: vMax)
 
-proc compareFixture(name: string, data: openArray[byte]): (int, int) =
+proc compareFixture(name: string, data: openArray[byte]): FixtureStats =
   let info = peekJpeg(data).info
   var
     dec: JpegDecoder
@@ -112,27 +139,33 @@ proc compareFixture(name: string, data: openArray[byte]): (int, int) =
     let
       header = scanBody(data, i)
       (ss, se, al) = (int(header[^3]), int(header[^2]), int(header[^1] and 15))
-    if header[^1] shr 4 == 0 and not (i == 0 and name in PaddedDcFixtures):
+      ah = int(header[^1] shr 4)
+    if (i == 0 and name in PaddedDcFixtures) or (name, i) in PaddedDcRefinements:
+      inc result.omitted
+    else:
       let
         label = name & " scan " & $i
         kind = if ss == 0: hcDc else: hcAc
         components = scanComponents(dec, header, kind)
       var dst: seq[byte] = @[]
-      doAssert writeFirstScan(
-        dst, components, geometry, tables.restart, ss, se, al, tables.codes
+      doAssert writeProgressiveScan(
+        dst, components, geometry, tables.restart, ss, se, ah, al, tables.codes
       ), "fixture write refused " & label
       doAssert dst == data[sp.hdrEnd ..< sp.stop], "fixture entropy differs " & label
-      inc result[0]
+      if ah == 0:
+        inc result.first
+      else:
+        inc result.refined
       if not name.startsWith("enc_"):
         var counts: ScanCounts
-        doAssert countFirstScan(
-          components, geometry, tables.restart, ss, se, al, counts
+        doAssert countProgressiveScan(
+          components, geometry, tables.restart, ss, se, ah, al, counts
         ), "fixture count refused " & label
         for slot in 0 .. 1:
           if counts[kind][slot] != default(array[257, int64]):
             doAssert optimalSpec(counts[kind][slot]) == tables.specs[kind][slot],
               "fixture optimal DHT differs " & label & " table " & $slot
-            inc result[1]
+            inc result.tables
 
 func plane(blocks: int): ScanComponent =
   ScanComponent(hSamp: 1, vSamp: 1, blocks: newSeq[QuantizedBlock](blocks))
@@ -155,6 +188,7 @@ proc checkScan(
     label: string,
     hMax = 1,
     vMax = 1,
+    ah = 0,
 ) =
   var
     dst = @[0x42'u8]
@@ -163,17 +197,25 @@ proc checkScan(
   for (symbol, count) in symbols:
     wanted[kind][0][symbol] = count
   counts[hcAc][1][256] = 9
-  doAssert countFirstScan(
-    [c], frame(width, height, hMax, vMax), restart, band.ss, band.se, band.al, counts
+  doAssert countProgressiveScan(
+    [c],
+    frame(width, height, hMax, vMax),
+    restart,
+    band.ss,
+    band.se,
+    ah,
+    band.al,
+    counts,
   ), label & " counting refused"
   doAssert counts == wanted, label & " symbol counts"
-  doAssert writeFirstScan(
+  doAssert writeProgressiveScan(
     dst,
     [c],
     frame(width, height, hMax, vMax),
     restart,
     band.ss,
     band.se,
+    ah,
     band.al,
     codes,
   ), label & " writing refused"
@@ -218,17 +260,20 @@ block eobRuns:
   spec.values[1] = 0xE0
   var longCodes: ScanCodes
   doAssert buildCodes(spec, longCodes[hcAc][0])
-  checkScan(
-    plane(32768),
-    8192,
-    256,
-    0,
-    (1, 63, 0),
-    longCodes,
-    [0x20'u8, 0x00, 0xFF, 0x00, 0xFC, 0x7F],
-    [(0xE0'u8, 1'i64), (0'u8, 1'i64)],
-    "EOB run over 32767 blocks",
-  )
+  let long = plane(32768)
+  for ah, name in ["first", "refined"]:
+    checkScan(
+      long,
+      8192,
+      256,
+      0,
+      (1, 63, 0),
+      longCodes,
+      [0x20'u8, 0x00, 0xFF, 0x00, 0xFC, 0x7F],
+      [(0xE0'u8, 1'i64), (0'u8, 1'i64)],
+      name & " EOB run over 32767 blocks",
+      ah = ah,
+    )
   checkScan(
     plane(3),
     24,
@@ -281,10 +326,10 @@ block dummyDc:
   wide.blocks[1][0] = 2048
   narrow.blocks[0][0] = 1
   let components = [wide, narrow]
-  doAssert countFirstScan(components, frame(8, 8, 2), 0, 0, 0, 0, counts),
+  doAssert countProgressiveScan(components, frame(8, 8, 2), 0, 0, 0, 0, 0, counts),
     "dummy DC counting refused"
   doAssert counts[hcDc][0][0] == 1 and counts[hcDc][0][1] == 2, "dummy DC symbol counts"
-  doAssert writeFirstScan(dst, components, frame(8, 8, 2), 0, 0, 0, 0, dc),
+  doAssert writeProgressiveScan(dst, components, frame(8, 8, 2), 0, 0, 0, 0, 0, dc),
     "dummy DC writing refused"
   doAssert dst == @[0x30'u8, 0x7F], "dummy DC entropy bytes"
 
@@ -297,16 +342,18 @@ proc checkWriteRefusal(
     label: string,
     hMax = 1,
     vMax = 1,
+    ah = 0,
 ) =
   let prefix = @[0xFF'u8, 0xD8, 0x42]
   var dst = prefix
-  doAssert not writeFirstScan(
+  doAssert not writeProgressiveScan(
     dst,
     components,
     frame(width, height, hMax, vMax),
     restart,
     band.ss,
     band.se,
+    ah,
     band.al,
     codes,
   ), label & " accepted by writer"
@@ -320,13 +367,21 @@ proc checkRefusal(
     label: string,
     hMax = 1,
     vMax = 1,
+    ah = 0,
 ) =
-  checkWriteRefusal(components, width, height, 0, band, codes, label, hMax, vMax)
+  checkWriteRefusal(components, width, height, 0, band, codes, label, hMax, vMax, ah)
   var saved: ScanCounts
   saved[hcAc][1][256] = 9
   var counts = saved
-  doAssert not countFirstScan(
-    components, frame(width, height, hMax, vMax), 0, band.ss, band.se, band.al, counts
+  doAssert not countProgressiveScan(
+    components,
+    frame(width, height, hMax, vMax),
+    0,
+    band.ss,
+    band.se,
+    ah,
+    band.al,
+    counts,
   ), label & " accepted by counter"
   doAssert counts == saved, label & " changed counts"
 
@@ -369,29 +424,31 @@ block invalidScans:
   checkRefusal([c], 16, 8, (1, 1, 0), ac, "oversized AC category")
 
 block componentGeometry:
-  var c = plane(1)
-  c.blocks[0][1] = 1
-  checkScan(
-    c, 16, 16, 0, (1, 1, 0), ac, [0x3F'u8], [(1'u8, 1'i64)], "4:2:0 chroma", 2, 2
-  )
-  checkScan(
-    c, 32, 8, 0, (1, 1, 0), ac, [0x3F'u8], [(1'u8, 1'i64)], "4:1:1 chroma", 4, 1
-  )
-  c.hSamp = 2
-  c.blocks.add default(QuantizedBlock)
-  checkScan(
-    c,
-    16,
-    8,
-    0,
-    (1, 1, 0),
-    ac,
-    [0x3F'u8],
-    [(1'u8, 1'i64)],
-    "intermediate sampling",
-    4,
-    1,
-  )
+  for ah in 0 .. 1:
+    var c = plane(1)
+    c.blocks[0][1] = 1
+    checkScan(
+      c, 16, 16, 0, (1, 1, 0), ac, [0x3F'u8], [(1'u8, 1'i64)], "4:2:0 chroma", 2, 2, ah
+    )
+    checkScan(
+      c, 32, 8, 0, (1, 1, 0), ac, [0x3F'u8], [(1'u8, 1'i64)], "4:1:1 chroma", 4, 1, ah
+    )
+    c.hSamp = 2
+    c.blocks.add default(QuantizedBlock)
+    checkScan(
+      c,
+      16,
+      8,
+      0,
+      (1, 1, 0),
+      ac,
+      [0x3F'u8],
+      [(1'u8, 1'i64)],
+      "intermediate sampling",
+      4,
+      1,
+      ah,
+    )
 
 block missingCodes:
   var c = plane(2)
@@ -425,21 +482,233 @@ block missingCodes:
     "missing full EOB run code",
   )
 
+block refinementWithoutNewCoefficients:
+  var c = plane(1)
+  c.blocks[0][1] = 5
+  c.blocks[0][2] = -7
+  c.blocks[0][3] = low(int16)
+  c.blocks[0][4] = -1
+  checkScan(
+    c,
+    8,
+    8,
+    0,
+    (1, 5, 1),
+    ac,
+    [0x0B'u8],
+    [(0'u8, 1'i64)],
+    "EOB with only corrections",
+    ah = 2,
+  )
+
+block refinementCorrectionLimit:
+  var c = plane(17)
+  for i in 0 ..< 14:
+    for k in 1 .. 63:
+      c.blocks[i][k] = 3
+  for k in 1 .. 55:
+    c.blocks[14][k] = 3
+  c.blocks[15][1] = 3
+  c.blocks[16][1] = 2
+  # 937 bits may wait. The 938th bit forces a run of 16, then the last
+  # block's correction follows a single-block EOB. All 117 FF bytes are stuffed.
+  let codes = singleTable(hcAc, [0'u8, 0x30, 0x40])
+  var expected = @[0x41'u8]
+  for i in 0 ..< 117:
+    expected.add [0xFF'u8, 0x00]
+  expected.add 0x87
+  checkScan(
+    c,
+    136,
+    8,
+    0,
+    (1, 63, 0),
+    codes,
+    expected,
+    [(0x40'u8, 1'i64), (0'u8, 1'i64)],
+    "EOB correction limit",
+    ah = 1,
+  )
+
+block refinementRestart:
+  var c = plane(3)
+  c.blocks[0][1] = 3
+  c.blocks[0][2] = -2
+  c.blocks[1][1] = -2
+  c.blocks[1][2] = 3
+  c.blocks[2][1] = -1
+  checkScan(
+    c,
+    24,
+    8,
+    2,
+    (1, 3, 0),
+    ac,
+    [0x49'u8, 0xFF, 0xD0, 0x21],
+    [(0x10'u8, 1'i64), (1'u8, 1'i64), (0'u8, 1'i64)],
+    "restart with pending corrections",
+    ah = 1,
+  )
+
+block refinementZeroRuns:
+  for zeros in [16, 32]:
+    let
+      newAt = zeros + 3
+      tailAt = newAt + (48 - zeros) + 1
+      expected =
+        if zeros == 16:
+          [0x92'u8, 0x0F]
+        else:
+          [0x98'u8, 0x21]
+    var c = plane(1)
+    c.blocks[0][1] = 3
+    c.blocks[0][18] = -2
+    c.blocks[0][newAt] = -1
+    c.blocks[0][tailAt] = 3
+    checkScan(
+      c,
+      8,
+      8,
+      0,
+      (1, tailAt, 0),
+      ac,
+      expected,
+      [(0xF0'u8, int64(zeros div 16)), (1'u8, 1'i64), (0'u8, 1'i64)],
+      $zeros & " zeros before the last new coefficient",
+      ah = 1,
+    )
+
+block refinementDummyDc:
+  var
+    wide = plane(4)
+    highDc = plane(1)
+  wide.hSamp = 2
+  wide.vSamp = 2
+  wide.blocks[0][0] = -1
+  highDc.blocks[0][0] = 2
+  highDc.table = 1
+  let components = [wide, plane(1), highDc, plane(1)]
+  for n in 2 .. 4:
+    var
+      dst: seq[byte] = @[]
+      counts: ScanCounts
+    counts[hcDc][0][0] = 8
+    doAssert countProgressiveScan(
+      components.toOpenArray(0, n - 1), frame(8, 8, 2, 2), 0, 0, 0, 2, 1, counts
+    ), "dummy refined DC counting refused"
+    doAssert counts == default(ScanCounts), "DC refinement uses no Huffman codes"
+    doAssert writeProgressiveScan(
+      dst,
+      components.toOpenArray(0, n - 1),
+      frame(8, 8, 2, 2),
+      0,
+      0,
+      0,
+      2,
+      1,
+      default(ScanCodes),
+    ), "dummy refined DC writing refused"
+    doAssert dst == @[byte(if n == 4: 0xF5 else: 0xF7)],
+      "dummy refined DC entropy bytes"
+
+block refinementRefusals:
+  var c = plane(2)
+  for ah in [-1, 2]:
+    checkRefusal([c], 16, 8, (1, 1, 0), ac, "invalid Ah " & $ah, ah = ah)
+  checkRefusal([c], 16, 8, (1, 1, 13), ac, "Ah exceeds 13", ah = 14)
+  checkRefusal([c, c], 16, 8, (1, 1, 0), ac, "interleaved refined AC band", ah = 1)
+  checkRefusal([c], 8, 8, (1, 1, 0), ac, "oversized refined coefficient grid", ah = 1)
+  let onlyOneAc = singleTable(hcAc, [1'u8])
+  c.blocks[0][1] = 3
+  c.blocks[1][1] = 1
+  checkWriteRefusal(
+    [c],
+    16,
+    8,
+    1,
+    (1, 1, 0),
+    onlyOneAc,
+    "missing refinement EOB code at restart",
+    ah = 1,
+  )
+  checkWriteRefusal(
+    [c], 16, 8, 0, (1, 1, 0), onlyOneAc, "missing refinement EOB code before AC", ah = 1
+  )
+  c.blocks[0][1] = 1
+  c.blocks[1][1] = 3
+  checkWriteRefusal(
+    [c], 16, 8, 0, (1, 1, 0), onlyOneAc, "missing closing refinement EOB code", ah = 1
+  )
+  c.blocks.setLen(1)
+  c.blocks[0][1] = 0
+  c.blocks[0][17] = 1
+  checkWriteRefusal(
+    [c], 8, 8, 0, (1, 17, 0), onlyOneAc, "missing refinement ZRL code", ah = 1
+  )
+  checkWriteRefusal(
+    [c], 8, 8, 0, (17, 17, 0), default(ScanCodes), "missing new refinement code", ah = 1
+  )
+
+block refinementReserve:
+  # All-ones codes stress byte stuffing beyond what a legal DHT can reach.
+  # The last block starts with seven carry bits and emits both EOB runs.
+  var
+    c = plane(32768)
+    codes: ScanCodes
+  for symbol in [0'u8, 1, 0xE0]:
+    codes[hcAc][0].entries[symbol] = HuffCode(bits: 0xFFFF, length: 16)
+  for k in 1 .. 63:
+    c.blocks[0][k] = 1
+    c.blocks[^1][k] = 1
+  c.blocks[^1][63] = 3
+  for i in 1 .. 14:
+    for k in 1 .. 63:
+      c.blocks[i][k] = 3
+  for k in 1 .. 55:
+    c.blocks[15][k] = 3
+  var expected: seq[byte] = @[]
+  for i in 0 ..< 389:
+    if i == 137:
+      expected.add 0xF7
+    else:
+      expected.add [0xFF'u8, 0x00]
+  checkScan(
+    c,
+    8192,
+    256,
+    0,
+    (1, 63, 0),
+    codes,
+    expected,
+    [(1'u8, 125'i64), (0xE0'u8, 1'i64), (0'u8, 1'i64)],
+    "maximum refined block",
+    ah = 1,
+  )
+
 block fixtures:
-  var scans, libjpegScans, tables = 0
+  var stats, libjpeg: FixtureStats
+  template accumulate(total: var FixtureStats, scan: FixtureStats) =
+    total.first += scan.first
+    total.refined += scan.refined
+    total.tables += scan.tables
+    total.omitted += scan.omitted
+
   for f in fixtures():
     let data = fixture(f.name)
     let progressive = data[sofAt(data) + 1] == 0xC2
     doAssert progressive == isProgressive(f.name), "fixture SOF " & f.name
     if progressive:
-      let (compared, optimized) = compareFixture(f.name, data)
-      scans += compared
+      let scan = compareFixture(f.name, data)
+      accumulate(stats, scan)
       if not f.name.startsWith("enc_"):
-        libjpegScans += compared
-      tables += optimized
+        accumulate(libjpeg, scan)
   for name in ["enc_prog_many_scans_8x8", "enc_prog_deep_scans_8x8"]:
-    let (compared, _) = compareFixture(name, fixture(name))
-    scans += compared
-  doAssert scans == 374, "number of first scans compared"
-  doAssert libjpegScans == 134, "number of libjpeg first scans compared"
-  doAssert tables == 156, "number of optimal Huffman tables compared"
+    let scan = compareFixture(name, fixture(name))
+    accumulate(stats, scan)
+  doAssert stats.first == 374, "number of first scans compared"
+  doAssert stats.refined == 1147, "number of refinement scans compared"
+  doAssert stats.omitted == 35, "number of synthetic DC scans omitted"
+  doAssert libjpeg.first == 134, "number of libjpeg first scans compared"
+  doAssert libjpeg.refined == 134, "number of libjpeg refinement scans compared"
+  doAssert libjpeg.omitted == 0, "all libjpeg scans compared"
+  doAssert libjpeg.tables == 262, "number of optimal Huffman tables compared"

@@ -49,12 +49,12 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `scanwriter` counts or writes sequential entropy and provides scan geometry,
   MCU traversal and Huffman symbol output for both scan writers. Imports
   `bitwriter` and `huffcode`.
-- `progwriter` counts or writes the entropy of a first progressive DC or AC scan
+- `progwriter` counts or writes the entropy of first and refinement DC or AC scans
   from MCU-padded zigzag coefficient stores given the full frame geometry.
-  A DC scan may interleave components. An AC
-  scan visits one component's visible blocks and collects end-of-band runs across
-  them. Both paths support point transforms and restart intervals. Imports
-  `bitwriter` and `scanwriter`.
+  DC scans may interleave components and refinement writes one raw bit per block.
+  AC scans visit one component's visible blocks and group trailing correction bits
+  with end-of-band runs. Both support point transforms and restart intervals.
+  Imports `bitwriter` and `scanwriter`.
 - `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
 - `dctconsts` defines the 13-bit fixed-point DCT weights.
 - `input` splits grey, RGB, RGBA and CMYK pixels into padded rows, with optional RGB to YCbCr conversion or CMYK inversion. It has no decoder imports.
@@ -136,7 +136,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpeglayout.nim` checks scaled geometry, full-size fixture parity, and buffer budgets.
 - `tests/tjpegentropy.nim` checks Annex K codes, bit packing, stuffing and restart markers,
   and round-trips sequential scans while comparing counted and emitted symbols.
-- `tests/tjpegprogscan.nim` compares first progressive scan bytes and optimized
+- `tests/tjpegprogscan.nim` compares progressive scan bytes and optimized
   Huffman tables with fixtures and checks point transforms, run boundaries and
   transactional refusals.
 - `tests/tjpeghuffopt.nim` checks Huffman tie order, length limiting, prefix codes and bit costs.

@@ -27,7 +27,7 @@ proc reserveBlock*(w: BitWriter, dst: var seq[byte]) {.inline.} =
   ## Makes space for one whole block before writing any of its bits.
   reserve(w, dst, BlockReserve)
 
-# The first symbol takes at most 16 + 11 bits. Each of the 63 AC positions
+# In a sequential block, the first symbol takes at most 16 + 11 bits. Each of the 63 AC positions
 # costs at most 16 + 10 bits, charging ZRL and EOB to the zeros they cover.
 # Including 7 bits carried in, a block can occupy at most ceil(1672/8) = 209
 # bytes even if padded at its end. Stuffing can double that to at most 418
