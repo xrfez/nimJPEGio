@@ -147,6 +147,7 @@ proc testFirstScanInfo() =
       doAssert r.info.restartInterval == 0, name & ": decode reported a late DRI"
 
 proc main*() =
+  ## Checks JPEG header and decode refusals, including their reported status.
   # ---------------------------------------------------------------- refusals
 
   testPeekMarkers()

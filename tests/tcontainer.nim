@@ -13,6 +13,9 @@
 ## Joining continuations before dropping a `#` line returned no packages for the continued
 ## RUN below (`@[]`, expected `@["clang", "git"]`).
 ## Removing the Git configuration or moving it below USER fails the Dockerfile order check.
+## Matching `#` only at the start of the line misses the packages after an indented comment.
+## Dropping `/README.md` from the root README's link fails the link check.
+## Commenting out the build step in ci.yml fails the build check.
 
 import std/[os, strutils]
 
@@ -26,7 +29,7 @@ proc installed(text: string): seq[string] =
   ## before continuations are joined: Docker allows one inside a continued RUN.
   var body = ""
   for line in text.splitLines:
-    if not line.startsWith('#'):
+    if not line.strip(trailing = false).startsWith('#'):
       if body.len > 0:
         body.add '\n'
       body.add line
@@ -60,6 +63,10 @@ block aptPackages:
       @["git"],
     ),
     ("apt-get install -y \\\n# for asan\nclang \\\ngit", @["clang", "git"]),
+    (
+      "RUN apt-get install -y \\\n      # for asan\n      clang \\\n      git",
+      @["clang", "git"],
+    ),
   ]
   var failures: seq[string]
   for (command, expected) in cases:
@@ -104,10 +111,20 @@ proc main() =
   for package in ci.installed:
     doAssert package in there, "CI installs " & package & ", the Dockerfile does not"
 
-  doAssert nim in readFile(folder / "README.md"),
+  doAssert nim in page(folder / "README.md"),
     "contrib/devcontainer/README.md does not name Nim " & nim
-  doAssert "contrib/devcontainer" in readFile(root / "README.md"),
-    "README.md does not tell of contrib/devcontainer"
-  doAssert "contrib/devcontainer" in ci, "CI does not build contrib/devcontainer"
+  doAssert "contrib/devcontainer/README.md" in page(root / "README.md"),
+    "README.md does not link to contrib/devcontainer/README.md"
+
+  # The workflow puts the Docker build in a single-line run step.
+  var built = false
+  for line in ci.splitLines:
+    let step = line.split('#', maxsplit = 1)[0].strip
+    if (
+      step.startsWith("- run: docker build ") or step.startsWith("run: docker build ")
+    ) and step.endsWith(" contrib/devcontainer"):
+      built = true
+      break
+  doAssert built, "no job of ci.yml runs `docker build` on contrib/devcontainer"
 
 main()
