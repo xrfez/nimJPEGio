@@ -10,9 +10,11 @@ or more arguments or set `-d:only`:
     nim r -d:release bench/bench.nim prog-420 tiles
     nim r -d:release -d:only:encode bench/bench.nim
 
-The pictures are made in memory, the same on every run: a sawtooth gradient with a
-little noise, at JPEG quality 85. No file is read. Progressive streams come from the
-test encoder in `tests/utils/jpegwrite.nim`, the rest from `encodeJpeg`.
+The decoding and encoding cases use a sawtooth gradient with a little noise at
+JPEG quality 85. The turning cases use the byte values 0 through 255 on repeat.
+All pictures are made in memory and are the same on every run. Progressive streams
+come from the test encoder in `tests/utils/jpegwrite.nim`. The other JPEG streams
+come from `encodeJpeg`.
 
 ## The cases
 

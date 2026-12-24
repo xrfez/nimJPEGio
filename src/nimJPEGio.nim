@@ -64,6 +64,7 @@
 ## Arithmetic coding or a DAC marker, lossless coding, differential frames or
 ## DHP or EXP markers, precision other than 8 bits, a zero frame height or a
 ## DNL marker, and any component count other than 1, 3 or 4.
+## Decoding stops once the picture is complete, so later markers are skipped.
 ##
 ## Progressive scan scripts
 ## ========================
@@ -92,7 +93,8 @@
 ##
 ## Decoding hostile input
 ## ======================
-## Nothing here raises and nothing allocates by an unchecked number. The caller
+## No decode raises an exception. `readJpeg` and `writeJpeg` raise `IOError` only
+## for file errors. Decode allocations use checked sizes. The caller
 ## sets the largest width, height and sample count (`JpegOptions`); a frame
 ## above them is refused before any allocation (a 140-byte stream that claims
 ## 16384 x 16384 is refused by the default limits at its frame header). Every
@@ -127,10 +129,10 @@
 ## the caller owns: the components as stored (`joStored`, chroma upsampled to
 ## full size, no colour conversion), grey, RGB, RGBA (alpha 255) or CMYK.
 ## In a partly decoded picture the alpha of the filled MCUs is
-## `JpegOptions.fillAlpha` (0, transparent, by default). Decoding writes the
-## pixels in their stored orientation. Apply the EXIF orientation reported in
-## `JpegInfo.orientation` with `orientPixels` or turn a `JpegPicture` with
-## `upright`. Orientations 5..8 swap width and height (and the density axes).
+## `JpegOptions.fillAlpha` (0, transparent, by default).
+## For display, apply the EXIF orientation reported by `JpegInfo.orientation`.
+## Use `orientPixels` for a buffer or `upright` for a `JpegPicture`.
+## Orientations 5..8 swap width and height (and the density axes).
 ##
 ## Colour: the caller may state the colour model (TIFF and PDF say it
 ## themselves) or leave `jcDefault`, which uses the rule of libjpeg and the

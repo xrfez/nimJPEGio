@@ -101,7 +101,8 @@ proc examples(page: string): string =
   var imports, body: string
   for lines in blocks:
     doAssert "import nimJPEGio" in lines,
-      page.extractFilename & " has an example without 'import nimJPEGio'"
+      page.extractFilename &
+        " has an example that needs 'import nimJPEGio' on its own line"
     body.add "\nblock:\n  discard\n"
     for line in lines:
       if line.startsWith("import ") or line.startsWith("from "):
