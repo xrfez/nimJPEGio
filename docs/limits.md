@@ -7,8 +7,8 @@
 - One, three or four components with sampling factors from 1 to 4. Ratios that
   are not whole numbers decode by replication and were not compared with
   another decoder.
-- Grey, YCbCr, RGB, CMYK and YCCK. Output can be stored samples, grey, RGB,
-  RGBA or, for four-component input, CMYK.
+- Grey, YCbCr, RGB, CMYK and YCCK. Output is RGB by default and can be grey,
+  RGBA, stored samples or, for four-component input, CMYK.
 - Abbreviated image streams with tables read separately by `readJpegTables`.
 
 ## What it does not do

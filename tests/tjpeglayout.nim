@@ -43,7 +43,8 @@ proc checkFullSize(name: string) =
   var
     dst = newSeq[byte](outputSize(header.info, joStored))
     decoder: JpegDecoder
-  let decoded = decoder.decodeJpeg(data, dst, JpegOptions(maxSourceBlocks: 0))
+  let decoded =
+    decoder.decodeJpeg(data, dst, JpegOptions(output: joStored, maxSourceBlocks: 0))
   doAssert decoded.ok, name
   let plan = planLayout(decoded.info, decoded.info.components, jscFull, Unlimited)
   doAssert plan.status == jsOk, name

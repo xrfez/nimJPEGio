@@ -126,8 +126,9 @@
 ## Output
 ## ======
 ## `decodeJpeg` writes interleaved 8-bit samples, row after row, into a buffer
-## the caller owns: the components as stored (`joStored`, chroma upsampled to
-## full size, no colour conversion), grey, RGB, RGBA (alpha 255) or CMYK.
+## the caller owns. They are RGB unless `JpegOptions.output` asks for grey, RGBA
+## (alpha 255), CMYK or the components as stored (`joStored`, chroma upsampled
+## to full size, no colour conversion).
 ## In a partly decoded picture the alpha of the filled MCUs is
 ## `JpegOptions.fillAlpha` (0, transparent, by default).
 ## For display, apply the EXIF orientation reported by `JpegInfo.orientation`.

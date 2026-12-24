@@ -108,9 +108,9 @@ block fixtures:
     let data = fixture(name)
     let header = peekJpeg(data)
     doAssert header.ok, name
-    let full = decode(data, header.info, JpegOptions())
+    let full = decode(data, header.info, JpegOptions(output: joStored))
     for (scale, d) in Scales:
-      let opts = JpegOptions(scale: scale)
+      let opts = JpegOptions(output: joStored, scale: scale)
       doAssert peekJpeg(data, opts) == header, "scaled peek: " & name
       let scaled = decode(data, header.info, opts)
       doAssert scaled.res.outcome == full.res.outcome,
@@ -198,7 +198,7 @@ block libjpegReference:
         raiseAssert "unknown divisor: " & line
     let data = fixture(name)
     let info = peekJpeg(data).info
-    var opts = JpegOptions(scale: scale)
+    var opts = JpegOptions(output: joStored, scale: scale)
     if info.components == 4:
       opts.output = joCmyk
     if name == "enc_prog_deep_scans_8x8":
@@ -217,9 +217,12 @@ block sizesAndOutputs:
   let detailed = fixture("enc_420_inter_35x19")
   let detailInfo = peekJpeg(detailed).info
   for (scale, _) in Scales[1 .. ^1]:
-    doAssert decode(detailed, detailInfo, JpegOptions(scale: scale, fancy: true)) ==
-      decode(detailed, detailInfo, JpegOptions(scale: scale, fancy: false)),
-      "promoted chroma copies directly"
+    doAssert decode(
+      detailed, detailInfo, JpegOptions(output: joStored, scale: scale, fancy: true)
+    ) ==
+      decode(
+        detailed, detailInfo, JpegOptions(output: joStored, scale: scale, fancy: false)
+      ), "promoted chroma copies directly"
   let data = fixture("cmyk_32x24_q90")
   let info = peekJpeg(data).info
   for (scale, _) in Scales:
@@ -227,13 +230,14 @@ block sizesAndOutputs:
       let cmyk =
         decode(data, info, JpegOptions(scale: scale, output: joCmyk, fancy: fancy))
       doAssert cmyk.res.ok and
-        cmyk.pixels == decode(data, info, JpegOptions(scale: scale, fancy: fancy)).pixels,
+        cmyk.pixels ==
+        decode(data, info, JpegOptions(output: joStored, scale: scale, fancy: fancy)).pixels,
         "scaled stored CMYK"
 
 block sizeArithmetic:
   let info = JpegInfo(width: high(int), height: 3, components: 4)
   doAssert outputSize(info, joRgba) == 0, "unrepresentable full output"
-  doAssert outputSize(info, JpegOptions(scale: jscHalf)) == 0,
+  doAssert outputSize(info, JpegOptions(output: joStored, scale: jscHalf)) == 0,
     "unrepresentable scaled output"
   doAssert outputSize(info, JpegOptions(scale: jscEighth, output: joGrey)) ==
     high(int) div 8 + 1, "largest scaled axis"
@@ -242,8 +246,9 @@ block sizeArithmetic:
     doAssert outputSize(invalid, joGrey) == 0, "invalid source axis"
     doAssert outputSize(invalid, JpegOptions(output: joGrey)) == 0,
       "invalid scaled source axis"
-  doAssert outputSize(JpegInfo(width: 1, height: 1, components: -1), JpegOptions()) == 0,
-    "invalid channel count"
+  doAssert outputSize(
+    JpegInfo(width: 1, height: 1, components: -1), JpegOptions(output: joStored)
+  ) == 0, "invalid channel count"
 
 func marker(data: openArray[byte], code: byte): int =
   result = -1
@@ -329,7 +334,7 @@ proc checkRefusal(
 block limits:
   let source = fixture("enc_420_inter_35x19")
   let big = claimSize(source, 12000, 8000)
-  var opts = JpegOptions(maxSamples: 1 shl 24)
+  var opts = JpegOptions(output: joStored, maxSamples: 1 shl 24)
   checkRefusal(big, opts, jsTooLarge, "full sample cap")
   opts.scale = jscEighth
   let header = peekJpeg(big, opts)
@@ -365,7 +370,7 @@ block limits:
     "exact scaled sample and block caps"
 
   let prog = claimSize(fixture("enc_prog_default_420_35x19"), 12000, 8000)
-  opts = JpegOptions(scale: jscEighth, maxSamples: 1 shl 24)
+  opts = JpegOptions(output: joStored, scale: jscEighth, maxSamples: 1 shl 24)
   checkRefusal(prog, opts, jsTooLarge, "dense progressive store cap")
   opts.maxSamples = (288_000_000 - (8 shl 20)) div 4
   doAssert peekJpeg(prog, opts).ok, "exact progressive store cap"
@@ -377,7 +382,7 @@ block fullPlaneCap:
   let sof = marker(bad, 0xC0)
   for ci in 0 ..< 4:
     bad[sof + 11 + 3 * ci] = 0x44
-  let opts = JpegOptions(maxSamples: 262140)
+  let opts = JpegOptions(output: joStored, maxSamples: 262140)
   let header = peekJpeg(bad, opts)
   doAssert header.status == jsTooLarge and header.mcusTotal == 2048,
     "peek applies the full-size plane cap"
@@ -389,7 +394,7 @@ block fullPlaneCap:
 block scanWork:
   let many = fixture("enc_prog_many_scans_8x8")
   let large = claimSize(many, 65535, 65535)
-  var opts = JpegOptions(scale: jscEighth, maxSamples: high(int))
+  var opts = JpegOptions(output: joStored, scale: jscEighth, maxSamples: high(int))
   checkRefusal(large, opts, jsTooLarge, "many-scans stream exceeds padded block cap")
   opts.maxScans = 4
   var dec: JpegDecoder
@@ -439,7 +444,7 @@ proc checkPartial(
     dcOnly = false,
 ): JpegStatus =
   let info = intact.res.info
-  let full = decode(data, info, JpegOptions())
+  let full = decode(data, info, JpegOptions(output: joStored))
   let w = outputWidth(info, opts.scale)
   let h = outputHeight(info, opts.scale)
   let size = w * h * 4

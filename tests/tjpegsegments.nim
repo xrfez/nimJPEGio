@@ -341,7 +341,9 @@ block tablesStreams:
         "read tables for " & $colour & " " & $mode
       let picture = abbreviatedPicture(frame, mode)
       var pixels = newSeq[byte](8 * 8 * frame.count)
-      let decoded = decodeJpeg(picture, tables, pixels, JpegOptions(colour: colour))
+      let decoded = decodeJpeg(
+        picture, tables, pixels, JpegOptions(output: joStored, colour: colour)
+      )
       doAssert decoded.status == jsOk and decoded.written == pixels.len,
         "decode abbreviated " & $colour & " " & $mode
       for pixel in pixels:

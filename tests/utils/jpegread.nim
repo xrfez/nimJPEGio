@@ -8,6 +8,8 @@ import nimJPEGio
 const
   Dir* = currentSourcePath().parentDir.parentDir / "data" / "jpeg"
     ## Directory of the JPEG fixtures (`tests/data/jpeg`).
+  Stored* = JpegOptions(output: joStored)
+    ## Options that give the components as stored, everything else at its default.
   Guard = 64
 
 proc readBytes*(path: string): seq[byte] =

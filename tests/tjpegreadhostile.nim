@@ -103,12 +103,14 @@ proc main*() =
   block partial_picture:
     # 4:4:4, 8 x 6 MCUs: the MCUs before a cut equal the full decode, the rest is the fill
     let d = fixture("ycc444_64x48_q75")
-    let (full, fb) = decodeFull(d, JpegOptions())
+    let (full, fb) = decodeFull(d, Stored)
     doAssert full.ok
     var seenPartial = 0
     for fill in [byte(0), 0x55]:
       for cut in countup(sosAt(d) + 20, d.len - 3, 37):
-        let (r, buf) = decodeFull(d.toOpenArray(0, cut - 1), JpegOptions(fill: fill))
+        let (r, buf) = decodeFull(
+          d.toOpenArray(0, cut - 1), JpegOptions(output: joStored, fill: fill)
+        )
         doAssert r.status == jsTruncated, $cut & ": " & $r.status
         doAssert r.written == 64 * 48 * 3 and r.mcusTotal == 48
         if r.mcus > 0 and r.mcus < 48:
@@ -128,14 +130,14 @@ proc main*() =
     # a damaged byte in the middle: damaged or ok, valid picture either way
     var dm = d
     dm[d.len div 2] = dm[d.len div 2] xor 0xFF
-    let r = decodeFull(dm, JpegOptions())[0]
+    let r = decodeFull(dm, Stored)[0]
     doAssert r.status in {jsOk, jsDamaged, jsTruncated} and r.written > 0
     # damage right at the start of the scan data
     var early = d
     let ds = sosAt(d) + 2 + be16(d, sosAt(d) + 2)
     early[ds] = 0xFF
     early[ds + 1] = 0xDA # a marker inside the data
-    let (r2, b2) = decodeFull(early, JpegOptions(fill: 7))
+    let (r2, b2) = decodeFull(early, JpegOptions(output: joStored, fill: 7))
     doAssert r2.status == jsDamaged and r2.mcus == 0 and r2.written == 64 * 48 * 3
     for b in b2:
       doAssert b == 7
@@ -152,27 +154,27 @@ proc main*() =
     # out of order: the second marker where the first belongs
     var o = d
     o[marks[0]] = 0xD1
-    var r = decodeFull(o, JpegOptions())[0]
+    var r = decodeFull(o, Stored)[0]
     doAssert r.status == jsDamaged and r.mcus == 2, $r.status & " " & $r.mcus
     o = d
     o[marks[1]] = 0xD0
-    r = decodeFull(o, JpegOptions())[0]
+    r = decodeFull(o, Stored)[0]
     doAssert r.status == jsDamaged and r.mcus == 4
     # a marker that is not a restart marker, and a missing one
     o = d
     o[marks[0]] = 0xE1
-    r = decodeFull(o, JpegOptions())[0]
+    r = decodeFull(o, Stored)[0]
     doAssert r.status == jsDamaged and r.mcus == 2
     o = d
     o = o[0 ..< marks[0] - 1] & o[marks[0] + 1 ..< o.len]
-    r = decodeFull(o, JpegOptions())[0]
+    r = decodeFull(o, Stored)[0]
     doAssert r.status != jsOk and r.written > 0
     # an interval of 3 set by a changed DRI: the markers come at the wrong places
     var dri = d
     for (m, s, e) in segments(d):
       if m == 0xDD:
         dri[s + 5] = 3
-    r = decodeFull(dri, JpegOptions())[0]
+    r = decodeFull(dri, Stored)[0]
     doAssert r.status != jsOk
 
   # ---------------------------------------------------------------- hostile input
@@ -190,7 +192,7 @@ proc main*() =
       let size = outputSize(pk.info, joStored)
       var partial = 0
       for n in 0 .. d.len:
-        let (r, _) = decode(d.toOpenArray(0, n - 1), JpegOptions(), size)
+        let (r, _) = decode(d.toOpenArray(0, n - 1), Stored, size)
         if r.status == jsOk:
           doAssert r.mcus == r.mcusTotal
         if r.written > 0:
@@ -242,7 +244,8 @@ proc main*() =
                 was
           if v != was and (name == "grey_7x5_q75" or k < 10):
             m[i] = v
-            let (r, _) = decode(m, JpegOptions(maxSamples: 1 shl 16), size)
+            let (r, _) =
+              decode(m, JpegOptions(output: joStored, maxSamples: 1 shl 16), size)
             if r.status == jsOk:
               doAssert r.mcus == r.mcusTotal
             inc count
@@ -263,10 +266,11 @@ proc main*() =
       s.add b[from2 ..< min(b.len, from2 + rng.next() mod (b.len + 1))]
       if rng.next() mod 3 == 0 and s.len > 0:
         s[rng.next() mod s.len] = byte(rng.next() and 255)
-      let (r, _) = decode(s, JpegOptions(maxSamples: 1 shl 20), 64 * 48 * 4)
+      let (r, _) =
+        decode(s, JpegOptions(output: joStored, maxSamples: 1 shl 20), 64 * 48 * 4)
       if r.status == jsOk:
         doAssert r.mcus == r.mcusTotal
-      let p = peekJpeg(s, JpegOptions(maxSamples: 1 shl 20))
+      let p = peekJpeg(s, JpegOptions(output: joStored, maxSamples: 1 shl 20))
       doAssert p.status != jsOk or p.info.width > 0
 
   block random_bytes_after_header:
@@ -280,24 +284,24 @@ proc main*() =
         var g = d
         for i in ds ..< g.len:
           g[i] = byte(rng.next() and 255)
-        let (r, _) = decode(g, JpegOptions(fill: 9), size)
+        let (r, _) = decode(g, JpegOptions(output: joStored, fill: 9), size)
         doAssert r.status in {jsOk, jsDamaged, jsTruncated}
         doAssert r.written == size
 
   block unusual_and_edge:
     # a stream ending right after the last MCU, without the EOI marker, is whole
     let d = fixture("ycc420_64x48_q75")
-    let r = decodeFull(d[0 ..< d.len - 2], JpegOptions())[0]
+    let r = decodeFull(d[0 ..< d.len - 2], Stored)[0]
     doAssert r.ok
     # trailing bytes after EOI are ignored
-    let r2 = decodeFull(d & @[1'u8, 2, 3, 0xFF, 0xD8], JpegOptions())[0]
+    let r2 = decodeFull(d & @[1'u8, 2, 3, 0xFF, 0xD8], Stored)[0]
     doAssert r2.ok
     # an APP and a COM segment of 60000 bytes are skipped
     var pad = @[0xFF'u8, 0xFE, 0xEA, 0x62] & newSeq[byte](0xEA62 - 2)
     let withPad = d[0 ..< 2] & pad & d[2 ..< d.len]
-    doAssert decodeFull(withPad, JpegOptions())[0].ok
+    doAssert decodeFull(withPad, Stored)[0].ok
     # an output buffer larger than needed: only the picture is written
-    let (r3, buf) = decode(d, JpegOptions(), 64 * 48 * 3 + 100)
+    let (r3, buf) = decode(d, Stored, 64 * 48 * 3 + 100)
     doAssert r3.ok and r3.written == 64 * 48 * 3
     doAssert buf.len == 64 * 48 * 3 + 100
   block narrow_chroma:
@@ -319,11 +323,11 @@ proc main*() =
     for i in 0 ..< 1000:
       doAssert peekJpeg(claim).status == jsTooLarge
       var tiny: array[16, byte]
-      doAssert decodeJpeg(claim, tiny).status == jsTooLarge
+      doAssert decodeJpeg(claim, tiny, Stored).status == jsTooLarge
     doAssert epochTime() - t0 < 0.5
     # the output counts against the limit too: grey 7 x 5 is 35 samples, as RGBA 140
     let grey = fixture("grey_7x5_q75")
-    doAssert decode(grey, JpegOptions(maxSamples: 100), 35)[0].ok
+    doAssert decode(grey, JpegOptions(output: joStored, maxSamples: 100), 35)[0].ok
     for o in [joRgb, joRgba]:
       let (r, _) = decode(grey, JpegOptions(maxSamples: 100, output: o), 7 * 5 * 4)
       doAssert r.status == jsTooLarge and r.written == 0, $o
@@ -396,7 +400,7 @@ proc main*() =
       rep.add d[sos[0] ..< sos[1]]
     rep.add [0xFF'u8, 0xD9]
     let t0 = epochTime()
-    let r = decodeFull(rep, JpegOptions())[0]
+    let r = decodeFull(rep, Stored)[0]
     doAssert r.status == jsBadScan and r.written > 0, $r.status
     doAssert epochTime() - t0 < 0.5
 
@@ -443,11 +447,13 @@ proc main*() =
       let h = pk.info.height
       let mx = (w + mw - 1) div mw
       let my = (h + mh - 1) div mh
-      let (full, fb) = decodeFull(d, JpegOptions())
+      let (full, fb) = decodeFull(d, Stored)
       doAssert full.ok
       var cuts = 0
       for cut in countup(sosAt(d) + 30, d.len - 3, 11):
-        let (r, buf) = decodeFull(d.toOpenArray(0, cut - 1), JpegOptions(fill: 0x55))
+        let (r, buf) = decodeFull(
+          d.toOpenArray(0, cut - 1), JpegOptions(output: joStored, fill: 0x55)
+        )
         if r.mcus > 0 and r.mcus < r.mcusTotal:
           inc cuts
           for y in 0 ..< h:
@@ -523,8 +529,8 @@ proc main*() =
       doAssert decodeJpeg(d, b, JpegOptions(output: joRgba)).ok
       doAssert a == b, nm
     # a decoder that failed once decodes the next picture
-    doAssert decodeJpeg(dec, [0xFF'u8, 0xD8], mem).status == jsNoFrame
-    doAssert decodeJpeg(dec, tilesData[0], mem).ok
+    doAssert decodeJpeg(dec, [0xFF'u8, 0xD8], mem, Stored).status == jsNoFrame
+    doAssert decodeJpeg(dec, tilesData[0], mem, Stored).ok
 
   block cut_stream_contract:
     # A good MCU never depends on what was not decoded: the same cut stream decoded by a
@@ -549,7 +555,7 @@ proc main*() =
           var b1 = newSeq[byte](size)
           var b2 = newSeq[byte](size)
           var mem2 = newSeq[byte](64 * 48 * 3)
-          doAssert decodeJpeg(dirtyNoise, noise, mem2, JpegOptions()).ok
+          doAssert decodeJpeg(dirtyNoise, noise, mem2, Stored).ok
           let r1 = decodeJpeg(dirtyFull, d.toOpenArray(0, cut - 1), b1, o)
           let r2 = decodeJpeg(dirtyNoise, d.toOpenArray(0, cut - 1), b2, o)
           doAssert r0.status == r1.status and r0.mcus == r1.mcus and r0.mcus == r2.mcus
@@ -568,7 +574,7 @@ proc main*() =
     g[sof + 6] = 0
     g[sof + 7] = 0x20
     g[sof + 8] = 0
-    doAssert peekJpeg(g).status == jsOk
+    doAssert peekJpeg(g, Stored).status == jsOk
     doAssert peekJpeg(g, JpegOptions(output: joRgb)).status == jsTooLarge
     doAssert peekJpeg(g, JpegOptions(output: joRgba)).status == jsTooLarge
     var c = fixture("ycc444_7x5_q75")
@@ -584,20 +590,24 @@ proc main*() =
     # the colour model and output are checked as well
     doAssert peekJpeg(fixture("ycc444_7x5_q75"), JpegOptions(output: joCmyk)).status ==
       jsBadColour
-    doAssert peekJpeg(fixture("ycc444_7x5_q75"), JpegOptions(colour: jcCmyk)).status ==
-      jsBadColour
+    doAssert peekJpeg(
+      fixture("ycc444_7x5_q75"), JpegOptions(output: joStored, colour: jcCmyk)
+    ).status == jsBadColour
 
   block limits_at_the_extremes:
     # a sample limit of high(int): no overflow, the picture decodes; a frame of
     # 65535 x 65535 is then refused only for want of a buffer
     let d = fixture("ycc420_17x33_q75")
-    doAssert decode(d, JpegOptions(maxSamples: high(int)), 17 * 33 * 3)[0].ok
-    doAssert peekJpeg(d, JpegOptions(maxSamples: high(int))).status == jsOk
+    doAssert decode(
+      d, JpegOptions(output: joStored, maxSamples: high(int)), 17 * 33 * 3
+    )[0].ok
+    doAssert peekJpeg(d, JpegOptions(output: joStored, maxSamples: high(int))).status ==
+      jsOk
     var big = d
     let sof = sofAt(big)
     for i in 5 .. 8:
       big[sof + i] = 0xFF
-    let (r, _) = decode(big, JpegOptions(maxSamples: high(int)), 100)
+    let (r, _) = decode(big, JpegOptions(output: joStored, maxSamples: high(int)), 100)
     doAssert r.status == jsBufferSize and r.written == 0
 
   block refused_size_is_reported:
@@ -609,7 +619,7 @@ proc main*() =
     doAssert p.status == jsTooLarge and p.info.width == 0x3000 and
       p.info.height == 0x4000 and p.info.components == 1
     var tiny: array[8, byte]
-    let r = decodeJpeg(claim, tiny)
+    let r = decodeJpeg(claim, tiny, Stored)
     doAssert r.status == jsTooLarge and r.info.width == 0x3000 and
       r.info.height == 0x4000
 

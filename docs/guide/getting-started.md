@@ -31,9 +31,7 @@ Use the same options when you peek, size the buffer and decode. Check
 import nimJPEGio
 
 let file = readFile("picture.jpg")
-var opts = JpegOptions()
-opts.output = joRgb
-opts.scale = jscEighth
+let opts = JpegOptions(scale: jscEighth)  # RGB unless `output` says otherwise
 let header = peekJpeg(file.toOpenArrayByte(0, file.high), opts)
 if not header.ok:
   quit describe(header.status)
@@ -139,7 +137,7 @@ status = readJpegTables(tableBytes, tables)
 if status != jsOk: quit describe(status)
 var pixels = newSeq[byte](picture.pixels.len)
 var decoder: JpegDecoder
-let decoded = decodeJpeg(decoder, tile, tables, pixels, JpegOptions(output: joRgb))
+let decoded = decodeJpeg(decoder, tile, tables, pixels)
 echo describe(decoded.status)  # no problem
 ```
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Changed:** `JpegOptions.output` defaults to `joRgb` for every call that takes
+  options, where it was `joStored`. Write `JpegOptions(output: joStored)` for the
+  components as stored.
 - **Changed:** with `stride: 0` the pixels given to the encoder must be exactly
   width * height * channels long, else `jsBufferSize`. A longer buffer was
   accepted before; pass a view of it with `toOpenArray`.

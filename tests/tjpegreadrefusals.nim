@@ -50,12 +50,12 @@ proc testPeekMarkers() =
     let frameEnd = sof + 2 + be16(bare, sof + 2)
     let adobe = headerSegment(d, 0xEE)
     let comment = @[0xFF'u8, 0xFE, 0, 4, 0xFF, 0xDA]
-    let (full, pixels) = decodeFull(d, JpegOptions())
+    let (full, pixels) = decodeFull(d, Stored)
     doAssert full.ok
     let stream =
       bare[0 ..< frameEnd] & headerSegment(d, 0xDB) & headerSegment(d, 0xC4) & comment &
       adobe & bare[frameEnd ..< bare.len]
-    let (r, buf) = decodeFull(stream, JpegOptions())
+    let (r, buf) = decodeFull(stream, Stored)
     doAssert r == full and buf == pixels
     doAssert peekJpeg(stream).info == r.info, "peek missed Adobe after tables and COM"
     for marker in [0xC4'u8, 0xDB]:
@@ -64,7 +64,7 @@ proc testPeekMarkers() =
       let p = peekJpeg(bad)
       doAssert p.ok and p.info == full.info,
         "peek parsed the " & toHex(marker, 2) & " table"
-      doAssert decode(bad, JpegOptions(), 32 * 24 * 4)[0].status == jsBadTable
+      doAssert decode(bad, Stored, 32 * 24 * 4)[0].status == jsBadTable
       let beforeFrame = bare[0 ..< sof] & badTable & bare[sof ..< bare.len]
       doAssert peekJpeg(beforeFrame).status == jsBadTable
 
@@ -92,10 +92,11 @@ proc testPeekCutFrame() =
       let stream = prefix & tail
       let p = peekJpeg(stream)
       doAssert p == frame, name & ": peek changed the accepted frame"
-      doAssert decode(stream, JpegOptions(), 32 * 24 * 4)[0].status == status, name
+      doAssert decode(stream, Stored, 32 * 24 * 4)[0].status == status, name
     doAssert peekJpeg(prefix & @[0xFF'u8, 0xDA, 0, 2] & jfif) == frame,
       "peek read a marker beyond SOS"
-    doAssert peekJpeg(prefix, JpegOptions(maxWidth: 31)).status == jsTooLarge
+    doAssert peekJpeg(prefix, JpegOptions(output: joStored, maxWidth: 31)).status ==
+      jsTooLarge
     var badFrame = prefix
     badFrame[sof + 4] = 12
     doAssert peekJpeg(badFrame).status == jsPrecision
@@ -142,7 +143,7 @@ proc testFirstScanInfo() =
       # The next scan has several MCUs and carries no restart markers.
       let restartEach = @[0xFF'u8, 0xDD, 0, 4, 0, 1]
       let stream = d[0 ..< at] & restartEach & d[at ..< d.len]
-      let r = decodeFull(stream, JpegOptions())[0]
+      let r = decodeFull(stream, Stored)[0]
       doAssert r.status == jsDamaged, name & ": late DRI did not govern the next scan"
       doAssert r.info.restartInterval == 0, name & ": decode reported a late DRI"
 
@@ -159,7 +160,7 @@ proc main*() =
     let base = fixture("ycc420_64x48_q75")
     let sof = sofAt(base)
     doAssert sof > 0
-    proc status(d: openArray[byte], opts = JpegOptions()): JpegStatus =
+    proc status(d: openArray[byte], opts = Stored): JpegStatus =
       let (r, _) = decode(d, opts, 64 * 48 * 3)
       doAssert r.written == 0 or r.status in {jsOk, jsDamaged, jsTruncated}
       result = r.status
@@ -245,13 +246,17 @@ proc main*() =
     doAssert status(dropSegment(base, 0xC4)) == jsMissingTable
     doAssert status(dropSegment(base, 0xDB)) == jsMissingTable
     # colour model and output that do not fit
-    doAssert status(base, JpegOptions(colour: jcCmyk)) == jsBadColour
-    doAssert status(base, JpegOptions(colour: jcGrey)) == jsBadColour
+    doAssert status(base, JpegOptions(output: joStored, colour: jcCmyk)) == jsBadColour
+    doAssert status(base, JpegOptions(output: joStored, colour: jcGrey)) == jsBadColour
     doAssert status(base, JpegOptions(output: joCmyk)) == jsBadColour
-    doAssert status(fixture("grey_7x5_q75"), JpegOptions(colour: jcYCbCr)) == jsBadColour
-    doAssert status(fixture("cmyk_17x9_q50"), JpegOptions(colour: jcRgb)) == jsBadColour
+    doAssert status(
+      fixture("grey_7x5_q75"), JpegOptions(output: joStored, colour: jcYCbCr)
+    ) == jsBadColour
+    doAssert status(
+      fixture("cmyk_17x9_q50"), JpegOptions(output: joStored, colour: jcRgb)
+    ) == jsBadColour
     # a buffer too small, with nothing written
-    let (small, mem) = decode(base, JpegOptions(), 64 * 48 * 3 - 1)
+    let (small, mem) = decode(base, Stored, 64 * 48 * 3 - 1)
     doAssert small.status == jsBufferSize and small.written == 0
     for b in mem:
       doAssert b == 0
@@ -274,31 +279,36 @@ proc main*() =
     big[sof + 8] = 0xFF
     # 65535 x 65535: refused at the header by the default limits, with no allocation
     doAssert peekJpeg(big).status == jsTooLarge
-    doAssert decode(big, JpegOptions(), 100)[0].status == jsTooLarge
+    doAssert decode(big, Stored, 100)[0].status == jsTooLarge
     # a caller who allows it still gets no allocation: the buffer is too small
-    let huge = JpegOptions(maxSamples: 1 shl 40)
+    let huge = JpegOptions(output: joStored, maxSamples: 1 shl 40)
     let (r, _) = decode(big, huge, 100)
     doAssert r.status == jsBufferSize and r.written == 0
     # width, height and sample limits of the caller
-    doAssert peekJpeg(base, JpegOptions(maxWidth: 16)).status == jsTooLarge
-    doAssert peekJpeg(base, JpegOptions(maxHeight: 32)).status == jsTooLarge
-    doAssert peekJpeg(base, JpegOptions(maxSamples: 17 * 33 * 3 - 1)).status ==
+    doAssert peekJpeg(base, JpegOptions(output: joStored, maxWidth: 16)).status ==
+      jsTooLarge
+    doAssert peekJpeg(base, JpegOptions(output: joStored, maxHeight: 32)).status ==
+      jsTooLarge
+    doAssert peekJpeg(base, JpegOptions(output: joStored, maxSamples: 17 * 33 * 3 - 1)).status ==
       jsTooLarge
     doAssert peekJpeg(
-      base, JpegOptions(maxWidth: 17, maxHeight: 33, maxSamples: 17 * 33 * 3)
+      base,
+      JpegOptions(
+        output: joStored, maxWidth: 17, maxHeight: 33, maxSamples: 17 * 33 * 3
+      ),
     ).status == jsOk
-    doAssert decode(base, JpegOptions(maxSamples: 10), 17 * 33 * 3)[0].status ==
+    doAssert decode(base, JpegOptions(output: joStored, maxSamples: 10), 17 * 33 * 3)[0].status ==
       jsTooLarge
     # a 1 x 1 picture with 4 x 4 sampling under a tiny sample limit still decodes
     let tiny = fixture("ycc420_1x1_q75")
-    doAssert decode(tiny, JpegOptions(maxSamples: 3), 3)[0].ok
+    doAssert decode(tiny, JpegOptions(output: joStored, maxSamples: 3), 3)[0].ok
     # 65535 x 1 at 4 x 4 sampling: the output fits, the padded planes do not
     var thin = @base
     for i, v in [0, 1, 0xFF, 0xFF]:
       thin[sof + 5 + i] = byte(v)
     for i in 0 ..< 3:
       thin[sof + 11 + 3 * i] = 0x44
-    let narrow = JpegOptions(maxSamples: 1 shl 18)
+    let narrow = JpegOptions(output: joStored, maxSamples: 1 shl 18)
     doAssert peekJpeg(thin, narrow).status == jsTooLarge, "peek skips the plane cap"
     doAssert decode(thin, narrow, 65535 * 3)[0].status == jsTooLarge
 

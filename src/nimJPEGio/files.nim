@@ -31,14 +31,13 @@ proc readJpegBytes*(
 {.push raises: [].}
 
 proc readJpeg*(
-    path: string, opts = JpegOptions(output: joRgb), maxBytes = 1 shl 28
+    path: string, opts = JpegOptions(), maxBytes = 1 shl 28
 ): JpegPicture {.raises: [IOError].} =
   ## Reads and decodes a JPEG file in its stored orientation. Raises `IOError`
   ## if the file cannot be opened or read. The JPEG status accompanies the
   ## pixels, including when a damaged scan gives a partial picture.
   ## Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`.
-  ## The default output is RGB. Supplied options replace the default object,
-  ## so `JpegOptions(scale: jscHalf)` selects half-size stored components.
+  ## The output is RGB unless `opts.output` says otherwise.
   ## File reads can block. While reading, the input buffer can use about twice
   ## `maxBytes`. Process memory can briefly exceed that as the buffer moves.
   ## A picture whose decode wrote nothing has an empty `pixels` that holds no memory.

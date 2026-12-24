@@ -247,11 +247,10 @@ Raises nothing.
 ### `readJpeg`
 
 ```nim fragment
-proc readJpeg(path: string; opts = JpegOptions(output: joRgb);
-              maxBytes = 1 shl 28): JpegPicture
+proc readJpeg(path: string; opts = JpegOptions(); maxBytes = 1 shl 28): JpegPicture
 ```
 
-Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the file cannot be opened or read. The JPEG status accompanies the pixels, including when a damaged scan gives a partial picture. Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`. The default output is RGB. Supplied options replace the default object, so `JpegOptions(scale: jscHalf)` selects half-size stored components. File reads can block. While reading, the input buffer can use about twice `maxBytes`. Process memory can briefly exceed that as the buffer moves. A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
+Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the file cannot be opened or read. The JPEG status accompanies the pixels, including when a damaged scan gives a partial picture. Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`. The output is RGB unless `opts.output` says otherwise. File reads can block. While reading, the input buffer can use about twice `maxBytes`. Process memory can briefly exceed that as the buffer moves. A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
 
 Raises: IOError.
 
@@ -559,7 +558,8 @@ Reduction of each output axis, rounded up.
 
 ```nim fragment
 JpegOptions {.requiresInit.} = object
-  output*: JpegOutput = joStored ## the layout of the output samples
+  output*: JpegOutput = joRgb ## The layout of the output samples. `joStored` gives them as the file stores
+                              ## them, without colour conversion.
   scale*: JpegScale = jscFull ## Output scale. Source axes still count against `maxWidth` and `maxHeight`.
                               ## At reduced scales, `maxSamples` counts scaled samples. Entropy work
                               ## follows the source block and scan counts. Lower `maxSourceBlocks` and
@@ -594,8 +594,9 @@ JpegExifState = enum
   jeNone,                   ## No EXIF segment before the first scan.
   jeRead, ## IFD0 read successfully. Unstated numeric values are zero. The unit
            ## defaults to inch when the directory count is readable and there is no
-           ## complete unit entry. If the count itself is cut short, the unit is `juNone`.
-  jeDamaged                  ## Broken directory or value. Readable facts are still reported.
+           ## complete unit entry.
+  jeDamaged ## Broken directory or value. Readable facts are still reported. If the
+            ## directory count itself is cut short, the unit is `juNone`.
 ```
 
 State of the first EXIF header before the first scan.
