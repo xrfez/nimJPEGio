@@ -33,7 +33,7 @@ every system: what runs only on Windows is tested by CI.
     nim test                    # the test suite
     nim test tjpegsegments      # one test file
     nim asan                    # under AddressSanitizer (clang)
-    nim fmt                     # format every file
+    nim fmt                     # format every file (x86-64 only)
     nim docs                    # the HTML documentation
 
 Not included: zig (the `zig*` tasks and `nim winRelease` need it).

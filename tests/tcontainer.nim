@@ -3,10 +3,13 @@
 ## package the Dockerfile lacks (a line of ci.yml that ends in `# container: not needed` is left out:
 ## a job the container does not do), or when a README no longer names what is there. CI's job
 ## `container` proves that the image builds and that the suite passes in it.
+## The package scan assumes CI uses no folded `run:` blocks, shell redirections, or step names
+## that look like `apt install` commands.
 ##
 ## Seen to fail: the Dockerfile's `ARG NIM_VERSION` changed by hand ("ci.yml uses Nim 2.4.2, the
 ## Dockerfile 2.4.0").
 ## Restoring the old `apt-get install` substring search misses other forms and includes comments.
+## Disabling the comment cut counted the comment words and `git` in the clang case below.
 
 import std/[os, strutils]
 
@@ -16,12 +19,16 @@ proc installed(text: string): seq[string] =
   for line in text.replace("\\\n", " ").splitLines:
     if "# container: not needed" in line:
       continue
-    for command in line.multiReplace(("&&", ";"), ("|", ";")).split(';'):
+    var commentStart = line.len
+    for i, ch in line:
+      if ch == '#' and (i == 0 or line[i - 1] in Whitespace + {';', '|', '&'}):
+        commentStart = i
+        break
+    let uncommented = line.substr(0, commentStart - 1)
+    for command in uncommented.multiReplace(("&&", ";"), ("|", ";")).split(';'):
       var manager, install = false
       for word in command.splitWhitespace:
-        if word.startsWith("#"):
-          break
-        elif install and not word.startsWith("-"):
+        if install and not word.startsWith("-"):
           result.add word
         elif word in ["apt", "apt-get"]:
           manager = true
@@ -32,10 +39,7 @@ block aptPackages:
   let cases = [
     ("sudo apt-get -y install libjpeg-dev", @["libjpeg-dev"]),
     ("sudo apt install -y libjpeg-dev", @["libjpeg-dev"]),
-    (
-      "sudo apt-get install -y clang # for asan && apt-get install git",
-      @["clang", "git"],
-    ),
+    ("sudo apt-get install -y clang # for asan && apt-get install git", @["clang"]),
     ("sudo apt-get install clang # container: not needed", newSeq[string]()),
     (
       "RUN apt-get show clang && apt install --no-install-recommends \\\n  git",
