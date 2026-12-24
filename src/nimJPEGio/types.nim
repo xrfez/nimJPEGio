@@ -36,7 +36,8 @@ type
     jsBadMarker ## a marker, a segment length or an order of segments is invalid
     jsBadFrame ## the frame header is invalid (a zero width, duplicate ids, ...)
     jsBadTable ## a DQT or DHT segment is invalid (over-subscribed codes, a bad length)
-    jsMissingTable ## a scan names a quantisation or Huffman table that was never defined
+    jsMissingTable
+      ## a required table is undefined after applying sequential Huffman defaults
     jsBadScan
       ## a scan header names a missing or repeated component or too many blocks, or
       ## (progressive) breaks the scan script rules or is beyond the scan limit
@@ -219,6 +220,10 @@ type
   JpegTables* = object
     ## Quantisation and Huffman tables, read from a tables-only stream or
     ## carried over from earlier. A default value holds no table.
+    ## Image definitions override caller tables. Sequential scans use the T.81
+    ## Annex K luminance (slot 0) and chrominance (slot 1) DC and AC tables when
+    ## those slots are undefined. Quantisation tables, Huffman slots 2 and 3,
+    ## and Huffman tables used by progressive scans require explicit definitions.
     quant: array[4, array[64, uint16]] # in zigzag order
     hasQuant: array[4, bool]
     dc: array[4, Huff]

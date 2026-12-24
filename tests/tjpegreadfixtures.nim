@@ -159,10 +159,10 @@ proc main*() =
     let a = decode(img, Stored, 17 * 33 * 3, t, true)
     let b = decode(d, Stored, 17 * 33 * 3)
     doAssert a[0].ok and a[1] == b[1]
-    # only half of the tables: the other half is missing
+    # This sequential fixture can use the standard Huffman tables with just DQT.
     var half = JpegTables()
     doAssert readJpegTables(dqt, half) == jsOk
-    doAssert decode(img, Stored, 17 * 33 * 3, half, true)[0].status == jsMissingTable
+    doAssert decode(img, Stored, 17 * 33 * 3, half, true) == b
 
   block tables_refusals:
     var t = JpegTables()

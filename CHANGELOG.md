@@ -6,6 +6,8 @@
   into a `JpegPicture`, as `readJpeg` does for a file. `peekJpeg` takes a string.
 - Added: `JpegPicture.output`, the layout of its pixels, and `ok` for a picture and
   for a `JpegStatus`.
+- Read sequential JPEG frames from webcams and AVI that omit the standard Huffman
+  tables. The decoder fills undefined DC and AC slots 0 and 1 from T.81 Annex K.
 - **Changed:** `JpegOptions.output` defaults to `joRgb` for every call that takes
   options, where it was `joStored`. Write `JpegOptions(output: joStored)` for the
   components as stored. A program that sizes its own buffer needs three bytes a pixel

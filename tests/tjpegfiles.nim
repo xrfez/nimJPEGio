@@ -5,6 +5,7 @@
 ## or pixels dropped;
 ## the empty `pixels` of a refused picture left as it was or only shortened to
 ## length 0; `close(file)` removed; a FIFO read with one `read` call per chunk.
+## The original Huffman check refused the grey fixture with its DHT removed.
 ## The FIFO test hung with an immediate child exit when the reader was in the
 ## parent. Blocking I/O, no deadline, no writer close and no forced kill each
 ## caused a stall. With SIGPIPE protection removed and runtime signal handling
@@ -175,13 +176,12 @@ block rgbWithoutAsking:
   for (path, components) in [(Grey, 1), (Camera, 3), (Cmyk, 4), (Ycck, 4)]:
     checkDefaultRgb(path, components)
 
-proc greyWithoutTable(side: int): string =
-  ## The grey fixture claiming `side` by `side` pixels, its first Huffman table
-  ## turned into a comment.
+proc greyWithoutQuant(side: int): string =
+  ## The grey fixture claiming `side` by `side` pixels, with its DQT turned into a comment.
   result = readFile(Grey)
   let
     frame = result.find("\xFF\xC0")
-    table = result.find("\xFF\xC4")
+    table = result.find("\xFF\xDB")
   doAssert frame >= 0 and table >= 0, "grey fixture markers"
   for field in [frame + 5, frame + 7]: # height, then width
     result[field] = char(side shr 8)
@@ -191,18 +191,33 @@ proc greyWithoutTable(side: int): string =
 proc checkRefusedPixels(dir: string) =
   let path = dir / "no_table.jpg"
   # 3 * 9460 * 9460 is just over the 2^28 samples of the default limit.
-  writeFile(path, greyWithoutTable(9460))
+  writeFile(path, greyWithoutQuant(9460))
   let large = readJpeg(path)
   doAssert large.status == jsTooLarge and large.pixels.capacity == 0,
     "over the default sample limit: " & $large.status
   for side in [7, 4600]:
-    writeFile(path, greyWithoutTable(side))
+    writeFile(path, greyWithoutQuant(side))
     let refused = readJpeg(path)
     doAssert refused.status == jsMissingTable, "missing table: " & $refused.status
     doAssert (refused.info.width, refused.info.height) == (side, side), "claimed size"
     doAssert refused.pixels.len == 0 and refused.width == 0, "no pixels"
     doAssert refused.pixels.capacity == 0,
       "a refused picture keeps " & $refused.pixels.capacity & " bytes"
+
+proc checkStandardHuffman(dir: string) =
+  let
+    path = dir / "no_dht.jpg"
+    source = readFile(Grey)
+  var bare = source
+  var at = bare.find("\xFF\xC4")
+  doAssert at >= 0
+  while at >= 0:
+    bare[at + 1] = '\xFE'
+    at = bare.find("\xFF\xC4", at + 2)
+  writeFile(path, bare)
+  let decoded = readJpeg(path)
+  doAssert decoded.status == jsOk and decoded == readJpeg(Grey),
+    "file with no DHT got " & $decoded.status
 
 when defined(linux):
   proc openHandles(): int =
@@ -275,6 +290,7 @@ proc checkAll() =
   let dir = createTempDir("jpegfiles", "")
   try:
     checkFiles(dir)
+    checkStandardHuffman(dir)
     checkRefusedPixels(dir)
     when defined(posix):
       checkPipe(dir)

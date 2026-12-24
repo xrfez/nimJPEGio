@@ -4,6 +4,9 @@ Reads and writes JPEG images in plain Nim using only the standard library.
 It decodes baseline and progressive JPEG from a file or from memory and writes
 both formats from grey, RGB, RGBA or CMYK pixels. JPEG 2000 is unsupported.
 
+It also reads sequential webcam and AVI JPEG frames that omit the standard
+Huffman tables.
+
 ## Install
 
 Nim 2.4.2 or later. No dependencies.
