@@ -1,5 +1,6 @@
 ## Entropy coding for first and refinement scans of progressive JPEG coefficients.
 
+import std/bitops
 import ./[bitwriter, scanwriter]
 
 {.push raises: [].}
@@ -56,6 +57,25 @@ proc codeFirstDc[emit: static bool](
     result = pass.putSymbol(dst, hcDc, slot, byte(size), diff, size)
     pred = value
 
+# walkScan validates the AC band and shift before either AC kernel runs.
+when not defined(jpegChecked):
+  {.push boundChecks: off, overflowChecks: off.}
+
+func nonzeroMask(blk: QuantizedBlock, scan: ProgressiveBand): uint64 {.inline.} =
+  # Bit k marks a coefficient that survives the point transform.
+  let threshold = 1 shl scan.al
+  for k in scan.ss .. scan.se:
+    result = result or (uint64(abs(int(blk[k])) >= threshold) shl k)
+
+iterator nonzeroPositions(mask: uint64): int =
+  var rest = mask
+  while rest != 0:
+    yield countTrailingZeroBits(rest)
+    rest = rest and (rest - 1)
+
+when not defined(jpegChecked):
+  {.pop.}
+
 proc codeFirstAc[emit: static bool](
     pass: var ScanPass[emit],
     dst: var seq[byte],
@@ -64,31 +84,35 @@ proc codeFirstAc[emit: static bool](
     slot: int,
     eob: var EobState,
 ): bool =
-  var zeros = 0
-  for k in scan.ss .. scan.se:
+  # walkScan validates the AC band and shift. A block contributes at most
+  # 63 zeros, and widening an int16 to int makes its absolute value safe.
+  when not defined(jpegChecked):
+    {.push boundChecks: off, overflowChecks: off.}
+  var next = scan.ss
+  for k in nonzeroPositions(nonzeroMask(blk, scan)):
     let
       coef = int(blk[k])
       magnitude = abs(coef) shr scan.al
-    if magnitude == 0:
-      inc zeros
-    else:
-      let size = category(magnitude)
-      if size > 10 or not pass.flushEobRun(dst, slot, eob):
+      size = category(magnitude)
+    var zeros = k - next
+    if size > 10 or not pass.flushEobRun(dst, slot, eob):
+      return false
+    while zeros >= 16:
+      if not pass.putSymbol(dst, hcAc, slot, 0xF0):
         return false
-      while zeros >= 16:
-        if not pass.putSymbol(dst, hcAc, slot, 0xF0):
-          return false
-        zeros -= 16
-      let value =
-        if coef < 0:
-          -magnitude
-        else:
-          magnitude
-      if not pass.putSymbol(dst, hcAc, slot, byte((zeros shl 4) or size), value, size):
-        return false
-      zeros = 0
+      zeros -= 16
+    let value =
+      if coef < 0:
+        -magnitude
+      else:
+        magnitude
+    if not pass.putSymbol(dst, hcAc, slot, byte((zeros shl 4) or size), value, size):
+      return false
+    next = k + 1
+  when not defined(jpegChecked):
+    {.pop.}
   result = true
-  if zeros != 0:
+  if next <= scan.se:
     inc eob.run
     if eob.run == MaxEobRun:
       result = pass.flushEobRun(dst, slot, eob)
@@ -134,11 +158,14 @@ proc putRefinementSymbol[emit: static bool](
     correctionEnd = 0
     result = true
 
-func lastNewCoefficient(blk: QuantizedBlock, scan: ProgressiveBand): int =
+func lastNewCoefficient(blk: QuantizedBlock, scan: ProgressiveBand, mask: uint64): int =
   result = scan.ss - 1
-  for k in countdown(scan.se, scan.ss):
+  var rest = mask
+  while rest != 0:
+    let k = 63 - countLeadingZeroBits(rest)
     if abs(int(blk[k])) shr scan.al == 1:
       return k
+    rest = rest xor (1'u64 shl k)
 
 proc codeRefinedAc[emit: static bool](
     pass: var ScanPass[emit],
@@ -148,34 +175,46 @@ proc codeRefinedAc[emit: static bool](
     slot: int,
     eob: var EobState,
 ): bool =
-  let lastNew = lastNewCoefficient(blk, scan)
+  if eob.pending notin 0 .. CorrectionLimit:
+    return false
+  # walkScan validates the AC band and shift. At most 63 positions add
+  # zeros or correction bits, so correctionEnd can reach the buffer length
+  # only after its last write. Emitting a symbol resets it to zero.
+  when not defined(jpegChecked):
+    {.push boundChecks: off, overflowChecks: off.}
+  let
+    mask = nonzeroMask(blk, scan)
+    lastNew = lastNewCoefficient(blk, scan, mask)
   var
+    next = scan.ss
     zeros = 0
     correctionEnd = eob.pending
-  for k in scan.ss .. scan.se:
+  for k in nonzeroPositions(mask):
     let
       coef = int(blk[k])
       magnitude = abs(coef) shr scan.al
-    if magnitude == 0:
-      inc zeros
+    zeros += k - next
+    next = k + 1
+    # A run after the last new coefficient belongs to the EOB, with its corrections.
+    while zeros >= 16 and k <= lastNew:
+      if not pass.putRefinementSymbol(dst, slot, eob, 0xF0, correctionEnd):
+        return false
+      zeros -= 16
+    if magnitude == 1:
+      let symbol = byte((zeros shl 4) or 1)
+      if not pass.putRefinementSymbol(
+        dst, slot, eob, symbol, correctionEnd, ord(coef >= 0), 1
+      ):
+        return false
+      zeros = 0
     else:
-      while zeros >= 16 and k <= lastNew:
-        if not pass.putRefinementSymbol(dst, slot, eob, 0xF0, correctionEnd):
-          return false
-        zeros -= 16
-      if magnitude == 1:
-        let symbol = byte((zeros shl 4) or 1)
-        if not pass.putRefinementSymbol(
-          dst, slot, eob, symbol, correctionEnd, ord(coef >= 0), 1
-        ):
-          return false
-        zeros = 0
-      else:
-        when emit:
-          eob.corrections[correctionEnd] = byte(magnitude and 1)
-        inc correctionEnd
+      when emit:
+        eob.corrections[correctionEnd] = byte(magnitude and 1)
+      inc correctionEnd
+  when not defined(jpegChecked):
+    {.pop.}
   result = true
-  if zeros != 0 or correctionEnd > eob.pending:
+  if next <= scan.se or zeros != 0 or correctionEnd > eob.pending:
     inc eob.run
     eob.pending = correctionEnd
     if eob.run == MaxEobRun or eob.pending > CorrectionLimit:

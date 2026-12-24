@@ -12,12 +12,21 @@
 ## bit changes the refinement counts or bytes. Reserving 510 bytes fails
 ## the checked padding write for the maximum refined block. Altering a refinement
 ## byte or adding a Huffman symbol to its counts fails the fixture comparisons.
+## Shifting either single-position band endpoint loses its value. Adding one
+## to runs of 15, 16, 17, 31, 32 or 62 zeros changes the counts. An extra EOB
+## after a band ending in a value or a missing EOB for an empty band or trailing
+## zeros also changes the counts. Flipping the last correction slot changes the
+## full-buffer bytes, and bypassing the buffer entry check accepts invalid
+## pending counts.
 
 import std/[assertions, importutils, strutils]
 import nimJPEGio
-import nimJPEGio/[huffcode, progwriter, scanwriter]
+import nimJPEGio/[bitwriter, huffcode, scanwriter]
+import nimJPEGio/progwriter {.all.}
 import utils/jpegread
 
+privateAccess(EobState)
+privateAccess(ProgressiveBand)
 privateAccess(JpegDecoder)
 privateAccess(HuffCodes)
 
@@ -233,25 +242,52 @@ block pointTransforms:
   checkScan(c, 8, 8, 0, (1, 1, 1), ac, [0x1F'u8], [(0'u8, 1'i64)], "AC -1 at Al 1")
 
 block zeroRuns:
-  for i, zeros in [16, 17, 32]:
+  let codes = singleTable(hcAc, [0'u8, 1, 0xF1, 0xE1, 0xF0, 0x11])
+  let expected =
+    [@[0x4F'u8], @[0x85'u8], @[0x95'u8], @[0x89'u8], @[0x90'u8, 0xBF], @[0x92'u8, 0x37]]
+  for i, zeros in [15, 16, 17, 31, 32, 62]:
     let
       label = $zeros & " zeros"
-      bytes = [@[0x87'u8], @[0x8F'u8], @[0x90'u8, 0xFF, 0x00]][i]
       symbol = byte(((zeros mod 16) shl 4) or 1)
     var c = plane(1)
     c.blocks[0][0] = 120
-    c.blocks[0][zeros + 1] = 1
-    checkScan(
-      c,
-      8,
-      8,
-      0,
-      (1, zeros + 1, 0),
-      ac,
-      bytes,
-      [(0xF0'u8, int64(zeros div 16)), (symbol, 1'i64)],
-      label,
-    )
+    c.blocks[0][zeros + 1] = -1
+    for ah in 0 .. 1:
+      checkScan(
+        c,
+        8,
+        8,
+        0,
+        (1, zeros + 1, 0),
+        codes,
+        expected[i],
+        [(0xF0'u8, int64(zeros div 16)), (symbol, 1'i64)],
+        label,
+        ah = ah,
+      )
+
+block bandEnds:
+  for ah in 0 .. 1:
+    for k in [1, 63]:
+      var c = plane(1)
+      c.blocks[0][64 - k] = 2
+      c.blocks[0][k] = -1
+      for al, (entropy, symbol, context) in [
+        (0x2F'u8, 1'u8, "value at band endpoint "),
+        (0x1F'u8, 0'u8, "empty band after shift at "),
+      ]:
+        let
+          band = (k, k, al)
+          symbols = [(symbol, 1'i64)]
+          label = context & $k
+          highBit = ah * (al + 1)
+        checkScan(c, 8, 8, 0, band, ac, [entropy], symbols, label, ah = highBit)
+    var c = plane(1)
+    c.blocks[0][6] = 1
+    let
+      symbols = [(1'u8, 1'i64), (0'u8, 1'i64)]
+      label = "trailing zeros in upper band"
+    checkScan(c, 8, 8, 0, (6, 63, 0), ac, [0x31'u8], symbols, label, ah = ah)
 
 block eobRuns:
   var spec: HuffSpec
@@ -529,6 +565,49 @@ block refinementCorrectionLimit:
     "EOB correction limit",
     ah = 1,
   )
+
+block fullCorrectionBuffer:
+  var c = plane(17)
+  for i in 0 .. 15:
+    let last = if i == 14: 55 else: 63
+    for k in 1 .. last:
+      c.blocks[i][k] = 2
+  c.blocks[15][63] = -3
+  # 937 queued bits plus 63 reach the last slot. The next block starts
+  # a fresh EOB run. Only the final correction bit is one.
+  let codes = singleTable(hcAc, [0'u8, 0x30, 0x40])
+  var expected = newSeq[byte](127)
+  expected[0] = 0x40
+  expected[^2] = 0x02
+  expected[^1] = 0x3F
+  checkScan(
+    c,
+    136,
+    8,
+    0,
+    (1, 63, 0),
+    codes,
+    expected,
+    [(0x40'u8, 1'i64), (0'u8, 1'i64)],
+    "full correction buffer",
+    ah = 1,
+  )
+
+block correctionBufferGuard:
+  let scan = ProgressiveBand(ss: 63, se: 63, ah: 1)
+  var
+    blk: QuantizedBlock
+    counter: ScanPass[false]
+    dst: seq[byte]
+  blk[63] = 1
+  for pending in [CorrectionLimit + 1, -1]:
+    var
+      counting, writing = EobState(pending: pending)
+      writer = ScanPass[true](codes: ac, writer: initBitWriter(dst))
+    let
+      counted = counter.codeRefinedAc(dst, blk, scan, 0, counting)
+      written = writer.codeRefinedAc(dst, blk, scan, 0, writing)
+    doAssert not counted and not written, "accepted invalid correction buffer state"
 
 block refinementRestart:
   var c = plane(3)

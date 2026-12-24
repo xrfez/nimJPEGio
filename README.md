@@ -36,7 +36,7 @@ A program that takes uploads should set [lower limits](docs/limits.md#limits-for
 
     nim test           # the test suite
     nim docs           # the API documentation
-    nim test --flags:-d:jpegChecked   # the tests with the decoder's kernels checked
+    nim test --flags:-d:jpegChecked   # the tests with encoder and decoder kernels checked
 
 There are no dependencies.
 
