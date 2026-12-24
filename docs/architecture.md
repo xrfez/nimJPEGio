@@ -252,6 +252,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
 ## Benchmark
 `bench/bench.nim` times decoding and encoding on pictures it makes in memory, with an optional
 libjpeg-turbo comparison described in `bench/README.md`.
+`nim compare FOLDER [--scales]` compares stored samples recursively against a compatible libjpeg v62 loaded at runtime, with each decode isolated in a child process.
 `nim count` measures instructions per sample for warmed calls in the release and x86-64-v3
 builds. It compares them with `bench/counts/gcc-<version>.txt` when that file's first
 line names the running GCC and Nim; otherwise it prints the rows and does not judge.
