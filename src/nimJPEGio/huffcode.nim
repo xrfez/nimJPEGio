@@ -42,19 +42,21 @@ func buildCodes*(spec: HuffSpec, codes: var HuffCodes): bool =
   codes = table
   result = true
 
-const Reserved = 256
+const
+  Reserved = 256
+  MaxWeight = high(int64) div 512 # 256 of these plus the reserved one fit in int64
 
 type
-  # Heap order is by exact weight (up to 71 bits), then by decreasing symbol.
-  Subtree = tuple[upper, lower: uint64, negSymbol, node: int]
+  # Heap order is by weight, then by decreasing symbol.
+  Subtree = tuple[weight: int64, negSymbol, node: int]
   Lengths = array[257, int]
 
 func codeLengths(freq: array[257, int64]): Lengths =
   var trees: HeapQueue[Subtree]
   for symbol in 0 ..< Reserved:
     if freq[symbol] > 0:
-      trees.push((0'u64, uint64(freq[symbol]), -symbol, symbol))
-  trees.push((0'u64, 1'u64, -Reserved, Reserved))
+      trees.push((min(freq[symbol], MaxWeight), -symbol, symbol))
+  trees.push((1'i64, -Reserved, Reserved))
 
   # Number parents after their children. The first minimum represents the
   # merged tree in subsequent ties (T.81 Figure K.2).
@@ -65,11 +67,9 @@ func codeLengths(freq: array[257, int64]): Lengths =
     let
       a = trees.pop()
       b = trees.pop()
-      lower = a.lower + b.lower
-      upper = a.upper + b.upper + uint64(lower < a.lower)
     inc root
     children[root] = (a.node, b.node)
-    trees.push((upper, lower, a.negSymbol, root))
+    trees.push((a.weight + b.weight, a.negSymbol, root))
 
   # Walk the merges backwards so even a depth of 256 needs no recursion.
   var depth: array[513, int]
@@ -95,6 +95,7 @@ func shorten(counts: var array[257, int]) =
 
 func optimalSpec*(freq: array[257, int64]): HuffSpec =
   ## Builds a T.81 K.2 table for the positive counts in slots 0..255.
+  ## Counts above high(int64) div 512 are taken as that value.
   ## Slot 256 always has weight one. Returns an empty table if no symbol occurs.
   let lengths = codeLengths(freq)
   var counts: array[257, int]

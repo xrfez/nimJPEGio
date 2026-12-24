@@ -1,7 +1,7 @@
 ## Returned an empty table, inserted an unused symbol, reversed ties and changed
-## the representative of a merge. Dropped the carry, skipped merges, bypassed
+## the representative of a merge. Removed the count cap, skipped merges, bypassed
 ## the depth filter, K.3 and its donor search, and kept the reserved code.
-## Swapped the first and last symbols and reversed the order in larger tables.
+## Stopped shortening at depth 60. Swapped the first and last symbols and reversed the order in larger tables.
 
 import std/[algorithm, assertions, random]
 import nimJPEGio/huffcode
@@ -74,6 +74,19 @@ block fibonacci:
     ],
     "Fibonacci",
   )
+
+  # A chain deeper than 60 still has to preserve every symbol after shortening.
+  for i in 30 ..< 75:
+    freq[i] = freq[i - 1] + freq[i - 2]
+  discard checkTable(freq, optimalSpec(freq))
+
+block cappedCounts:
+  var freq: Frequencies
+  for i in 0 .. 3:
+    freq[i] = high(int64) div 512
+  let capped = optimalSpec(freq)
+  freq[3] = high(int64)
+  doAssert optimalSpec(freq) == capped, "oversized count changed the table"
 
 block boundaries:
   var freq: Frequencies

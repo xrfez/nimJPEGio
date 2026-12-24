@@ -16,6 +16,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `markers` interprets frame headers and standalone tables. Imports `layout`, `segmentwalk`, `tables` and `types`.
 - `metadata` joins the chunks of an ICC profile found by `jpegSegments`. Imports `segmentwalk` and `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
+  It also builds optimal specifications from symbol counts.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
 - `scanwriter` shares sequential block and MCU traversal between symbol counting and bit emission. Imports `bitwriter` and `huffcode`.
 - `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
