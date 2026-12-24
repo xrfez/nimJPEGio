@@ -88,10 +88,20 @@ func checkGap(
   result =
     if atEof and finish > start and data[finish - 1] == 0xFF: jsTruncated else: jsOk
 
+type CopyPlan = object
+  finish: int # Replay the input up to this offset, excluding deleted final segments.
+  kept: int # Output size before inserting replacement segments.
+
+func scanEnd(data: openArray[byte], start, finish: int): int =
+  # Fill before a deleted marker needs a later marker to belong to.
+  result = finish
+  while result > start and data[result - 1] == 0xFF:
+    dec result
+
 proc walk(
     data, segments: openArray[byte],
     output: var seq[byte],
-    kept: var int,
+    plan: var CopyPlan,
     copying: static bool,
 ): JpegStatus =
   # Measure and validate before replaying into the isolated output buffer.
@@ -140,12 +150,14 @@ proc walk(
           discard
         copyFrom = pos
       else:
-        let sizeKept =
-          if size == 0:
-            0
-          else:
-            size + 4
-        removed += pos - span.start - sizeKept
+        if size == 0:
+          if inScan:
+            let finish = scanEnd(data, start, span.start)
+            plan = CopyPlan(finish: finish, kept: finish - removed)
+          removed += pos - span.start
+        else:
+          removed += pos - span.start - (size + 4)
+          plan = CopyPlan(finish: pos, kept: pos - removed)
     else:
       when copying:
         if not inserted:
@@ -153,11 +165,12 @@ proc walk(
           output.add segments
           copyFrom = start
           inserted = true
+      else:
+        if not atEof or inScan:
+          plan = CopyPlan(finish: pos, kept: pos - removed)
     if atEof or span.marker == 0xD9:
       when copying:
         output.add data.toOpenArray(copyFrom, pos - 1)
-      else:
-        kept = pos - removed
       break
     inScan = span.marker in {0xDA, 0xD0 .. 0xD7}
     sawScan = sawScan or span.marker == 0xDA
@@ -170,8 +183,15 @@ proc replaceMetadata*(
   ## Replaces all other APP and COM segments, even between scans. Inserts the
   ## supplied complete APP and COM segments after the leading metadata, before
   ## coding markers. `segments` may be empty and may not contain JFIF or Adobe.
-  ## Copies the coded picture through its first EOI and discards the trailer.
-  ## A stream that ends cleanly after a scan can omit EOI.
+  ## Supply at most one ICC profile. Omit `jkIcc` from `copySegments` before
+  ## calling `addIccProfile`. Duplicate chunks can pass framing checks but make
+  ## `readIccProfile` return `jsBadMetadata`. Update or omit XMP if its orientation
+  ## disagrees with EXIF. `setOrientation` changes only EXIF.
+  ##
+  ## Discards everything after the first end-of-image marker (EOI). A stream
+  ## ending cleanly after a scan can omit EOI. Unmarked trailing bytes then
+  ## look like scan data and stay in the copy. To ensure the trailer is gone,
+  ## reject images without EOI or decode the pixels and write a new JPEG.
   ##
   ## Checks framing only. Tables, selectors, scan scripts and entropy may still
   ## fail to decode. Returns `jsBadMetadata` for invalid replacement segments
@@ -185,14 +205,15 @@ proc replaceMetadata*(
     else:
       var
         output: seq[byte] = @[]
-        kept = 0
-      result = walk(data, segments, output, kept, false)
+        plan: CopyPlan
+      result = walk(data, segments, output, plan, false)
       if result == jsOk:
-        if kept > high(int) - dst.len - segments.len:
+        if plan.kept > high(int) - dst.len - segments.len:
           result = jsTooLarge
         else:
-          output = newSeqOfCap[byte](kept + segments.len)
-          discard walk(data, segments, output, kept, true)
+          output = newSeqOfCap[byte](plan.kept + segments.len)
+          discard
+            walk(data.toOpenArray(0, plan.finish - 1), segments, output, plan, true)
           if dst.len == 0:
             dst = output
           else:
@@ -204,7 +225,10 @@ proc stripMetadata*(
   ## Appends a JPEG with only JFIF and Adobe headers, a complete ICC profile and
   ## a minimal EXIF segment for orientations 2 through 8. Orientation and ICC
   ## come from before the first scan. Drops damaged ICC chunk sets and all other
-  ## metadata, including JFIF thumbnails and bytes after the first image.
+  ## metadata, including JFIF thumbnails. Discards bytes after the first
+  ## end-of-image marker (EOI). Without EOI, unmarked trailing bytes look
+  ## like scan data and stay. To ensure the trailer is gone, reject images
+  ## without EOI or decode the pixels and write a new JPEG.
   ## Shares the framing and destination rules of `replaceMetadata`.
   var
     info: JpegInfo

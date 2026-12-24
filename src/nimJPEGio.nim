@@ -182,6 +182,7 @@
 ## in a physical unit, falling back to EXIF density.
 ## Use `stripMetadata` before sharing JPEG bytes, or `replaceMetadata` to supply
 ## your own segments. Both copy the coded picture without decoding it.
+## Without an end-of-image marker, unmarked trailing bytes can stay in the copy.
 
 import
   ./nimJPEGio/[

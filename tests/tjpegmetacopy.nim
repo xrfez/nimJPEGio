@@ -3,6 +3,9 @@
 ## with trailing bytes or private EXIF and thumbnails copied; with orientation or
 ## ICC dropped; with missing EOI refused; and with coded bytes changed or extra
 ## bytes appended. Copying directly into an aliased destination fails under ASan.
+## Keeping fill before a final deleted comment without EOI made a second strip
+## fail with jsTruncated. Treating the gap after a comment as scan data left fill
+## behind when several final segments were removed.
 
 import std/[assertions, os, random, strutils]
 import nimJPEGio
@@ -70,6 +73,31 @@ proc sameSamples(before, after: openArray[byte], label: string) =
       edited.info.inverted == source.info.inverted,
       label & " colour interpretation changed"
 
+proc checkLastComment(data: seq[byte], name: string) =
+  doAssert data[^2 .. ^1] == Eoi, name & " fixture lacks EOI"
+  var finish = data.len - Eoi.len
+  while data[finish - 1] == 0xFF:
+    dec finish
+  let
+    scan = data[0 ..< finish]
+    fill = @[0xFF'u8, 0xFF]
+    comment = app(0xFE, "last comment")
+  for (ending, suffix, description) in [
+    (Eoi, fill & Eoi, " with EOI"), (@[], @[], " without EOI")
+  ]:
+    let
+      label = name & description
+      source = scan & fill & comment & ending
+      once = stripped(source, label)
+      replaced = changed(source, comment, label)
+    doAssert stripped(once, label & " second") == once,
+      label & " second strip changed bytes"
+    doAssert changed(replaced, comment, label & " second") == replaced,
+      label & " second replacement changed bytes"
+    doAssert once == stripped(scan, label) & suffix, label & " unexpected strip suffix"
+    doAssert replaced == changed(scan, comment, label) & suffix,
+      label & " unexpected replacement suffix"
+
 block pictures:
   let comment = app(0xFE, "new metadata")
   for name in [
@@ -82,6 +110,7 @@ block pictures:
       boundary = leadingEnd(data)
       expected = data[0 ..< boundary] & comment & data[boundary .. ^1]
       edited = changed(data, comment, name)
+    checkLastComment(data, name)
     sameSamples(data, edited, name)
     doAssert edited == expected, name & " coded bytes or insertion position changed"
     doAssert stripped(data, name) == data,
@@ -93,6 +122,7 @@ block pictures:
     )
     var data, tableBytes: seq[byte] = @[]
     doAssert encodeJpeg([42'u8], 1, 1, data, opts) == jsOk
+    checkLastComment(data, "abbreviated")
     doAssert writeJpegTables(opts, tableBytes) == jsOk
     var tables: JpegTables
     doAssert readJpegTables(tableBytes, tables) == jsOk
@@ -167,6 +197,7 @@ block lateColour:
 block appearance:
   for (name, orientation) in [("camera.jpg", 6), ("motorola.jpg", 3)]:
     let data = readBytes(MetaDir / name)
+    checkLastComment(data, name)
     let edited = stripped(data, name)
     let picture = decodeJpeg(edited)
     doAssert picture.info.orientation == orientation, name & " orientation was lost"
@@ -212,6 +243,31 @@ block appearance:
     Image, "orientation from a later EXIF segment survived"
   doAssert stripped(Image[0 ..^ 3] & turned & a & b & Eoi, "late orientation and ICC") ==
     Image, "orientation or ICC from after the first scan survived"
+
+block missingEndMarker:
+  let
+    scan = Image[0 ..^ 3]
+    fill = @[0xFF'u8]
+    lastApp = app(0xEF, "private")
+    lastComment = app(0xFE, "comment")
+    trailer = @[0x41'u8, 0x42, 0x43]
+  for data in [scan, scan & trailer, scan & @[0xFF'u8, 0]]:
+    for tail in [fill & lastApp, fill & lastComment & fill & lastApp]:
+      doAssert stripped(data & tail, "final APP") == data,
+        "strip left fill or lost scan bytes"
+      doAssert changed(data & tail, [], "final APP") == data,
+        "replace left fill or lost scan bytes"
+    doAssert stripped(data, "unmarked bytes") == data
+    doAssert changed(data, [], "unmarked bytes") == data
+  refusal(scan & fill & fill, jsTruncated, "unterminated fill")
+  refusal(scan & lastComment & fill, jsTruncated, "cut marker after COM")
+  refusal(scan & lastApp & trailer, jsBadMarker, "junk outside final scan")
+  let
+    header = Soi & Frame & Scan[0 ..^ 2] & @[0xFF'u8]
+    adobe = scan & fill & app(0xEE, Adobe[0 ..^ 2] & "\xff")
+  for data in [header, adobe]:
+    doAssert stripped(data & fill & lastComment, "header ending in FF") == data
+    doAssert changed(data & fill & lastComment, [], "header ending in FF") == data
 
 block framing:
   refusal([], jsNotJpeg, "empty source")

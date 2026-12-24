@@ -29,9 +29,16 @@
 
 `stripMetadata` and `replaceMetadata` work on JPEG bytes in memory. They
 check marker framing through the first EOI, including frame and scan header
-lengths. A stream that ends cleanly after a scan can omit EOI. A cut marker
-or segment returns `jsTruncated`. Success covers framing only. Decoding can
-still fail on tables, selectors, scan order or entropy data.
+lengths. A cut marker or segment returns `jsTruncated`. Success covers
+framing only. Decoding can still fail on tables, selectors, scan order or
+entropy data.
+
+Both calls discard everything after the first end-of-image marker (EOI).
+A stream that ends cleanly after a scan can omit EOI. Neither call adds it.
+Fill before removed final segments goes too when no marker follows.
+Without EOI, unmarked bytes after the picture are indistinguishable from
+scan data and stay in the copy. To guarantee removal of a trailer, reject
+images without EOI or decode the pixels and write a new JPEG.
 
 The calls work independently of decode limits, with buffers for the edited JPEG
 and preserved metadata. The appended JPEG is at most the size of the input plus
