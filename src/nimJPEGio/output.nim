@@ -104,27 +104,42 @@ proc pack(
     else:
       interleave3(rows[0], rows[g], rows[2 * g], dst, o, w)
 
+proc markGoodMcus(
+    comps: openArray[Comp],
+    done: array[4, seq[bool]],
+    mcuRow: int,
+    valid: var openArray[bool],
+): int =
+  ## Marks the MCUs in one row and counts those with every component block done.
+  result = 0
+  for mx in 0 ..< valid.len:
+    var good = true
+    for i, c in comps:
+      for by in 0 ..< c.v:
+        for bx in 0 ..< c.h:
+          if not done[i][(mcuRow * c.v + by) * c.gridW + mx * c.h + bx]:
+            good = false
+    valid[mx] = good
+    if good:
+      inc result
+
 proc countGoodMcus(d: var JpegDecoder, anyBad: var bool): int =
+  # Interpolation can need flags from neighbouring MCU rows.
   d.valid.setLen(d.mcusX * d.mcusY)
   d.rowValid.setLen(d.mcusY)
   result = 0
   anyBad = false
   for my in 0 ..< d.mcusY:
-    d.rowValid[my] = true
-    for mx in 0 ..< d.mcusX:
-      var good = true
-      for i in 0 ..< d.ncomp:
-        let c = d.comps[i]
-        for by in 0 ..< c.v:
-          for bx in 0 ..< c.h:
-            if not d.done[i][(my * c.v + by) * c.gridW + mx * c.h + bx]:
-              good = false
-      d.valid[my * d.mcusX + mx] = good
-      if good:
-        inc result
-      else:
-        d.rowValid[my] = false
-        anyBad = true
+    let first = my * d.mcusX
+    let good = markGoodMcus(
+      d.comps.toOpenArray(0, d.ncomp - 1),
+      d.done,
+      my,
+      d.valid.toOpenArray(first, first + d.mcusX - 1),
+    )
+    result += good
+    d.rowValid[my] = good == d.mcusX
+    anyBad = anyBad or not d.rowValid[my]
 
 proc prepareRows(d: var JpegDecoder): array[4, int] =
   ## Compare samples per MCU with output pixels per MCU before edge rounding.
@@ -149,56 +164,84 @@ proc prepareRows(d: var JpegDecoder): array[4, int] =
       for x in 0 ..< d.outW:
         d.xmaps[i][x] = int32(min((x * sw) div d.mcuW, c.cw - 1))
 
+proc emitRow(
+    d: var JpegDecoder,
+    kinds: array[4, int],
+    anyBad: bool,
+    y: int,
+    dst: var openArray[byte],
+    offset: int,
+) =
+  let w = d.outW
+  let n = d.ncomp
+  let model = d.model
+  let output = d.opts.output
+  for i in 0 ..< n:
+    var wrote = false
+    if anyBad and kinds[i] >= KindH2V1 and kinds[i] <= KindH1V2:
+      wrote =
+        upsampleGuarded(d.comps[i], d.planes[i], d.done[i], y, kinds[i], d.rows[i])
+    else:
+      wrote = upsampleRow(
+        d.comps[i], d.planes[i], d.xmaps[i], d.mcuH, w, y, kinds[i], d.rows[i]
+      )
+    if not wrote:
+      for j in 0 ..< d.rows[i].len:
+        d.rows[i][j] = 0 # never a stale row
+  var cur = model
+  if output != joStored:
+    if model == jcYCbCr and output == joGrey:
+      cur = jcGrey # the luma is the grey picture
+    elif model == jcYCbCr:
+      yccToRgb(d.rows[0], d.rows[1], d.rows[2], w, false)
+      cur = jcRgb
+    elif model == jcYcck:
+      yccToRgb(d.rows[0], d.rows[1], d.rows[2], w, true)
+      cur = jcCmyk
+    if cur == jcCmyk and output != joCmyk:
+      cmykToRgb(d.rows[0], d.rows[1], d.rows[2], d.rows[3], w, d.inverted)
+      cur = jcRgb
+  pack(d.rows, n, cur, output, w, dst, offset)
+
+proc fillBadMcus(
+    valid: openArray[bool],
+    opts: JpegOptions,
+    w, mcuW, chans: int,
+    dst: var openArray[byte],
+    offset: int,
+) =
+  for mx, good in valid:
+    if not good:
+      let x0 = mx * mcuW
+      let x1 = min(w, x0 + mcuW)
+      if x0 < x1 and offset + x1 * chans <= dst.len:
+        for x in x0 ..< x1:
+          for j in 0 ..< chans:
+            dst[offset + x * chans + j] =
+              if opts.output == joRgba and j == 3: opts.fillAlpha else: opts.fill
+
 proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
   ## Writes the picture at the selected scale and returns the number of good MCUs.
   let w = d.outW
-  let n = d.ncomp
   let chans = outputChannels(d.info, d.opts.output)
   let rowBytes = w * chans
   var anyBad: bool
   result = countGoodMcus(d, anyBad)
   let kinds = prepareRows(d)
-  let model = d.model
-  let stored = d.opts.output == joStored
-  for y in 0 ..< d.outH:
-    for i in 0 ..< n:
-      var wrote = false
-      if anyBad and kinds[i] >= KindH2V1 and kinds[i] <= KindH1V2:
-        wrote =
-          upsampleGuarded(d.comps[i], d.planes[i], d.done[i], y, kinds[i], d.rows[i])
-      else:
-        wrote = upsampleRow(
-          d.comps[i], d.planes[i], d.xmaps[i], d.mcuH, w, y, kinds[i], d.rows[i]
+  for firstY in countup(0, d.outH - 1, d.mcuH):
+    let my = firstY div d.mcuH
+    let bad = my < d.mcusY and not d.rowValid[my]
+    for y in firstY ..< min(firstY + d.mcuH, d.outH):
+      let offset = y * rowBytes
+      emitRow(d, kinds, anyBad, y, dst, offset)
+      if bad:
+        let first = my * d.mcusX
+        fillBadMcus(
+          d.valid.toOpenArray(first, first + d.mcusX - 1),
+          d.opts,
+          w,
+          d.mcuW,
+          chans,
+          dst,
+          offset,
         )
-      if not wrote:
-        for j in 0 ..< d.rows[i].len:
-          d.rows[i][j] = 0 # never a stale row
-    var cur = model
-    if not stored:
-      if model == jcYCbCr and d.opts.output == joGrey:
-        cur = jcGrey # the luma is the grey picture
-      elif model == jcYCbCr:
-        yccToRgb(d.rows[0], d.rows[1], d.rows[2], w, false)
-        cur = jcRgb
-      elif model == jcYcck:
-        yccToRgb(d.rows[0], d.rows[1], d.rows[2], w, true)
-        cur = jcCmyk
-      if cur == jcCmyk and d.opts.output != joCmyk:
-        cmykToRgb(d.rows[0], d.rows[1], d.rows[2], d.rows[3], w, d.inverted)
-        cur = jcRgb
-    pack(d.rows, n, cur, d.opts.output, w, dst, y * rowBytes)
-    let my = y div d.mcuH
-    if my < d.mcusY and not d.rowValid[my]:
-      for mx in 0 ..< d.mcusX:
-        if not d.valid[my * d.mcusX + mx]:
-          let x0 = mx * d.mcuW
-          let x1 = min(w, x0 + d.mcuW)
-          let o = y * rowBytes
-          if x0 < x1 and o + x1 * chans <= dst.len:
-            for x in x0 ..< x1:
-              for j in 0 ..< chans:
-                dst[o + x * chans + j] =
-                  if d.opts.output == joRgba and j == 3:
-                    d.opts.fillAlpha
-                  else:
-                    d.opts.fill

@@ -107,7 +107,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   `scanheader`, `tables`, and `types`.
 - `upsampling` scales component planes to rows at the selected output width. Imports `decoderstate`.
 - `colour` converts rows between colour models. It has no decoder imports.
-- `output` writes rows to the caller's buffer and fills damaged regions. Imports `colour`,
+- `output` derives validity one MCU row at a time, then upsamples, converts, packs, and
+  fills damaged spans in each output row at its destination offset. Imports `colour`,
   `decoderstate`, `types`, and `upsampling`.
 
 Reader and writer modules can import their own layer, shared modules and the
