@@ -270,7 +270,8 @@ libjpeg-turbo comparison described in `bench/README.md`.
 On Linux, run `nim r -d:release tools/compare.nim FOLDER [--scales]` from the repository's
 root to compare stored samples recursively with a compatible libjpeg v62 loaded at runtime.
 The tool runs each decode in a child process and prints differences in path order after
-all workers finish.
+all workers finish. The parity proof uses libjpeg v62 and runs on a machine with its
+memory API installed; CI has no compatible library and skips this comparison.
 `nim count` measures instructions per sample for warmed calls in the release and x86-64-v3
 builds. It compares them with `bench/counts/gcc-<version>.txt` when that file's first
 line names the running GCC and Nim; otherwise it prints the rows and does not judge.

@@ -93,7 +93,7 @@ const
   JcsRgb = ColorSpace(2)
   JcsExtRgba = ColorSpace(12)
   JdctIslow = DctMethod(0)
-  DefaultLibrary = when defined(macosx): "libjpeg.62.dylib" else: "libjpeg.so.62"
+  DefaultLibrary = "libjpeg.so.62"
 
 when sizeof(pointer) == 8 and sizeof(clong) == 8:
   static:
