@@ -83,8 +83,9 @@ program can run out of memory there. A program that takes uploads should lower
 three limits.
 For pictures of up to 20 megapixels read as RGB, set
 `JpegOptions(maxSamples: 60_000_000, maxSourceBlocks: 1_000_000, maxScans: 50)`.
-The same file then takes at most about 230 MiB. For CMYK files or RGBA output,
-use 80,000,000 samples and 1,300,000 blocks. A larger picture gives `jsTooLarge`
+The same kind of file then takes about 230 MiB, or up to about 250 MiB for a very
+long or odd shape, whose padding counts too. For CMYK files or RGBA output, use
+80,000,000 samples and 1,300,000 blocks, which allow about 330 MiB. A larger picture gives `jsTooLarge`
 at full size. At a reduced scale it is accepted while its blocks fit. A
 progressive file with more scans gives `jsBadScan`; this library writes at most 18.
 

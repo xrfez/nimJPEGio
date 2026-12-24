@@ -4,7 +4,9 @@
 
 - **Changed:** `JpegOptions.output` defaults to `joRgb` for every call that takes
   options, where it was `joStored`. Write `JpegOptions(output: joStored)` for the
-  components as stored.
+  components as stored. A program that sizes its own buffer needs three bytes a pixel
+  for RGB now, also for grey and CMYK files: give `outputSize` and `decodeJpeg` the
+  same options.
 - **Changed:** `outputSize(info, output)` is gone. Write
   `outputSize(info, JpegOptions(output: output))`, or pass the options you decode with.
 - **Changed:** `JpegOptions.maxSamples` defaults to 2^28, where it was 2^26, so
