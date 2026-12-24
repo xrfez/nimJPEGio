@@ -1,7 +1,7 @@
 ## Reads JPEG input bytes in bounded chunks.
 
 import std/syncio
-import ./[decoder, types]
+import ./[decoder, decoderstate, types]
 
 proc readJpegBytes*(
     path: string, maxBytes: int, data: var seq[byte]

@@ -173,8 +173,8 @@
 
 import
   ./nimJPEGio/[
-    decoder, encoder, files, markers, metadata, orient, segmentbuild, segmentwalk,
-    types, writefile,
+    decoder, decoderstate, encodeoptions, encoder, files, markers, metadata, orient,
+    segmentbuild, segmentwalk, types, writefile,
   ]
 
 export

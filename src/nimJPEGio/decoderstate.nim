@@ -1,0 +1,44 @@
+## Defines the reusable JPEG decoder workspace and its frame components.
+
+import ./types
+
+type
+  Comp* = object
+    ## One frame component. Its plane is `stride` by `rows`, padded to whole MCUs.
+    id*, h*, v*, tq*: int
+    bw*, bh*: int ## source blocks in a non-interleaved scan
+    gridW*, gridH*: int ## source blocks padded to whole MCUs
+    side*: int ## samples along one side of a transformed block
+    cw*, ch*: int ## visible samples
+    stride*, rows*: int ## padded samples, gridW * side by gridH * side
+    scanned*: bool
+
+  JpegDecoder* = object
+    ## Reusable workspace for decoding pictures one after the other. It grows
+    ## when a decode needs more capacity, for example for a larger picture or a
+    ## progressive picture after decoding only baseline pictures. Use one per thread.
+    tabs: JpegTables
+    info: JpegInfo
+    opts: JpegOptions = JpegOptions()
+    pos: int
+    sosA, sosB: int
+    hasFrame, eoi, sawEoi, started: bool
+    ri: int
+    ncomp, mcusX, mcusY: int
+    outW, outH: int ## picture size in output pixels
+    mcuW, mcuH: int ## one whole MCU in output pixels
+    comps: array[4, Comp]
+    planes: array[4, seq[byte]]
+    done: array[4, seq[bool]]
+    model: JpegColour
+    peeking: bool
+    inverted: bool
+    rows: array[4, seq[byte]]
+    xmaps: array[4, seq[int32]]
+    valid, rowValid: seq[bool]
+    coefs: array[4, seq[int16]] ## progressive: quantised coefficients, zigzag order
+    coefAl: array[4, array[64, int8]]
+      ## progressive: point transform reached, -1 none yet
+    pquant: array[4, array[64, uint16]] ## progressive: quantisation tables as first used
+    pquantSet: array[4, bool]
+    scans: int ## progressive: scans accepted so far

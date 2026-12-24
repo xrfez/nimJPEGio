@@ -1,7 +1,8 @@
 ## JPEG header peeking and decoding into interleaved rows.
 
 import std/importutils
-import ./[layout, markers, output, progressive, segmentwalk, sequential, types]
+import
+  ./[decoderstate, layout, markers, output, progressive, segmentwalk, sequential, types]
 
 {.push raises: [].}
 
