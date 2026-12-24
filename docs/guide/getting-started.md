@@ -145,8 +145,8 @@ echo describe(decoded.status)  # no problem
 
 - Keep one [`JpegEncoder`](../api.md#jpegencoder) for each thread.
 - Call `writeJpegTables` once, with the options you give the tiles. The tables
-  depend only on quality, whether the model is YCbCr, and the Huffman choice.
-  A different quality gives wrong colours that no status reports.
+  depend only on quality, whether the model is YCbCr or YCCK, and the Huffman
+  choice. A different quality gives wrong colours that no status reports.
 - Tiles have no JFIF or Adobe marker and no quantisation tables. For CMYK
   tiles, see [common mistakes](../limits.md#common-mistakes).
 - With `huffman: jhStandard`, baseline tiles share the Huffman tables too.

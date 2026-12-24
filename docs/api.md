@@ -131,7 +131,7 @@ proc encodeJpeg(enc: var JpegEncoder; pixels: openArray[byte];
                 opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
 ```
 
-Appends a JPEG from grey, RGB, RGBA or CMYK rows. Alpha is discarded. Stored RGB and CMYK use full-size components and Adobe transform 0 in complete streams. CMYK input is ink amounts, with zero meaning no ink. By default it is stored inverted when the Adobe marker is present. In 4:2:0, padding below the image repeats the last downsampled chroma row. Baseline uses picture-specific Huffman tables by default. Use `jhStandard` for the Annex K tables without a counting pass. With `progressive`, libjpeg's default script counts and encodes each Huffman-coded scan separately, ignoring `huffman` and reusing the same coefficient store. For a 200 × 150 RGB checkerboard (3 × 5 pixel cells, quality 75, 4:2:0), progressive took 1.40 ms and wrote 16,054 bytes. Optimised baseline took 0.81 ms and wrote 16,403 bytes. Times are medians per image in a Linux x86-64 release build with workspace reuse. With `sharedTables`, supply the decoder with the tables produced by `writeJpegTables` from the same options. The tables depend only on quality, whether the model is YCbCr, and the Huffman choice. A different quality gives wrong colours that no status reports. Progressive images carry their Huffman tables and share quantisation tables. Restart markers stay in the image. Complete streams write `opts.segments` after JFIF or Adobe and before the quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF. Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault density with stored RGB or CMYK, or metadata incompatible with `sharedTables`. All pixels are read before `dst` grows, so they may be a view of `dst`. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or a nonzero stride shorter than a row, `jsBufferSize` for short input, `jsTooLarge` for sides above 65535 or sizes that cannot fit in an int, and `jsBadColour` for unsupported layouts or stored colour models.
+Appends a JPEG from grey, RGB, RGBA or CMYK rows. Alpha is discarded. Stored RGB and CMYK use full-size components and Adobe transform 0 in complete streams. CMYK input is ink amounts, with zero meaning no ink. Explicit `colour: jcYcck` subsamples the colour and writes Adobe transform 2 in complete streams. By default both CMYK models use inverted ink when the Adobe marker is present. In 4:2:0, padding below the image repeats the last downsampled chroma row. Baseline uses picture-specific Huffman tables by default. Use `jhStandard` for the Annex K tables without a counting pass. With `progressive`, libjpeg's default script counts and encodes each Huffman-coded scan separately, ignoring `huffman` and reusing the same coefficient store. For a 200 × 150 RGB checkerboard (3 × 5 pixel cells, quality 75, 4:2:0), progressive took 1.40 ms and wrote 16,054 bytes. Optimised baseline took 0.81 ms and wrote 16,403 bytes. Times are medians per image in a Linux x86-64 release build with workspace reuse. With `sharedTables`, supply the decoder with the tables produced by `writeJpegTables` from the same options. The tables depend only on quality, whether the model uses chroma tables, and the Huffman choice. A different quality gives wrong colours that no status reports. Progressive images carry their Huffman tables and share quantisation tables. Restart markers stay in the image. Complete streams write `opts.segments` after JFIF or Adobe and before the quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF. Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault density with stored RGB, CMYK or YCCK, or metadata incompatible with `sharedTables`. All pixels are read before `dst` grows, so they may be a view of `dst`. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or a nonzero stride shorter than a row, `jsBufferSize` for short input, `jsTooLarge` for sides above 65535 or sizes that cannot fit in an int, and `jsBadColour` for unsupported layouts or stored colour models.
 
 Raises nothing.
 
@@ -152,7 +152,7 @@ Raises nothing.
 proc writeJpegTables(opts: JpegEncodeOptions; dst: var seq[byte]): JpegStatus
 ```
 
-Appends a tables-only stream for images encoded with `sharedTables`. Quantisation tables are always shared. With `jhStandard` the stream includes the Huffman tables too. Only YCbCr uses a second table slot. The stream follows the Huffman choice in both encoding modes. Applies the same density and segment rules as `encodeJpeg`. Valid metadata options affect only image streams. Returns `jsBadColour` for unsupported layouts or stored colour models and `jsBadMetadata` for refused metadata. On failure `dst` is unchanged.
+Appends a tables-only stream for images encoded with `sharedTables`. Quantisation tables are always shared. With `jhStandard` the stream includes the Huffman tables too. YCbCr and YCCK use a second table slot. The stream follows the Huffman choice in both encoding modes. Applies the same density and segment rules as `encodeJpeg`. Valid metadata options affect only image streams. Returns `jsBadColour` for unsupported layouts or stored colour models and `jsBadMetadata` for refused metadata. On failure `dst` is unchanged.
 
 Raises nothing.
 
@@ -332,7 +332,7 @@ Raises nothing.
 MaxProgressiveScans = 500
 ```
 
-The default limit on progressive scans. A scan beyond it returns `jsBadScan`. The writer uses 6 scans for grey, 10 for YCbCr, 14 for RGB and 18 for CMYK.
+The default limit on progressive scans. A scan beyond it returns `jsBadScan`. The writer uses 6 scans for grey, 10 for YCbCr, 14 for RGB and 18 for CMYK and YCCK.
 
 ### `JpegStatus`
 
@@ -484,9 +484,12 @@ JpegEncodeOptions {.requiresInit.} = object
   stride*: int = 0           ## bytes from one row to the next (0: tightly packed)
   quality*: int = 75         ## libjpeg quality, clamped to 1..100
   colour*: JpegColour = jcDefault ## stored model; `jcDefault`: grey for `jlGrey`, YCbCr for RGB(A), CMYK for `jlCmyk`.
-                                  ## `jcRgb` keeps RGB samples. A model the layout cannot give (grey from RGB)
-                                  ## and `jcYcck` are jsBadColour
-  subsampling*: JpegSubsampling = jss420 ## of the chroma; ignored where none is stored
+                                  ## `jcRgb` keeps RGB samples. Explicit `jcYcck` writes CMYK with subsampled
+                                  ## colour for smaller files that print programs can read. For YCCK with
+                                  ## `sharedTables`, set the reader's `JpegOptions.colour` to `jcYcck`.
+                                  ## An incompatible model returns `jsBadColour`.
+  subsampling*: JpegSubsampling = jss420 ## Sampling of Cb and Cr in YCbCr or YCCK. Y and K stay full size.
+                                         ## Grey, stored RGB and plain CMYK ignore this option.
   huffman*: JpegHuffman = jhOptimised ## Huffman table choice for baseline images and tables streams. Ignored
                                       ## when encoding a progressive image, which builds its own tables per scan.
   progressive*: bool = false ## Write libjpeg's default progressive scans. Huffman tables come from
@@ -495,13 +498,15 @@ JpegEncodeOptions {.requiresInit.} = object
   restartInterval*: int = 0  ## MCUs between restart markers, clamped to 0..65535 (0: none)
   sharedTables*: bool = false ## Omit APP markers, quantisation tables and any standard Huffman tables.
                               ## Picture-specific Huffman tables stay in the image.
-  inverted*: JpegInverted = jiAuto ## CMYK storage. `jiYes` stores 255 minus ink, `jiNo` stores ink amounts,
-                                   ## and `jiAuto` inverts only when writing the Adobe marker. Grey and RGB(A)
-                                   ## pictures ignore it
+  inverted*: JpegInverted = jiAuto ## CMYK and YCCK storage. `jiYes` uses 255 minus ink, `jiNo` uses ink
+                                   ## amounts, and `jiAuto` inverts only when writing the Adobe marker.
+                                   ## With `jiNo` in a complete stream or `jiYes` with `sharedTables`, pass the
+                                   ## same value in the reader's `JpegOptions.inverted` for grey or RGB conversion.
+                                   ## The markers cannot signal those choices. Grey and RGB(A) input ignore it.
   density*: JpegDensity = (x: 1.0, y: 1.0, unit: juNone) ## JFIF density, rounded to whole numbers. Both sides must be finite and
-                                                         ## round to 1..65535, and the unit must be known. Stored RGB, CMYK and
-                                                         ## `sharedTables` require the default (unitless 1 by 1).
-                                                         ## Store the density of RGB and CMYK pictures in EXIF (`addExif`).
+                                                         ## round to 1..65535, and the unit must be known. Stored RGB, CMYK, YCCK
+                                                         ## and `sharedTables` require the default (unitless 1 by 1).
+                                                         ## Store the density of RGB, CMYK and YCCK pictures in EXIF (`addExif`).
   segments*: seq[byte] = [] ## Complete APPn and COM segments in file order. Build directly in
                             ## `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile`
                             ## or `addComment`, or copy them with `copySegments`. Malformed segments,
@@ -695,6 +700,6 @@ proc writeJpeg(path: string; pixels: openArray[byte]; width, height: int;
                opts = JpegEncodeOptions()): JpegStatus
 ```
 
-Encodes pixels in memory, then writes a JPEG file at `path`, replacing any existing file. Returns `jsOk` on success. An encoding refusal returns the encoder's status and leaves the path untouched. Raises `IOError` if the file cannot be opened or written. A failed write can leave a partial file. Writing can block on the disk. The defaults are quality 75 and 4:2:0 chroma sampling. Pixels keep their supplied orientation. Apply `upright` to a picture from `readJpeg` first to keep its displayed orientation. With `sharedTables`, the file requires the separate tables from `writeJpegTables` to decode.
+Encodes pixels in memory, then writes a JPEG file at `path`, replacing any existing file. Returns `jsOk` on success. An encoding refusal returns the encoder's status and leaves the path untouched. Raises `IOError` if the file cannot be opened or written. A failed write can leave a partial file. An error the system reports only when the file is closed (a network disk, say) is not seen. Writing can block on the disk. The defaults are quality 75 and 4:2:0 chroma sampling. Pixels keep their supplied orientation. Apply `upright` to a picture from `readJpeg` first to keep its displayed orientation. With `sharedTables`, the file requires the separate tables from `writeJpegTables` to decode.
 
 Raises: IOError.

@@ -5,7 +5,8 @@
 const
   MaxProgressiveScans* = 500
     ## The default limit on progressive scans. A scan beyond it returns `jsBadScan`.
-    ## The writer uses 6 scans for grey, 10 for YCbCr, 14 for RGB and 18 for CMYK.
+    ## The writer uses 6 scans for grey, 10 for YCbCr, 14 for RGB and 18 for
+    ## CMYK and YCCK.
 
   DefaultMaxSourceBlocks* = 1 shl 22
     ## The default limit on padded source blocks at a reduced scale.
