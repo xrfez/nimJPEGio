@@ -217,7 +217,8 @@ type
     output*: JpegOutput ## layout of `pixels`, as asked for in the options
     inverted*: bool
       ## True when `joCmyk` pixels are 255 minus ink, as determined by the
-      ## decode options and source markers.
+      ## decode options and source markers. False: they are ink amounts, 0 for no
+      ## ink. Always false for the other outputs.
     pixels*: seq[byte] ## interleaved samples in packed rows, empty without a picture
 
   JpegTables* = object
