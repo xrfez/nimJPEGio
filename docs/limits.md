@@ -1,0 +1,90 @@
+# Limits, errors and common mistakes
+
+## What it reads
+
+- 8-bit sequential Huffman JPEG, baseline (SOF0) and extended (SOF1).
+- 8-bit progressive Huffman JPEG (SOF2).
+- One, three or four components with sampling factors from 1 to 4. Fractional
+  ratios use replication.
+- Grey, YCbCr, RGB, CMYK and YCCK. Output can be stored samples, grey, RGB,
+  RGBA or, for four-component input, CMYK.
+- Abbreviated image streams with tables read separately by `readJpegTables`.
+
+## What it does not do
+
+- JPEG 2000, JPEG XL and JPEG-LS need decoders for their own formats.
+- Arithmetic, lossless and hierarchical JPEG, higher sample precision and
+  DNL-defined heights need a decoder for that mode. Use 8-bit Huffman JPEG
+  with a height in the frame header when you control the input.
+- Colour conversion from CMYK to grey or RGB is approximate. For
+  profile-based conversion, read the ICC profile with `readIccProfile` and
+  pass the source samples and profile to a colour management library.
+- The writer accepts CMYK for four-channel input. To write YCCK, use an encoder
+  that supports that stored colour model.
+
+## What a status means
+
+| Status | What happened | What to do |
+| --- | --- | --- |
+| `jsOk` | The operation succeeded. | For a progressive decode, inspect `info.incomplete` if you need every coefficient refined to its last bit. |
+| `jsDamaged` | The coded scan data is invalid. | Fetch a clean copy. Use the partial pixels only if your application accepts them. |
+| `jsTruncated` | The stream ended before the picture was complete. | Read the remaining bytes or fetch a complete copy. |
+| `jsNotJpeg` | The start-of-image marker is missing. | Check the format and the start offset. |
+| `jsBadMarker` | A marker, segment length or segment order is invalid. | Check the stream boundaries or replace the damaged source. |
+| `jsBadFrame` | The frame header is invalid, for example due to zero width or duplicate component IDs. | Get a valid image stream. |
+| `jsBadTable` | A quantisation or Huffman table is invalid. | Replace the damaged table stream or image. |
+| `jsMissingTable` | The scan refers to a table that is undefined. | Supply the matching shared tables if the image is abbreviated. |
+| `jsBadScan` | A scan header or progressive scan order is invalid, or the scan limit was exceeded. | Raise `maxScans` only for a valid stream that exceeds your chosen limit. Otherwise replace the stream. |
+| `jsNoScan` | The stream has a frame but no image scan. | Check that you have the whole image stream. |
+| `jsNoFrame` | No frame header was found before the stream ended or a scan started. | Verify that the bytes are an image stream. Use `readJpegTables` for a tables-only stream. |
+| `jsArithmetic` | The stream uses arithmetic coding. | Use a decoder with arithmetic support or obtain a Huffman-coded copy. |
+| `jsLossless` | The stream uses lossless JPEG coding. | Use a decoder that supports lossless JPEG. |
+| `jsHierarchical` | The stream contains a hierarchical or differential frame. | Use a decoder that supports hierarchical JPEG. |
+| `jsPrecision` | The sample precision is other than 8 bits. | Use a decoder that supports that precision. |
+| `jsDnl` | The frame leaves the height for a DNL marker to define. | Use a decoder with DNL support or obtain a file with the height in its frame header. |
+| `jsComponents` | The frame has a component count other than one, three or four. | Obtain a copy with a supported component layout. |
+| `jsBadSampling` | A sampling factor is outside 1 to 4. | Check the frame header or obtain a valid copy. |
+| `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. |
+| `jsBufferSize` | A caller-supplied buffer is too short. | Size decode output with `outputSize`. For encoding, provide every row with the stated layout and stride. For orientation, size both buffers for the full picture. |
+| `jsBadColour` | The colour model or output is incompatible with the components, or the writer cannot encode the requested model. | Match the output or writer options to the input layout. |
+| `jsBadSize` | Dimensions, stride, channel count or orientation are invalid for the operation. | Check the arguments to `encodeJpeg` or `orientPixels`. |
+| `jsAbsent` | The requested metadata is absent. | Use a default if the metadata is optional. |
+| `jsBadMetadata` | Metadata is invalid, incomplete, repeated or incompatible with the selected write options. | Validate the segments and density, or omit the metadata if it is optional. |
+
+The decoder does not return `jsBadSize`, `jsAbsent` or `jsBadMetadata`.
+A refused progressive scan can still leave pixels from earlier scans.
+
+## Limits you can set
+
+| `JpegOptions` field | Default | Limit |
+| --- | --- | --- |
+| `maxWidth` | 65535 | Source width |
+| `maxHeight` | 65535 | Source height |
+| `maxSamples` | 2^26 | Scaled area times source components and scaled area times output channels |
+| `maxSourceBlocks` | 2^22 | Padded source blocks at a reduced scale |
+| `maxScans` | 500 | Progressive scans |
+
+At full size, the component planes may use up to twice `maxSamples` bytes plus
+4 MiB. Reduced decodes allocate planes at the chosen scale with whole-MCU padding.
+Progressive decodes also need 128 bytes per padded source block at every scale.
+At reduced scales that store is capped at four times `maxSamples` bytes plus 8 MiB.
+
+At reduced scales, entropy work still follows source block and scan counts.
+Each progressive scan can visit up to `maxSourceBlocks` blocks. For untrusted
+input, lower `maxSourceBlocks` and `maxScans` as well as `maxSamples`.
+
+Progressive writing took about twice as long as baseline in the
+[`encodeJpeg` example measurement](api.md#encodejpeg).
+A 32-bit program gets `jsTooLarge` when writing progressive pictures over about
+29 megapixels at 4:2:0.
+
+## Common mistakes
+
+| Mistake | Use instead |
+| --- | --- |
+| `var opts: JpegOptions` or `var opts: JpegEncodeOptions` without a value. | Start with `var opts = JpegOptions()` or `var opts = JpegEncodeOptions()` to get the declared defaults. |
+| Calling `pixels.setLen(width * height)` for RGB output. | Use `pixels.setLen(outputSize(header.info, opts))` after a successful peek with the same options. |
+| Leaving `inverted: jiAuto` when decoding shared-table CMYK tiles whose samples are stored inverted. The tiles omit the Adobe marker. | Set `inverted: jiYes` for inverted data when converting to grey or RGB. Use `jiNo` for ink amounts. Match the source convention. |
+| Displaying the pixels from `readJpeg` directly and ignoring EXIF orientation. | Display `upright(picture)` with its returned dimensions. |
+| Treating a nonempty pixel buffer as a complete picture after `jsTruncated`. | Check the status before accepting the pixels. If you allow partial output, flag it as partial. |
+| Sharing one `JpegDecoder` across two threads. | Keep a separate `JpegDecoder` for each thread. |

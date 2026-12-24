@@ -229,48 +229,7 @@ With `sharedTables`, both writer calls require the default density and empty
 `segments`. `writeJpegTables` applies the same metadata rules as `encodeJpeg`
 and writes only tables.
 
-## What it reads
-
-- Sequential Huffman JPEG, 8-bit: baseline (SOF0) and extended (SOF1).
-- Progressive Huffman JPEG (SOF2), 8-bit.
-- 1, 3 or 4 components with sampling factors 1 to 4. Ratios that are not whole numbers
-  decode by replication and were not compared with another decoder.
-- Grey, YCbCr, RGB, CMYK and YCCK, written as stored, grey, RGB, RGBA or CMYK. Conversion
-  from CMYK to grey or RGB is approximate and uses no colour profile.
-- Shared tables read separately with `readJpegTables`.
-
-## What it refuses
-
-Arithmetic coding, lossless and hierarchical JPEG, sample precision other than 8 bits, a
-frame height defined by a DNL marker, and component counts other than 1, 3 or 4. Each has
-its own `JpegStatus`. A progressive scan script that the standard forbids is refused too,
-keeping the picture of the earlier scans.
-
-An exhaustive `case` on `JpegStatus` must also handle `jsBadSize` (invalid
-dimensions, stride, channel count or orientation), `jsAbsent` and
-`jsBadMetadata`. The decoder never returns these.
-
-## Limits you can set
-
-In `JpegOptions`:
-
-| Field | Default | Limit |
-|-------|---------|-------|
-| `maxWidth` | 65535 | Source width |
-| `maxHeight` | 65535 | Source height |
-| `maxSamples` | 2^26 | Scaled area times source components, and scaled area times output channels |
-| `maxSourceBlocks` | 2^22 | Padded source blocks at a reduced scale |
-| `maxScans` | 500 | Progressive scans |
-
-At full size, the component planes together may use up to twice `maxSamples` bytes
-plus 4 MiB. Reduced decodes allocate planes at the selected scale with whole-MCU
-padding. Progressive decodes need 128 bytes per padded source block at every scale.
-At reduced scales that store may use up to four times `maxSamples` bytes plus 8 MiB.
-
-At reduced scales, `maxSamples` bounds the scaled picture. Entropy work follows
-the source block and scan counts. A progressive scan can visit up to
-`maxSourceBlocks` blocks regardless of output size.
-For untrusted input, lower `maxSourceBlocks` and `maxScans` as well as `maxSamples`.
+See [limits and statuses](docs/limits.md) for supported formats, limits and errors.
 
 ## Build
 

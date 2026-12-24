@@ -1,7 +1,8 @@
 ## Checks the generated API reference and runs the Markdown examples.
 ## Seen to fail after editing the generated reference and misspelling `describe`.
 ## The copying example was also checked with its density swap, ICC segment and
-## orientation update removed separately.
+## orientation update removed separately. Removing the `jsAbsent` table row
+## fails the status coverage check.
 
 import std/[assertions, os, osproc, strutils]
 import nimJPEGio
@@ -70,6 +71,17 @@ proc checkCopiedPicture(dir: string) =
   doAssert profile == @(expected.toOpenArrayByte(0, expected.high)),
     "upright.jpg ICC profile bytes"
 
+proc checkStatuses(page: string) =
+  var statuses: set[JpegStatus]
+  for place, line in page.places:
+    if place == text and line.startsWith("| `js"):
+      let name = line.split('|', maxsplit = 2)[1].strip(chars = {' ', '`'})
+      for status in JpegStatus:
+        if name == $status:
+          statuses.incl status
+  for status in JpegStatus:
+    doAssert status in statuses, page.extractFilename & " has no row for " & $status
+
 proc main*() =
   let root = currentSourcePath().parentDir.parentDir
   var pages = @[root / "README.md"]
@@ -80,6 +92,8 @@ proc main*() =
   when not defined(windows): # the compiler words some effects by platform
     doAssert readFile(root / "docs" / "api.md") == apiText(root),
       "docs/api.md is out of date: run `nim apidoc`"
+
+  checkStatuses(root / "docs" / "limits.md")
 
   # The dependencies, as nim.cfg gives them.
   var paths = @["--path:" & root / "src"]
