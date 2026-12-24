@@ -1,58 +1,59 @@
 # nimJPEGio
 
-Reads and writes JPEG images in plain Nim using only the standard library.
-It decodes baseline and progressive JPEG from a file or from memory and writes
-both formats from grey, RGB, RGBA or CMYK pixels. JPEG 2000 is unsupported.
+Use pure Nim to read and write JPEG (JPG), decode and encode baseline and progressive images, make thumbnails, and work with CMYK, EXIF and ICC profiles.
 
-It also reads sequential webcam and AVI JPEG frames that omit the standard
-Huffman tables.
+[MIT](LICENSE). [Nim 2.4.2+](nimJPEGio.nimble), no C library or package dependencies. [CI tests Linux, Windows and macOS](.github/workflows/ci.yml).
+For files from strangers, use [decode limits](docs/limits.md#limits-for-uploads) and check the returned status. The decoder has [fuzz tests](tests/tfuzzjpeg.nim) and runs under [AddressSanitizer in CI](.github/workflows/ci.yml).
 
 ## Install
 
-Nim 2.4.2 or later. No dependencies.
-
-```
+```sh
 nimble install https://github.com/xrfez/nimJPEGio
 ```
 
-For a package that uses it, the line for its nimble file:
-
-```
-requires "https://github.com/xrfez/nimJPEGio"
-```
+## Read and write
 
 ```nim
 import nimJPEGio
 
-let picture = readJpeg("picture.jpg", JpegOptions(scale: jscHalf))
+let picture = readJpeg("picture.jpg")
 if not picture.ok: quit describe(picture.status)
-let status = writeJpeg("small.jpg", upright(picture), JpegEncodeOptions(quality: 85))
-# For a sound picture this prints: no problem
-echo describe(status)
+let turned = upright(picture)
+
+let status = writeJpeg("upright.jpg", turned, JpegEncodeOptions(quality: 85))
+if not status.ok: quit describe(status)
+echo "Wrote upright.jpg"
 ```
 
-For `joCmyk` output, `picture.inverted` records the ink convention used by
-`encodeJpeg` and `writeJpeg` when you pass them the picture.
+- Checks image dimensions and sample count against caller limits before allocating the pixel buffer. [Hostile input tests](tests/tjpegreadhostile.nim)
+- Recovers partial pixels from cut streams and can resume at restart markers or later scans after damage. [Partial pictures](docs/limits.md#partial-pictures)
+- Reads 8-bit grey, colour, CMYK and YCCK, plus sequential webcam and AVI frames with omitted standard Huffman tables. [Supported JPEGs](docs/limits.md#what-it-reads)
+- Decodes at 1/2, 1/4 or 1/8 size without full-size pixel planes. Progressive input still needs its source coefficient store. [Scale tests](tests/tjpegscale.nim)
+- Writes baseline and progressive JPEG. Tests compare the output length and fingerprint against 900 libjpeg-turbo files made at the same settings. [Reference cases](tests/data/enc)
+- Reads, writes and copies EXIF, ICC and XMP. JFIF density and EXIF orientation can be set on write. [Metadata tests](tests/tjpegmetawrite.nim)
+- Reads and writes shared tables for JPEG tiles or streams in TIFF and PDF. [Tables API](docs/api.md#writejpegtables)
 
-Start at the [documentation index](docs/index.md).
-See [limits and statuses](docs/limits.md) for supported formats, limits and errors.
-A program that takes uploads should set [lower limits](docs/limits.md#limits-for-uploads).
+## Compare JPEG support
 
-## Build
+| JPEG feature, December 2026 | nimJPEGio | pixie | image (nimbase) | immaginim |
+| --- | --- | --- | --- | --- |
+| Progressive decode | Yes | Yes | Yes | Yes |
+| CMYK and YCCK decode | Yes | — | Yes | Yes |
+| JPEG encode | Baseline and progressive | — | Baseline | Baseline |
+| Thumbnails without a full-size inverse transform | 1/2, 1/4, 1/8 | — | — | — |
+| EXIF orientation | Apply on request | Applied during decode | — | Reads the tag |
+| ICC and XMP | Read and write | — | — | — |
+| Caller-set decode limits | Yes | — | — | Fixed size checks |
 
-    nim test           # the test suite
-    nim docs           # the API documentation
-    nim test --flags:-d:jpegChecked   # the tests with encoder and decoder kernels checked
+Pixie also draws graphics and reads and writes other image formats. See [Pixie](https://github.com/treeform/pixie).
 
-There are no dependencies.
+For JPEG 2000, JPEG XL, JPEG-LS, lossless or arithmetic JPEG, and ICC colour conversion, see [format limits](docs/limits.md#what-it-does-not-do).
 
-Use `-d:jpegChecked` to keep compiler bounds and overflow checks in the codec
-kernels, including the encoder's entropy byte stores.
+## Documentation and tests
 
-For x86-64-v3 targets, a program that uses nimJPEGio can pass
-`--passC:-march=x86-64-v3` to its own Nim build.
+Start at the [documentation index](docs/index.md) for examples you can copy and run.
 
-Without Nim on your machine: [contrib/devcontainer](contrib/devcontainer/README.md) is a small container that has
-what is needed, for your editor or for Docker alone.
+From a checkout, run `nim test` for the suite, `nim docs` for HTML API documentation, or
+`nim test --flags:-d:jpegChecked` to keep compiler bounds and overflow checks in the codec kernels.
 
-[Benchmarks](bench/README.md) cover timings and instruction counts for decoding and encoding.
+Use the [devcontainer](contrib/devcontainer/README.md) for a checkout with Nim and build tools in Docker.
