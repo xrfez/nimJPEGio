@@ -188,31 +188,32 @@ proc decodeImpl(
     result.status = jsNotJpeg
     return
   d.pos = 2
-  var status = jsOk
+  var status = jsOk # the first fault
   var prepared = false
   var running = true
   while running:
-    status = walk(d, data)
-    if status != jsOk:
-      running = false
-    elif d.eoi:
-      if not d.hasFrame:
-        status = jsNoFrame
-      elif not d.started:
-        status = jsNoScan
-      running = false
-    else:
+    var step = walk(d, data) # passes over what is left of a damaged scan
+    running = step == jsOk and not d.eoi
+    if running:
       if not prepared:
-        status = prepare(d, dst.len)
+        step = prepare(d, dst.len)
         prepared = true
-      if status == jsOk:
-        status =
+      running = step == jsOk
+      if running:
+        step =
           if d.info.progressive:
             runProgScan(d, data)
           else:
             runScan(d, data)
-      if status != jsOk or allDone(d):
-        running = false
+        # damaged or cut data end only their own scan, a refused header the decode
+        running = step in {jsOk, jsDamaged, jsTruncated} and not allDone(d)
+    elif step == jsOk:
+      if not d.hasFrame:
+        step = jsNoFrame
+      elif not d.started:
+        step = jsNoScan
+    if status == jsOk:
+      status = step
   result.info = d.info
   if d.hasFrame:
     result.mcusTotal = d.mcusX * d.mcusY
@@ -251,10 +252,10 @@ proc decodeJpeg*(
   ## refused after earlier ones) is still written whole and is valid as a picture.
   ## `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of
   ## the others is `opts.fill`, and their alpha in `joRgba` is `opts.fillAlpha`.
-  ## A scan with a restart interval goes on after damage at the next restart
-  ## marker, so the filled MCUs can lie anywhere. Without one, nothing after the
-  ## damage is decoded. The first fault gives the status. No scan after a damaged
-  ## one is read.
+  ## After damage a scan goes on at its next restart marker, so the filled MCUs can
+  ## lie anywhere. Without a restart interval the rest of the scan is lost. The scans
+  ## behind a damaged one are read too, up to a header that is refused. The first
+  ## fault gives the status.
   ##
   ## Nothing in the result lists the good MCUs. There is only the count and the
   ## fill, which good samples can equal; in `joRgba` good pixels have alpha 255.
@@ -265,7 +266,8 @@ proc decodeJpeg*(
   ## full size are exact. So is its chroma, except samples whose upsampling
   ## filter would reach a block that was not decoded: those repeat the edge. In
   ## a progressive stream an MCU is good once its DC is decoded, so it can be
-  ## coarse. A block that the cut falls inside keeps what earlier scans gave it.
+  ## coarse. A block that the damage or a cut falls inside keeps what earlier scans
+  ## gave it, but later scans that refine it can give it wrong detail.
   ## `result.written` is 0 when no picture was started.
   ##
   ## The result's `info` is valid from the frame header on. It reports

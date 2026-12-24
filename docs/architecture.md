@@ -173,7 +173,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   cuts, splices and other hostile input.
 - `tests/tjpegresync.nim` checks that a sequential scan goes on after damage at the
   next restart marker, interval by interval at every scale.
-- `tests/tjpegprogresync.nim` checks the same for each scan of a progressive picture.
+- `tests/tjpegprogresync.nim` checks the same for progressive scans, and that the scans
+  behind a damaged one are used in both kinds of picture.
 - `tests/tjpegreadprogressive.nim` checks progressive scans.
 - `tests/utils/jpegread.nim` reads those fixtures, decodes into a guarded buffer and
   splits header segments.
