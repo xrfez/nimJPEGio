@@ -3,7 +3,7 @@
 ## pair of Cb and Cr at eight values of Y and for every Y at the extremes of the chroma.
 ## Rows of 1 to 40 samples leave the bytes behind them alone, and a row shorter than the
 ## width changes nothing. Run it also with `-d:jpegChecked`: the 16-bit arithmetic is then
-## checked for overflow at every value.
+## checked for overflow at the values of that build, at all of them only with `-d:release` too.
 ##
 ## It imports the internal colour module directly.
 ##

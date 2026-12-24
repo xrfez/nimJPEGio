@@ -8,6 +8,21 @@
 ## each layout check or coefficient clearing separately also failed.
 ## Removing the overflow and bounds push failed this file at compile time
 ## (`overflow checks still on`).
+##
+## `transformFast` and `transformWide` give the same bytes for every block within
+## `ReducedIdctLimit`, whose proof is the comment above it: at the limit in every product
+## of a row and a column sign pattern, which holds the signs that make each sum largest,
+## and in random blocks. Run it also with `-d:jpegChecked`: the 32-bit sums are then
+## checked for overflow, and one past the limit has to overflow.
+##
+## Seen to fail: the limit raised to 1449: an overflow in the checked build, "fast and wide
+## differ" in the others; lowered to 1447: the overflow one past it is missing. The choice in
+## `transform` made always the 32-bit form: "random block 0 at limit 65536"; made with the
+## limit plus 1: "32-bit form used beyond its limit". In `fastIdctOk`, either half of the
+## comparison removed: "DC differs from side 1"; `limit` ignored for `FastIdctLimit`, or `<`
+## for `<=`: "limit rejected". In the 32-bit form the rounding or a weight's step dropped, a
+## weight exchanged, the reflection's sign, lines 1 and 2 swapped, the last transpose left
+## out and the `max` of `sample` removed: "single coefficient".
 
 import std/[assertions, math, random]
 import nimJPEGio/idct
@@ -152,6 +167,79 @@ proc checkRejected(base, stride, side: int) =
   reducedIdct(coef, dst, base, stride, side)
   doAssert dst == default(Square) and coef == original, "invalid layout changed buffers"
 
+proc checkForms(coef: Block, what: string) =
+  ## The 32-bit form, and the one `reducedIdct` picks, against the 64-bit form.
+  template compare(side: int, weights: untyped, columnShift, rowShift: int) =
+    var fast, wide: Square
+    transformFast(coef, fast, 0, side, weights, columnShift, rowShift)
+    transformWide(coef, wide, 0, side, weights, columnShift, rowShift)
+    doAssert fast == wide, "fast and wide differ at side " & $side & ": " & what
+    doAssert reduced(coef, side) == wide, "picked form differs: " & what
+
+  compare(4, Weights4, 12, 19)
+  compare(2, Weights2, 13, 20)
+
+proc checkSigns() =
+  ## Every product of a row sign pattern and a column sign pattern, at the limit.
+  for rowSigns in 0 ..< 256:
+    for columnSigns in 0 ..< 256:
+      var coef: Block
+      for y in 0 ..< 8:
+        for x in 0 ..< 8:
+          let negative = (((rowSigns shr y) xor (columnSigns shr x)) and 1) == 1
+          coef[y * 8 + x] =
+            if negative:
+              -ReducedIdctLimit
+            else:
+              ReducedIdctLimit
+      checkForms(coef, "signs " & $rowSigns & " " & $columnSigns)
+
+proc checkWithinLimit() =
+  ## Dense and sparse random blocks within the limit, and blocks of 0 and +-limit.
+  var rng = initRand(2468)
+  for trial in 0 ..< 6000:
+    var coef: Block
+    for c in coef.mitems:
+      c =
+        case trial mod 3
+        of 0:
+          int32(rng.rand(-ReducedIdctLimit .. ReducedIdctLimit))
+        of 1:
+          (if rng.rand(7) == 0: int32(rng.rand(-200 .. 200)) else: 0)
+        else:
+          int32(rng.rand(-1 .. 1)) * ReducedIdctLimit
+    checkForms(coef, "random block " & $trial)
+
+proc checkLimitTest() =
+  ## Both edges of the limit, one beyond each and the extremes of int32, in every place.
+  const Limit = ReducedIdctLimit
+  for i in 0 ..< 64:
+    var coef: Block
+    for v in [-Limit, Limit]:
+      coef[i] = v
+      doAssert fastIdctOk(coef, Limit), "limit rejected: " & $v & " at " & $i
+    for v in [-Limit - 1, Limit + 1, low(int32), high(int32)]:
+      coef[i] = v
+      doAssert not fastIdctOk(coef, Limit),
+        "out-of-range coefficient accepted: " & $v & " at " & $i
+
+proc checkBeyondLimit() =
+  ## One past the limit, with the signs of the heaviest line, a sum leaves 32 bits.
+  func signOf(weight: int32): int32 =
+    if weight < 0: -1 else: 1
+
+  const Heaviest = Weights4[1]
+  var coef: Block
+  for y in 0 ..< 8:
+    for x in 0 ..< 8:
+      coef[y * 8 + x] =
+        signOf(Heaviest[y]) * signOf(Heaviest[x]) * (ReducedIdctLimit + 1)
+  doAssert reduced(coef, 4) == reference(coef, 4), "32-bit form used beyond its limit"
+  when defined(jpegChecked) and compileOption("overflowChecks"):
+    var square: Square
+    doAssertRaises(OverflowDefect):
+      transformFast(coef, square, 0, 4, Weights4, 12, 19)
+
 proc main*() =
   checkWeights(Weights4)
   checkWeights(Weights2)
@@ -160,6 +248,10 @@ proc main*() =
   checkDc()
   checkAverages()
   checkLayout()
+  checkSigns()
+  checkWithinLimit()
+  checkLimitTest()
+  checkBeyondLimit()
   checkRejected(0, 3, 3)
   checkRejected(-1, 4, 4)
   checkRejected(12, -4, 4)
