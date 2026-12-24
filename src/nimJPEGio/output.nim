@@ -64,7 +64,7 @@ proc pack(
   let nout =
     case output
     of joGrey: 1
-    of joRgb: 3
+    of joRgb, joBgr: 3
     else: 4
   let chans = if output == joStored: nin else: nout
   # the rows the unchecked loops below read
@@ -103,6 +103,12 @@ proc pack(
       interleaveOpaque(rows[0], rows[g], rows[2 * g], dst, o, w)
     else:
       interleave3(rows[0], rows[g], rows[2 * g], dst, o, w)
+  of joBgr, joBgra:
+    let g = if model == jcGrey: 0 else: 1
+    if output == joBgra:
+      interleaveOpaque(rows[2 * g], rows[g], rows[0], dst, o, w)
+    else:
+      interleave3(rows[2 * g], rows[g], rows[0], dst, o, w)
 
 proc markGoodMcus(
     comps: openArray[Comp],
@@ -210,6 +216,7 @@ proc fillBadMcus(
     dst: var openArray[byte],
     offset: int,
 ) =
+  let alpha = opts.output in {joRgba, joBgra}
   for mx, good in valid:
     if not good:
       let x0 = mx * mcuW
@@ -218,7 +225,7 @@ proc fillBadMcus(
         for x in x0 ..< x1:
           for j in 0 ..< chans:
             dst[offset + x * chans + j] =
-              if opts.output == joRgba and j == 3: opts.fillAlpha else: opts.fill
+              if alpha and j == 3: opts.fillAlpha else: opts.fill
 
 proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
   ## Writes the picture at the selected scale and returns the number of good MCUs.

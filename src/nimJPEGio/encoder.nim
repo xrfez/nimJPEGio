@@ -554,6 +554,8 @@ func pictureLayout(picture: JpegPicture, layout: var JpegLayout): JpegStatus =
     layout = jlRgba
   of joCmyk:
     layout = jlCmyk
+  of joBgr, joBgra:
+    result = jsBadColour
   if result == jsOk and picture.channels != [1, 3, 4, 4][ord(layout)]:
     result = jsBadSize
 

@@ -21,10 +21,16 @@ proc inkPixels(picture: JpegPicture): seq[byte] =
 
 proc layoutOf(picture: JpegPicture): JpegLayout =
   case picture.output
-  of joStored, joGrey: jlGrey
-  of joRgb: jlRgb
-  of joRgba: jlRgba
-  of joCmyk: jlCmyk
+  of joStored, joGrey:
+    jlGrey
+  of joRgb:
+    jlRgb
+  of joRgba:
+    jlRgba
+  of joCmyk:
+    jlCmyk
+  else:
+    raiseAssert "unsupported picture output"
 
 proc checkLongCall(picture: JpegPicture, dir, label: string) =
   for quality in [-1, 90]: # -1: options left out
@@ -57,7 +63,7 @@ proc checkEveryOutput() =
   for folder in ["jpeg", "meta"]:
     for file in walkFiles(Data / folder / "*.jpg"):
       let data = cast[seq[byte]](readFile(file))
-      for output in JpegOutput:
+      for output in [joStored, joGrey, joRgb, joRgba, joCmyk]:
         for scale in [jscFull, jscHalf]:
           let opts = JpegOptions(output: output, scale: scale)
           for length in [data.len, data.len * 3 div 4]:
@@ -247,7 +253,7 @@ block refusals:
       pixels: newSeq[byte](length),
     )
 
-  for output in JpegOutput:
+  for output in [joStored, joGrey, joRgb, joRgba, joCmyk]:
     check(decodeJpeg("", JpegOptions(output: output)), jsBadSize)
   check(JpegPicture(), jsBadSize)
   check(filled(2, 2, 3, 4, joGrey), jsBadSize)

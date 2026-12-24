@@ -269,14 +269,14 @@ proc decodeJpeg*(
   ## A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan
   ## refused after earlier ones) is still written whole and is valid as a picture.
   ## `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of
-  ## the others is `opts.fill`, and their alpha in `joRgba` is `opts.fillAlpha`.
+  ## the others is `opts.fill`, and their alpha in RGBA or BGRA is `opts.fillAlpha`.
   ## After damage a scan goes on at its next restart marker, so the filled MCUs can
   ## lie anywhere. Without a restart interval the rest of the scan is lost. The scans
   ## behind a damaged one are read too, up to a header that is refused. The first
   ## fault gives the status.
   ##
   ## Nothing in the result lists the good MCUs. There is only the count and the
-  ## fill, which good samples can equal; in `joRgba` good pixels have alpha 255.
+  ## fill, which good samples can equal. Good RGBA and BGRA pixels have alpha 255.
   ## Good means decoded without a fault. Damage that still makes valid codes gives
   ## wrong samples, and a damaged or missing restart marker can put good data in
   ## the wrong place: both count as good.

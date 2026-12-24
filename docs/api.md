@@ -64,9 +64,9 @@ proc decodeJpeg(dec: var JpegDecoder; data: openArray[byte]; tables: JpegTables;
 
 Decodes the image stream `data`, using `tables` for any table the stream does not define itself, into `dst` as interleaved 8-bit samples in the layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written).
 
-A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan refused after earlier ones) is still written whole and is valid as a picture. `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of the others is `opts.fill`, and their alpha in `joRgba` is `opts.fillAlpha`. After damage a scan goes on at its next restart marker, so the filled MCUs can lie anywhere. Without a restart interval the rest of the scan is lost. The scans behind a damaged one are read too, up to a header that is refused. The first fault gives the status.
+A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan refused after earlier ones) is still written whole and is valid as a picture. `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of the others is `opts.fill`, and their alpha in RGBA or BGRA is `opts.fillAlpha`. After damage a scan goes on at its next restart marker, so the filled MCUs can lie anywhere. Without a restart interval the rest of the scan is lost. The scans behind a damaged one are read too, up to a header that is refused. The first fault gives the status.
 
-Nothing in the result lists the good MCUs. There is only the count and the fill, which good samples can equal; in `joRgba` good pixels have alpha 255. Good means decoded without a fault. Damage that still makes valid codes gives wrong samples, and a damaged or missing restart marker can put good data in the wrong place: both count as good. In a sequential picture a good MCU never depends on data that was not decoded. Its components at full size are exact. So is its chroma, except samples whose upsampling filter would reach a block that was not decoded: those repeat the edge. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the damage or a cut falls inside keeps what earlier scans gave it, but later scans that refine it can give it wrong detail. `result.written` is 0 when no picture was started.
+Nothing in the result lists the good MCUs. There is only the count and the fill, which good samples can equal. Good RGBA and BGRA pixels have alpha 255. Good means decoded without a fault. Damage that still makes valid codes gives wrong samples, and a damaged or missing restart marker can put good data in the wrong place: both count as good. In a sequential picture a good MCU never depends on data that was not decoded. Its components at full size are exact. So is its chroma, except samples whose upsampling filter would reach a block that was not decoded: those repeat the edge. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the damage or a cut falls inside keeps what earlier scans gave it, but later scans that refine it can give it wrong detail. `result.written` is 0 when no picture was started.
 
 The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. `dec` retains its workspace between calls and allocates when a decode needs more capacity, for example for a larger picture or for progressive coefficients even when the picture size is unchanged.
 
@@ -612,10 +612,12 @@ Pixels per unit along the stored image axes.
 JpegOutput = enum
   joStored,                 ## the components as stored: 1, 3 or 4 samples per pixel
   joGrey,                   ## one sample per pixel
-  joRgb,                    ## three samples per pixel
-  joRgba,                   ## four samples per pixel, the last 255 (`fillAlpha` in filled MCUs)
-  joCmyk ## Four CMYK samples per pixel. Converts YCCK to CMYK and preserves the
-         ## stored inversion convention. Use `joStored` for the stored components.
+  joRgb,                    ## red, green, blue
+  joRgba,                   ## red, green, blue, alpha (255 or `fillAlpha` in filled MCUs)
+  joCmyk, ## Four CMYK samples per pixel. Converts YCCK to CMYK and preserves the
+           ## stored inversion convention. Use `joStored` for the stored components.
+  joBgr,                    ## blue, green, red
+  joBgra                     ## blue, green, red, alpha (255 or `fillAlpha` in filled MCUs)
 ```
 
 Layout of the interleaved samples produced by decoding.
@@ -656,7 +658,7 @@ JpegOptions {.requiresInit.} = object
                                   ## lower this and `maxScans` to limit entropy work, and use `peekJpeg`
                                   ## with the same options to check the reduced limits.
   fill*: byte = 0            ## the value of every colour sample of an MCU that could not be decoded
-  fillAlpha*: byte = 0       ## the alpha of such an MCU in `joRgba` (0: transparent)
+  fillAlpha*: byte = 0       ## the alpha of such an MCU in RGBA or BGRA (0: transparent)
   inverted*: JpegInverted = jiAuto ## whether four-component samples are stored inverted
   fancy*: bool = true ## triangle upsampling where it applies; false: replication. At `jscEighth`
                       ## subsampled chroma is replicated either way, as libjpeg does.

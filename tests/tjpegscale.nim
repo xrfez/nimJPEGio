@@ -268,7 +268,7 @@ proc check420(w, h: int, script: ScriptKind) =
           let ch = outputChannels(info, kind)
           for i in 0 ..< size:
             let expected =
-              if kind == joRgba and i mod ch == 3:
+              if kind in {joRgba, joBgra} and i mod ch == 3:
                 255
               elif kind == joStored and i mod ch != 0:
                 128
