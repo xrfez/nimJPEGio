@@ -66,18 +66,17 @@ A picture with status `jsDamaged` or `jsTruncated` and `written` above 0 is whol
 in size, but only `mcus` of its `mcusTotal` MCUs were decoded. The others hold
 `JpegOptions.fill`.
 
-- A sequential scan with a restart interval goes on after damage at the next
-  restart marker. The filled MCUs can then lie anywhere, with good ones after them.
+- A scan with a restart interval goes on after damage at the next restart marker. The filled MCUs can then lie anywhere, with good ones after them.
 - Restart markers are numbered 0 to 7 in turn. The number that is due means nothing was
   lost. One or two ahead of it, that many intervals were lost. One or two behind, the
   marker is passed over. Any other number counts as damaged, and the marker as the one
   that was due.
 - The scan ends at any other marker, at the end of the data, and at a number that means
   an interval past the end of the scan.
-- Without a restart interval, and in a progressive scan, nothing after the damage
-  is decoded.
+- Without a restart interval nothing after the damage is decoded.
 - The decode ends with the damaged scan. If the components come in separate scans,
-  damage before the last one leaves no good MCU.
+  damage before the last one leaves no good MCU. In a progressive picture an MCU is
+  good once its DC is decoded, and damage in the other scans costs detail.
 
 Nothing in the result lists the good MCUs. There is only the count and the fill
 value, which good samples can equal. With `joRgba` you can tell filled pixels by

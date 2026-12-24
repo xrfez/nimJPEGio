@@ -56,21 +56,6 @@ func number(interval: int): int =
   ## The code of the restart marker that begins `interval`.
   Rst0 + ((interval - 1) and 7)
 
-func marker(code: int): seq[byte] =
-  @[0xFF'u8, byte(code)]
-
-proc splitData(data: openArray[byte]): seq[seq[byte]] =
-  ## The intervals of the entropy-coded `data`, which ends at the first other marker.
-  result = @[newSeq[byte]()]
-  var p = 0
-  while data[p] != 0xFF or data[p + 1] in {0'u8, 0xD0'u8 .. 0xD7'u8}:
-    if data[p] == 0xFF and data[p + 1] != 0:
-      result.add newSeq[byte]()
-      p += 2
-    else:
-      result[^1].add data[p]
-      inc p
-
 proc initSource(layout: Layout, interval = Interval): Source =
   ## A noisy picture of `Cols` by `Rows` MCUs.
   result = Source(layout: layout)

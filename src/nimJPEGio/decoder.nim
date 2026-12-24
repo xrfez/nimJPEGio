@@ -251,10 +251,10 @@ proc decodeJpeg*(
   ## refused after earlier ones) is still written whole and is valid as a picture.
   ## `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of
   ## the others is `opts.fill`, and their alpha in `joRgba` is `opts.fillAlpha`.
-  ## A sequential scan with a restart interval goes on after damage at the next
-  ## restart marker, so the filled MCUs can lie anywhere. Without one, and in a
-  ## progressive scan, nothing after the damage is decoded. The first fault gives
-  ## the status. No scan after a damaged one is read.
+  ## A scan with a restart interval goes on after damage at the next restart
+  ## marker, so the filled MCUs can lie anywhere. Without one, nothing after the
+  ## damage is decoded. The first fault gives the status. No scan after a damaged
+  ## one is read.
   ##
   ## Nothing in the result lists the good MCUs. There is only the count and the
   ## fill, which good samples can equal; in `joRgba` good pixels have alpha 255.

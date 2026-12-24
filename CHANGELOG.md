@@ -18,7 +18,7 @@
 - **Changed:** `JpegOptions.maxSamples` defaults to 2^28, where it was 2^26, so
   photos of up to 89 megapixels open in RGB. A decode can take about 1 GiB; write
   `JpegOptions(maxSamples: 1 shl 26)` for the old limit.
-- **Changed:** a sequential picture with restart markers goes on after damage at the
+- **Changed:** a picture with restart markers goes on after damage at the
   next restart marker instead of ending there, by libjpeg's rule for damaged and missing
   markers. The filled MCUs can lie anywhere, and `JpegResult.mcus` counts the good ones.
 - **Changed:** with `stride: 0` the pixels given to the encoder must be exactly

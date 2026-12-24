@@ -94,76 +94,124 @@ proc decodeAcBand(
     if snapped:
       copyMem(addr store[base], addr saved[0], sizeof(saved))
 
+proc storeIndex(d: JpegDecoder, ci, x, y: int): int {.inline.} =
+  ## Where the coefficients of block `x`, `y` of component `ci` begin, or -1 when the
+  ## store does not hold them.
+  let gridW = d.comps[ci].gridW
+  result = (y * gridW + x) * 64
+  if x >= gridW or y >= d.comps[ci].gridH or result < 0 or result + 64 > d.coefs[ci].len:
+    result = -1
+
+proc decodeDcMcu(
+    d: var JpegDecoder,
+    data: openArray[byte],
+    scan: ProgressiveScan,
+    m: int,
+    r: var BitReader,
+    pred: var array[4, int64],
+): bool =
+  ## Decodes the DC of every block of MCU `m`, up to the first that fails.
+  result = true
+  var si = 0
+  while si < scan.sel.ns and result:
+    let ci = scan.sel.sc[si]
+    let at = mcuBlocks(d, scan.sel, si, m)
+    for y in at.y ..< at.y + at.h:
+      for x in at.x ..< at.x + at.w:
+        if result:
+          let base = storeIndex(d, ci, x, y)
+          if base < 0:
+            result = false
+          elif scan.ah == 0:
+            let table = scan.sel.dcSel[si]
+            result = decodeDcFirst(
+              r, data, d.tabs.dc[table], scan.al, pred[si], d.coefs[ci], base
+            )
+          else:
+            decodeDcRefine(r, data, scan.al, d.coefs[ci], base)
+    inc si
+
+proc decodeAcMcu(
+    d: var JpegDecoder,
+    data: openArray[byte],
+    scan: ProgressiveScan,
+    m: int,
+    r: var BitReader,
+    eobrun: var int,
+): bool {.inline.} =
+  ## Decodes the band of the one block that MCU `m` of an AC scan is.
+  let ci = scan.sel.sc[0]
+  let at = mcuBlocks(d, scan.sel, 0, m)
+  let base = storeIndex(d, ci, at.x, at.y)
+  result = base >= 0
+  if result:
+    let table = scan.sel.acSel[0]
+    result = decodeAcBand(
+      r,
+      data,
+      d.tabs.ac[table],
+      scan.ss,
+      scan.se,
+      scan.ah,
+      scan.al,
+      eobrun,
+      d.coefs[ci],
+      base,
+    )
+
+proc decodeMcu(
+    d: var JpegDecoder,
+    data: openArray[byte],
+    scan: ProgressiveScan,
+    m: int,
+    r: var BitReader,
+    pred: var array[4, int64],
+    eobrun: var int,
+): JpegStatus {.inline.} =
+  ## Decodes MCU `m` into the coefficient store. The first DC scan marks its blocks,
+  ## but not those of an MCU that fails.
+  let isDc = scan.ss == 0
+  let good =
+    if isDc:
+      decodeDcMcu(d, data, scan, m, r, pred)
+    else:
+      decodeAcMcu(d, data, scan, m, r, eobrun)
+  if r.cnt < r.fake:
+    result = if r.ended or r.code == 0xD9: jsTruncated else: jsDamaged
+  elif not good:
+    result = jsDamaged
+  else:
+    result = jsOk
+    if isDc and scan.ah == 0:
+      markMcu(d, scan.sel, m) # a block counts once its DC is known
+
 proc decodeProgressiveScan(
     d: var JpegDecoder, data: openArray[byte], scan: ProgressiveScan
 ): JpegStatus =
-  ## Decodes the scan's MCUs into the coefficient store.
-  let sel = scan.sel
-  let ss = scan.ss
-  let se = scan.se
-  let ah = scan.ah
-  let al = scan.al
-  let isDc = ss == 0
-  let total = mcuCount(d, sel)
+  ## Decodes the scan's MCUs into the coefficient store. After damage it goes on at the
+  ## next restart marker; the result is the first fault.
+  let total = mcuCount(d, scan.sel)
+  let interval = if d.ri > 0: d.ri else: total
+  let count = (total + interval - 1) div interval
   var r = BitReader(pos: d.sosB)
   var pred: array[4, int64]
   var eobrun = 0
-  var rst = 0
   var m = 0
+  var due = interval # the first MCU of the next interval
   result = jsOk
-  while m < total and result == jsOk:
-    if d.ri > 0 and m > 0 and m mod d.ri == 0:
-      case syncRestart(r, data, rst)
-      of rsOk:
-        rst = (rst + 1) and 7
-        pred = [0'i64, 0, 0, 0]
-        eobrun = 0
-      of rsEnded:
-        result = jsTruncated
-      of rsBad:
-        result = jsDamaged
-    if result == jsOk:
-      var good = true
-      var si = 0
-      while si < sel.ns and good:
-        let ci = sel.sc[si]
-        let gridW = d.comps[ci].gridW
-        let at = mcuBlocks(d, sel, si, m)
-        for y in at.y ..< at.y + at.h:
-          for x in at.x ..< at.x + at.w:
-            if good:
-              let base = (y * gridW + x) * 64
-              if x >= gridW or y >= d.comps[ci].gridH or base < 0 or
-                  base + 64 > d.coefs[ci].len:
-                good = false
-              elif isDc:
-                if ah == 0:
-                  good = decodeDcFirst(
-                    r, data, d.tabs.dc[sel.dcSel[si]], al, pred[si], d.coefs[ci], base
-                  )
-                else:
-                  decodeDcRefine(r, data, al, d.coefs[ci], base)
-              else:
-                good = decodeAcBand(
-                  r,
-                  data,
-                  d.tabs.ac[sel.acSel[0]],
-                  ss,
-                  se,
-                  ah,
-                  al,
-                  eobrun,
-                  d.coefs[ci],
-                  base,
-                )
-        inc si
-      if r.cnt < r.fake:
-        result = if r.ended or r.code == 0xD9: jsTruncated else: jsDamaged
-      elif not good:
-        result = jsDamaged
-      elif isDc and ah == 0:
-        markMcu(d, sel, m) # a block counts once its DC is known
-    inc m
+  while m < total:
+    let status = decodeMcu(d, data, scan, m, r, pred, eobrun)
+    if status == jsOk:
+      inc m
+    else:
+      m = due # the rest of the interval is lost
+      if result == jsOk:
+        result = status
+    if m == due and m < total:
+      m = nextInterval(r, data, m div interval, count, result) * interval
+      due = m + interval
+      pred = [0'i64, 0, 0, 0]
+      eobrun = 0
   d.pos = min(r.pos, data.len)
 
 proc runProgScan*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
