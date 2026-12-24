@@ -1,0 +1,217 @@
+## Removed size, stride, buffer, workspace and colour checks. Dropped JFIF and
+## restarts, read packed rows instead of the stride, repeated the first row at
+## the bottom edge, cleared the destination, and reused stale quantisation steps.
+## Shifted the input by 126 and treated RGBA as RGB.
+
+import std/[assertions, random]
+import nimJPEGio
+
+const
+  Layouts = [jlGrey, jlRgb, jlRgba]
+  Channels = [1, 3, 4, 4]
+  Sizes = [(1, 1), (7, 5), (8, 8), (16, 16), (17, 9), (35, 19), (256, 256)]
+
+proc raster(w, h: int, layout: JpegLayout): seq[byte] =
+  # Continuous ramps with different slopes in each channel. Alpha varies independently.
+  result = newSeq[byte](w * h * Channels[ord(layout)])
+  for y in 0 ..< h:
+    for x in 0 ..< w:
+      let
+        r = 32 + abs((x * 4 + y * 2) mod 320 - 160)
+        g = 24 + abs((x + y * 3) mod 384 - 192)
+        b = 48 + abs((x * 2 + y) mod 288 - 144)
+        start = (y * w + x) * Channels[ord(layout)]
+      result[start] = byte(r)
+      if layout != jlGrey:
+        result[start + 1] = byte(g)
+        result[start + 2] = byte(b)
+        if layout == jlRgba:
+          result[start + 3] = byte((x + y) mod 256)
+
+proc encoded(pixels: openArray[byte], w, h: int, opts: JpegEncodeOptions): seq[byte] =
+  result = @[]
+  doAssert encodeJpeg(pixels, w, h, result, opts) == jsOk, "valid input refused"
+
+proc picture(data: openArray[byte], w, h: int, opts: JpegEncodeOptions): seq[byte] =
+  let
+    header = peekJpeg(data)
+    info = header.info
+    grey = opts.layout == jlGrey
+    hs = if grey or opts.subsampling == jss444: 1 else: 2
+    vs = if grey or opts.subsampling != jss420: 1 else: 2
+  doAssert header.ok and info.width == w and info.height == h, "size"
+  doAssert info.jfif and not info.progressive and info.precision == 8, "baseline JFIF"
+  doAssert info.colour == (if grey: jcGrey else: jcYCbCr), "stored colour"
+  doAssert info.restartInterval == clamp(opts.restartInterval, 0, 65535),
+    "restart interval"
+  doAssert info.components == (if grey: 1 else: 3)
+  doAssert info.hSamp[0] == hs and info.vSamp[0] == vs, "sampling"
+  for c in 1 ..< info.components:
+    doAssert info.hSamp[c] == 1 and info.vSamp[c] == 1, "chroma sampling"
+  let output = JpegOptions(output: (if grey: joGrey else: joRgb))
+  result = newSeq[byte](w * h * info.components)
+  let decoded = decodeJpeg(data, result, output)
+  doAssert decoded.status == jsOk and decoded.mcus == decoded.mcusTotal,
+    "incomplete scan"
+  doAssert decoded.written == result.len
+
+proc checkError(src, decoded: openArray[byte], layout: JpegLayout, limit: int) =
+  let n = Channels[ord(layout)]
+  var total = 0
+  for i, value in decoded:
+    let j =
+      if n == 4:
+        i + i div 3
+      else:
+        i
+    total += abs(int(value) - int(src[j]))
+  doAssert total <= limit * decoded.len,
+    "mean absolute error " & $total & "/" & $decoded.len
+
+proc refused(
+    w, h, stride: int, expected: JpegStatus, layout = jlRgb, colour = jcDefault
+) =
+  let
+    pixels = [1'u8, 2, 3, 4, 5, 6]
+    opts = JpegEncodeOptions(
+      layout: layout, colour: colour, stride: stride, huffman: jhStandard
+    )
+    prefix = @[7'u8, 8]
+  var
+    enc: JpegEncoder
+    dst = prefix
+  doAssert encodeJpeg(enc, pixels, w, h, dst, opts) == expected, "expected " & $expected
+  doAssert dst == prefix, "refusal changed dst"
+  doAssert encodeJpeg(pixels, w, h, dst, opts) == expected and dst == prefix
+
+block invalidInput:
+  for side in [0, -1, low(int)]:
+    refused(side, 1, 0, jsBadSize)
+    refused(1, side, 0, jsBadSize)
+  for side in [65536, high(int)]:
+    refused(side, 1, 0, jsTooLarge)
+    refused(1, side, 0, jsTooLarge)
+  for stride in [2, -1, low(int)]:
+    refused(1, 2, stride, jsBadSize)
+  refused(3, 1, 0, jsBufferSize)
+  refused(1, 2, 4, jsBufferSize)
+  refused(1, 3, high(int), jsBufferSize)
+  refused(1, high(int), high(int), jsTooLarge)
+  for layout in JpegLayout:
+    for colour in JpegColour:
+      if layout == jlCmyk or (layout == jlGrey and colour notin {jcGrey, jcDefault}) or
+          (layout in {jlRgb, jlRgba} and colour notin {jcYCbCr, jcDefault}):
+        refused(1, 1, 0, jsBadColour, layout, colour)
+
+when sizeof(int) == 4:
+  static:
+    var dst: seq[byte] = @[]
+    doAssert encodeJpeg([], 65535, 65535, dst) == jsTooLarge, "workspace exceeds int"
+
+block roundTrips:
+  # Maximum mean absolute error per retained sample on the ramps, by quality.
+  for (quality, limit) in [(1, 40), (30, 12), (75, 6), (95, 3), (100, 2)]:
+    for layout in Layouts:
+      for (w, h) in Sizes:
+        let pixels = raster(w, h, layout)
+        for sub in JpegSubsampling:
+          let
+            opts = JpegEncodeOptions(
+              layout: layout,
+              quality: quality,
+              subsampling: sub,
+              restartInterval: 3,
+              huffman: jhStandard,
+            )
+            data = encoded(pixels, w, h, opts)
+            decoded = picture(data, w, h, opts)
+          checkError(pixels, decoded, layout, limit)
+
+block flat:
+  const colour = [70'u8, 135, 202]
+  var pixels: seq[byte] = @[]
+  for i in 0 ..< 17 * 9:
+    pixels.add colour
+  let opts = JpegEncodeOptions(quality: 100, huffman: jhStandard)
+  let decoded = picture(encoded(pixels, 17, 9, opts), 17, 9, opts)
+  for i, v in decoded:
+    doAssert abs(int(v) - int(pixels[i])) <= 1, "flat colour"
+
+block tile:
+  for layout in Layouts:
+    let
+      n = Channels[ord(layout)]
+      src = raster(27, 20, layout)
+      start = (27 * 3 + 5) * n
+      last = start + (27 * 8 + 17) * n - 1
+    var packed: seq[byte] = @[]
+    for y in 0 ..< 9:
+      let pos = start + 27 * n * y
+      packed.add src.toOpenArray(pos, pos + 17 * n - 1)
+    var opts = JpegEncodeOptions(layout: layout, huffman: jhStandard)
+    let expected = encoded(packed, 17, 9, opts)
+    opts.stride = 27 * n
+    doAssert encoded(src.toOpenArray(start, last), 17, 9, opts) == expected,
+      "tile stride"
+    var dst = src
+    doAssert encodeJpeg(dst.toOpenArray(start, last), 17, 9, dst, opts) == jsOk
+    doAssert dst == src & expected, "aliased append"
+
+block reuse:
+  var
+    rng = initRand(415)
+    enc: JpegEncoder
+    dst: seq[byte] = @[]
+  for i in 0 ..< 200:
+    let
+      w = rng.rand(1 .. 80)
+      h = rng.rand(1 .. 80)
+      layout = rng.sample(Layouts)
+      opts = JpegEncodeOptions(
+        layout: layout,
+        quality: rng.rand(1 .. 100),
+        subsampling: rng.sample([jss420, jss422, jss444]),
+        huffman: jhStandard,
+        restartInterval: rng.sample([low(int), 1, 5, high(int)]),
+      )
+      pixels = raster(w, h, layout)
+      expected = encoded(pixels, w, h, opts)
+    dst.setLen(0)
+    dst.add 99
+    doAssert encodeJpeg(enc, pixels, w, h, dst, opts) == jsOk
+    doAssert dst == @[99'u8] & expected, "reuse or append"
+    discard picture(expected, w, h, opts)
+
+block libjpeg:
+  # RGB input of the 7x5 fixtures in data/jpeg/make.py (seed 12).
+  const samples = [
+    3'u8, 0, 254, 46, 9, 236, 77, 0, 214, 126, 3, 213, 178, 2, 227, 219, 0, 231, 243, 9,
+    244, 0, 65, 240, 35, 61, 220, 74, 69, 198, 117, 67, 196, 168, 72, 187, 202, 51, 193,
+    255, 67, 221, 0, 128, 239, 33, 136, 218, 77, 132, 185, 134, 132, 148, 180, 116, 160,
+    205, 131, 177, 255, 134, 218, 9, 198, 240, 45, 198, 217, 90, 179, 195, 138, 181,
+    149, 179, 187, 154, 211, 201, 187, 255, 188, 208, 0, 250, 239, 41, 254, 230, 91,
+    255, 208, 120, 243, 187, 171, 244, 191, 200, 250, 213, 255, 244, 226,
+  ]
+  const fixtures = [
+    staticRead("data/jpeg/ycc420_7x5_q75.jpg"),
+    staticRead("data/jpeg/ycc422_7x5_q75.jpg"),
+    staticRead("data/jpeg/ycc444_7x5_q75.jpg"),
+  ]
+  for sub, expected in fixtures:
+    let opts = JpegEncodeOptions(subsampling: JpegSubsampling(sub), huffman: jhStandard)
+    let data = encoded(samples, 7, 5, opts)
+    doAssert data == expected.toOpenArrayByte(0, expected.high),
+      "libjpeg " & $opts.subsampling
+
+block alphaAndClamps:
+  let
+    rgb = raster(17, 9, jlRgb)
+    rgba = raster(17, 9, jlRgba)
+  for quality in [low(int), high(int)]:
+    let
+      opts = JpegEncodeOptions(huffman: jhStandard, quality: quality, layout: jlRgba)
+      packed = JpegEncodeOptions(
+        huffman: jhStandard, quality: clamp(quality, 1, 100), colour: jcYCbCr
+      )
+    doAssert encoded(rgb, 17, 9, packed) == encoded(rgba, 17, 9, opts),
+      "alpha or quality"

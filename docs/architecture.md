@@ -7,6 +7,7 @@ How the code is laid out and why. Keep it true: change it in the same commit as 
 Internal modules live under `src/nimJPEGio/`. The imports below list internal modules.
 
 - `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `layout`, `markers`, `metadata`, `output`, `progressive`, `segmentwalk`, `sequential`, and `types`.
+  It also imports `encoder` for writing.
 - `types` defines the API data types, encoder options and shared decoder state. It has no decoder imports.
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
 - `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
@@ -25,6 +26,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `downsampling` averages horizontal pairs or 2x2 boxes of padded chroma samples. It has no decoder imports.
 - `fdct` transforms level-shifted 8x8 blocks into natural-order coefficients scaled by eight. Imports `dctconsts`.
 - `quant` holds the Annex K quantisation tables, scales them to libjpeg quality, and uses precomputed reciprocals to quantise these coefficients in zigzag order, rounding ties away from zero. Imports `tables`.
+- `encoder` checks the image geometry and input span, fills component rows, transforms
+  visible blocks and writes a baseline scan. Imports `bitwriter`, `downsampling`, `fdct`,
+  `huffcode`, `input`, `quant`, `scanwriter`, `segments` and `types`.
 - `segments` writes baseline JPEG headers and tables-only streams. Imports `huffcode`, `quant`, `scanwriter`, `tables`, and `types`.
 - `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
 - `reducedidct` transforms an 8x8 block of dequantised coefficients directly into 4x4, 2x2 or 1x1 samples. It has no decoder imports.
@@ -59,6 +63,11 @@ The library starts no thread and holds no global mutable state. A `JpegDecoder` 
 workspace and reuses it between decodes: use one per thread. It keeps no reference to the
 input or the output.
 
+A `JpegEncoder` keeps two bytes per sample padded to whole MCUs, with chroma at
+its reduced size, plus one MCU row of component rows and coding tables. Each thread
+uses its own encoder. The coefficient store lets the encoder finish reading the
+input before appending anything, even when the pixels are part of the destination.
+
 ## Safety and speed
 Input cannot be trusted. Indices and sizes are checked with ordinary `if`s, except in the
 hot kernels, which run with overflow and bounds checks off and state their invariants
@@ -80,6 +89,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpeghuffopt.nim` checks Huffman tie order, length limiting, prefix codes and bit costs.
 - `tests/tjpegsegments.nim` checks quantisation steps, header bytes and metadata, and
   decoding abbreviated pictures with a separate tables stream.
+- `tests/tjpegwrite.nim` checks baseline round trips, libjpeg bytes, refusals,
+  strides, overlapping buffers and encoder reuse.
 - `tests/tlayers.nim` checks imports between reader and writer modules.
 - `tests/tjpegicc.nim` checks `readIccProfile`: chunk order and count, cut and damaged
   headers, the size limit, and that a refusal leaves the destination alone.

@@ -8,6 +8,8 @@
 - Read an embedded ICC profile with `readIccProfile`.
 - `JpegStatus` gains `jsAbsent` and `jsBadMetadata` at its end: an exhaustive `case`
   needs them. `describe(jsTooLarge)` now speaks of metadata too.
+- Added `encodeJpeg` and a reusable `JpegEncoder` for baseline grey and YCbCr images,
+  including RGBA input, row strides, chroma sampling and restart intervals.
 
 ## 0.2.0 (2026-12-24)
 

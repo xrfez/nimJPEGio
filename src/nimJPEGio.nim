@@ -1,5 +1,11 @@
-## Decodes 8-bit sequential and progressive JPEG streams into caller-owned buffers.
+## Reads sequential and progressive JPEG and writes baseline JPEG with 8-bit samples.
 ## Use `peekJpeg` and `outputSize` to size the buffer before calling `decodeJpeg`.
+##
+## Writing
+## =======
+## `encodeJpeg` appends a baseline JFIF image to a byte sequence. Supply
+## interleaved grey, RGB or RGBA pixels. Colour is stored as YCbCr with
+## 4:2:0, 4:2:2 or 4:4:4 sampling. Reuse a `JpegEncoder` across pictures.
 ##
 ## What is decoded
 ## ===============
@@ -132,7 +138,12 @@
 import std/importutils
 import
   ./nimJPEGio/
-    [layout, markers, metadata, output, progressive, segmentwalk, sequential, types]
+    [
+      encoder, layout, markers, metadata, output, progressive, segmentwalk, sequential, types
+    ]
+
+export
+  JpegLayout, JpegSubsampling, JpegHuffman, JpegEncodeOptions, JpegEncoder, encodeJpeg
 
 export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,

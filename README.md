@@ -1,8 +1,8 @@
 # nimJPEGio
 
-Reads JPEG images in plain Nim, using only the standard library. It decodes ordinary JPEG
-(baseline and progressive; grey, colour and CMYK) into a buffer you own. It does not read
-JPEG 2000, and it does not write JPEG.
+Reads and writes JPEG images in plain Nim using only the standard library.
+It decodes baseline and progressive JPEG into a buffer you own and writes
+baseline JPEG from grey, RGB or RGBA pixels. JPEG 2000 is unsupported.
 
 ```nim
 import nimJPEGio
@@ -76,6 +76,11 @@ echo width, " x ", height, ": ", describe(decoded.status)
 ```
 
 `JpegInfo` keeps reporting the source dimensions.
+
+## Writing
+
+`encodeJpeg` appends a baseline JFIF image to a byte sequence using standard Huffman
+tables. It stores grey or YCbCr and discards alpha. A refusal leaves the sequence intact.
 
 ## What it reads
 
