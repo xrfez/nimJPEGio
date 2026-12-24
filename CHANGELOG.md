@@ -28,6 +28,8 @@
   with the standard tables of T.81 Annex K, where it gave `jsMissingTable`. A tile whose
   own tables stand elsewhere, as in TIFF, can so give wrong pixels with `jsOk`: pass its
   `JpegTables` to the first decode, do not wait for `jsMissingTable`.
+- `describe` says `jsTooLarge`, `jsBufferSize` and `jsBadSize` in other words. Compare the
+  status, not the text.
 
 ### Reading
 
