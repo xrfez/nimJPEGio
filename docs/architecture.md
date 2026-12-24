@@ -115,6 +115,11 @@ beside them. `-d:jpegChecked` turns the checks back on.
   and damaged streams and every prefix of four fixtures through the probe in
   `tests/utils/jpegprobe.nim`. The probe checks segment ranges and is shared by the libFuzzer
   target `tests/fuzz/fjpeg.nim`.
+  `tests/utils/jpegprobe.nim`, which the libFuzzer target `tests/fuzz/fjpeg.nim` shares.
+- `tests/tjpegencfuzz.nim` runs generated writer calls through the probe in
+  `tests/utils/encodeprobe.nim`, which the libFuzzer target `tests/fuzz/fencode.nim` shares:
+  refusals and their statuses, round trips, encoder reuse, pixels viewing the output,
+  Huffman choices and shared tables.
 - `tests/treadme.nim`: compiles and runs the README's example.
 
 ## Benchmark
