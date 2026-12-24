@@ -7,16 +7,94 @@
 ## jsOk); the check for reading past the data removed (a cut stream returned
 ## jsOk); the guarded upsampling taken out (good MCUs next to cut ones differ);
 ## the check for a scanned component taken out (500 rescans were decoded, 0.8 s);
-## the all-ones check of a Huffman table taken out; the output sample limit taken out.
+## the all-ones check of a Huffman table taken out; the output sample limit taken out;
+## in `readCoefBlock`, the limit of the DC, of an AC value from the short table or of one
+## read the long way taken out, each alone ("coefficient not limited").
 ## Under AddressSanitizer, assigning `(r, _) = decodeFull(...)` in the restart
 ## tests leaked the returned buffers on Nim 2.4.2. Access the result field directly.
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
 ## and `-d:release`: `nim c -r [-d:jpegChecked|-d:release|-d:danger] tests/tjpegreadhostile.nim`.
 
-import std/[strutils, times]
+import std/[bitops, importutils, strutils, times]
 import nimJPEGio
+import nimJPEGio/[bitreader, bitwriter, blocks]
+from nimJPEGio/tables import parseDht
+from nimJPEGio/types import Huff
 import utils/jpegread
+
+privateAccess(JpegTables)
+
+const
+  EndCode = 0b10'u32
+    ## The code of symbol 0 in `twoCodes`, one bit longer than the first.
+  CoefLimit = 1 shl 16 ## The largest magnitude `readCoefBlock` returns.
+
+proc twoCodes(length, size: int): Huff =
+  ## A table of two codes: `length` zero bits for a value of `size` bits with no zero
+  ## run, then `EndCode` for symbol 0 (no DC difference, or the end of the block).
+  var body = newSeq[byte](17)
+  body[length] = 1
+  body[length + 1] = 1
+  body.add [byte(size), 0]
+  var tabs = JpegTables()
+  doAssert parseDht(tabs, body, 0, body.len) == jsOk
+  result = tabs.dc[0]
+
+proc readOneCoef(value, step, length, at: int, pred = 0'i64): int =
+  ## Codes a block whose only coefficient is `value`, at zigzag index `at` (0 or 1),
+  ## with a code of `length` bits, and returns what `readCoefBlock` makes of it.
+  let size = fastLog2(abs(value)) + 1
+  let table = twoCodes(length, size)
+  # the short table holds a code and its value bits when they fit in 9 bits together
+  doAssert (table.fastAc[0] != 0) == (length + size <= 9)
+  var data: seq[byte]
+  var w = initBitWriter(data)
+  w.reserveBlock(data)
+  if at == 1:
+    w.putBits(data, EndCode, length + 1)
+  w.putBits(data, 0, length)
+  let extended =
+    if value < 0:
+      value + (1 shl size) - 1
+    else:
+      value
+  w.putBits(data, uint32(extended), size)
+  w.putBits(data, EndCode, length + 1)
+  w.finish(data)
+  var
+    r = BitReader()
+    q: array[64, uint16]
+    coef: array[64, int32]
+    dcPred = pred
+  q[at] = uint16(step)
+  doAssert readCoefBlock(r, data, table, table, q, dcPred, coef) == at
+  result = coef[at]
+
+proc checkCoefLimit(length, at: int, products: openArray[(int, int)]) =
+  ## Each product of a value and a quantiser step, with either sign, is kept up to
+  ## `CoefLimit` and limited beyond it.
+  for (value, step) in products:
+    for v in [value, -value]:
+      doAssert readOneCoef(v, step, length, at) == clamp(
+        v * step, -CoefLimit, CoefLimit
+      ), "coefficient not limited: " & $(v, step, length, at)
+
+proc checkCoefLimits() =
+  ## Values at, next to and far beyond the limit, for the DC and both ways an AC is read.
+  # 65535, 65536, 65538 (65537 is prime) and the largest value of 8 bits
+  const near = [(255, 257), (128, 512), (6, 10923), (255, 65535)]
+  const largest = [(32767, 65535)] # 15 bits: never in the short table
+  checkCoefLimit(length = 1, at = 0, near)
+  checkCoefLimit(length = 1, at = 0, largest)
+  checkCoefLimit(length = 1, at = 1, near) # the short table
+  checkCoefLimit(length = 10, at = 1, near) # the long way
+  checkCoefLimit(length = 10, at = 1, largest)
+  # a predictor at the bound that the unchecked arithmetic relies on
+  for sign in [-1, 1]:
+    let pred = int64(sign) shl 42 - sign * 32768
+    doAssert readOneCoef(sign * 32767, 65535, 1, 0, pred) == sign * CoefLimit,
+      "coefficient not limited: predictor " & $pred
 
 proc main*() =
   ## Runs the cut, damage, restart, limit and table checks.
@@ -98,6 +176,9 @@ proc main*() =
     doAssert r.status != jsOk
 
   # ---------------------------------------------------------------- hostile input
+
+  block coefficient_limit:
+    checkCoefLimits()
 
   block cut_at_every_byte:
     for name in [

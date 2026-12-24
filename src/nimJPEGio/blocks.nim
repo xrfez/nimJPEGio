@@ -5,6 +5,10 @@ import ./[bitreader, tables, types]
 
 {.push raises: [].}
 
+template limitedTo(v, bound: int64): int64 =
+  ## `v` limited to +-`bound`. System's `clamp` does the same, but stays a call here.
+  min(max(v, -bound), bound)
+
 # `readCoefBlock` runs without the compiler's overflow and bounds checks. It asks
 # for a refill when fewer than 32 bits remain, so 32 bits are held before each
 # symbol; every index is tested (`k <= 63`); a predictor stays below 2^42 and its
@@ -30,7 +34,7 @@ proc readCoefBlock*(
     refill(r, data)
   pred += int64(receiveExtend(r, t))
   const Lim = 1'i64 shl 16
-  coef[0] = int32(clamp(pred * int64(q[0]), -Lim, Lim))
+  coef[0] = int32(limitedTo(pred * int64(q[0]), Lim))
   result = 0
   var k = 1
   while k < 64:
@@ -43,7 +47,7 @@ proc readCoefBlock*(
       # the code and its value bits are in the lookahead; same coefficient as below
       k += (fa shr 4) and 15
       r.cnt -= fa and 15
-      coef[int(Zigzag[k])] = int32(clamp(int64(fa shr 8) * int64(q[k]), -Lim, Lim))
+      coef[int(Zigzag[k])] = int32(limitedTo(int64(fa shr 8) * int64(q[k]), Lim))
       result = k
       inc k
     else:
@@ -64,7 +68,7 @@ proc readCoefBlock*(
         if r.cnt < 16:
           refill(r, data)
         let v = receiveExtend(r, s)
-        coef[int(Zigzag[k])] = int32(clamp(int64(v) * int64(q[k]), -Lim, Lim))
+        coef[int(Zigzag[k])] = int32(limitedTo(int64(v) * int64(q[k]), Lim))
         result = k
         inc k
 
@@ -85,7 +89,7 @@ when not defined(jpegChecked):
 
 func sat16(v: int64): int16 {.inline.} =
   ## A coefficient limited to +-32767 (hostile data cannot wrap it).
-  int16(clamp(v, -32767'i64, 32767'i64))
+  int16(limitedTo(v, 32767))
 
 proc decodeDcFirst*(
     r: var BitReader,
