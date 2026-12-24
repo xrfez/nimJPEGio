@@ -111,6 +111,20 @@ func blocksPerMcu(frame: FrameComponents): int64 =
     let c = frame.entries[i]
     result += int64(c.hSamp) * int64(c.vSamp)
 
+func holdsPicture(
+    available: int, rowBytes, stride: int64, height: int, packed: bool
+): bool =
+  ## Whether `available` bytes are the input of a picture with these rows. Packed
+  ## rows must fill it exactly; with a given stride more is allowed and the last
+  ## row need not be padded.
+  if packed:
+    # Sides are at most 65535, so the product fits in an int64.
+    result = int64(available) == rowBytes * height
+  else:
+    # Divide the remaining capacity so even a stride of high(int) cannot overflow.
+    result =
+      available >= rowBytes and (int64(available) - rowBytes) div stride >= height - 1
+
 func planEncoding(
     opts: JpegEncodeOptions, width, height, available, prefix: int, p: var EncodePlan
 ): JpegStatus =
@@ -161,8 +175,7 @@ func planEncoding(
     elif workspace > high(int) - prefix or
         output > high(int) - prefix - opts.segments.len:
       result = jsTooLarge
-    # Divide the remaining capacity so even a stride of high(int) cannot overflow.
-    elif available < rowBytes or (int64(available) - rowBytes) div stride < height - 1:
+    elif not holdsPicture(available, rowBytes, stride, height, opts.stride == 0):
       result = jsBufferSize
     else:
       let adobe = colour in {jcRgb, jcCmyk, jcYcck} and not opts.sharedTables
@@ -432,9 +445,15 @@ proc encodeJpeg*(
   ## quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF.
   ## Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault
   ## density with stored RGB, CMYK or YCCK, or metadata incompatible with `sharedTables`.
+  ## With `opts.stride` 0, `pixels` must hold exactly width * height * channels
+  ## bytes: a longer buffer is often a picture of another layout, which would be
+  ## written skewed. Pass part of a larger buffer as a view (`toOpenArray`). With
+  ## a stride, `pixels` needs at least the rows, the last one not necessarily
+  ## padded.
   ## All pixels are read before `dst` grows, so they may be a view of `dst`.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides
-  ## or a nonzero stride shorter than a row, `jsBufferSize` for short input,
+  ## or a nonzero stride shorter than a row, `jsBufferSize` for input of the
+  ## wrong length (see below),
   ## `jsTooLarge` for sides above 65535 or sizes that cannot fit in an int,
   ## and `jsBadColour` for unsupported layouts or stored colour models.
   var p: EncodePlan

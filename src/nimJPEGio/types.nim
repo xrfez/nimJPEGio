@@ -52,7 +52,7 @@ type
     jsTooLarge
       ## the frame exceeds a dimension, sample, block or workspace limit, or
       ## metadata or the file exceeds its byte limit
-    jsBufferSize ## a caller-supplied buffer is smaller than the picture
+    jsBufferSize ## a caller's buffer is too small, or packed pixels are too long
     jsBadColour ## the stated colour model or output does not fit the components
     jsBadSize ## invalid picture dimensions, stride, channel count or orientation
     jsAbsent ## the stream does not hold what was asked for
@@ -117,7 +117,9 @@ type
   JpegEncodeOptions* {.requiresInit.} = object
     ## Encode settings. Start with `JpegEncodeOptions()` for RGB input at quality 75.
     layout*: JpegLayout = jlRgb ## the input sample layout
-    stride*: int = 0 ## bytes from one row to the next (0: tightly packed)
+    stride*: int = 0
+      ## bytes from one row to the next. 0: tightly packed, and the pixels must be
+      ## exactly the picture. Otherwise a longer buffer is allowed
     quality*: int = 75 ## libjpeg quality, clamped to 1..100
     colour*: JpegColour = jcDefault
       ## stored model; `jcDefault`: grey for `jlGrey`, YCbCr for RGB(A), CMYK for `jlCmyk`.
@@ -298,7 +300,7 @@ func describe*(s: JpegStatus): string =
   of jsComponents: "only 1, 3 or 4 components are supported"
   of jsBadSampling: "a sampling factor is not in 1..4"
   of jsTooLarge: "the picture, metadata or file exceeds the configured limit"
-  of jsBufferSize: "the buffer is smaller than the picture"
+  of jsBufferSize: "the buffer size does not fit the picture"
   of jsBadColour: "the colour model or output does not fit the components"
   of jsBadSize: "invalid dimensions, stride, channels or orientation"
   of jsAbsent: "the stream does not hold what was asked for"

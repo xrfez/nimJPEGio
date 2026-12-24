@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Changed:** with `stride: 0` the pixels given to the encoder must be exactly
+  width * height * channels long, else `jsBufferSize`. A longer buffer was
+  accepted before; pass a view of it with `toOpenArray`.
 - Write a JPEG file with `writeJpeg`. Encoding refusals leave the path untouched.
   File errors raise `IOError`, and a failed write can leave a partial file.
 - Choose `colour: jcYcck` with CMYK input to write baseline or progressive
