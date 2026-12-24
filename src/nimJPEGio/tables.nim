@@ -120,6 +120,25 @@ proc decodedHuff(spec: HuffSpec): Huff =
     counts[length - 1] = int(count)
   doAssert buildHuff(result, counts, spec.values)
 
+proc huffmanSpec*(h: Huff, spec: var HuffSpec): bool =
+  ## Recovers the canonical DHT definition when it agrees with the decoder's tables.
+  var
+    counts: array[16, int]
+    total = 0
+  for length in 1 .. 16:
+    if h.maxcode[length] != -1:
+      let count = int64(h.maxcode[length]) - int64(h.mincode[length]) + 1
+      if count < 1 or count > min(255, h.vals.len - total):
+        return false
+      counts[length - 1] = int(count)
+      total += int(count)
+  var canonical: Huff
+  if buildHuff(canonical, counts, h.vals.toOpenArray(0, total - 1)) and canonical == h:
+    spec.values = h.vals
+    for i, count in counts:
+      spec.counts[i + 1] = byte(count)
+    result = true
+
 const
   StandardDc = [decodedHuff(AnnexKLumaDc), decodedHuff(AnnexKChromaDc)]
   StandardAc = [decodedHuff(AnnexKLumaAc), decodedHuff(AnnexKChromaAc)]
@@ -181,4 +200,5 @@ proc parseDqt*(tabs: var JpegTables, data: openArray[byte], a, b: int): JpegStat
         else:
           tabs.quant[tq][k] = uint16(be16(data, p + 2 * k))
       tabs.hasQuant[tq] = true
+      tabs.wideQuant[tq] = pq != 0
       p += 64 * (pq + 1)

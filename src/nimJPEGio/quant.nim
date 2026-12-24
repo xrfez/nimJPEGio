@@ -8,6 +8,8 @@ type Quantiser* = object
   ## Precomputed rounding offsets, reciprocals and scales for one natural-order table.
   bias, reciprocal, scale: array[64, uint16]
 
+type WideQuantiser* = array[64, uint16] ## Natural-order, positive DQT steps.
+
 const
   AnnexKLumaQuant* = [
     16'u8, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24,
@@ -98,3 +100,16 @@ proc quantise*(q: Quantiser, coef: array[64, int32], dst: var array[64, int16]) 
     dst[k] = natural[i]
   when not defined(jpegChecked):
     {.pop.}
+
+proc quantise*(q: WideQuantiser, coef: array[64, int32], dst: var array[64, int16]) =
+  ## Uses exact division for a table that can include 16-bit DQT steps.
+  for k, i in Zigzag:
+    let
+      divisor = 8 * int32(q[i])
+      magnitude = (abs(coef[i]) + divisor div 2) div divisor
+    dst[k] = int16(
+      if coef[i] < 0:
+        -magnitude
+      else:
+        magnitude
+    )

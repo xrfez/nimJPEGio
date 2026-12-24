@@ -1,5 +1,7 @@
 ## Baseline and progressive JPEG encoding from interleaved rows.
 
+import std/importutils
+from ./tables import Zigzag, huffmanSpec
 import
   ./[
     bitwriter, downsampling, encodeoptions, fdct, huffcode, input, progwriter, quant,
@@ -7,6 +9,8 @@ import
   ]
 
 {.push raises: [].}
+
+privateAccess(JpegTables)
 
 type
   JpegEncoder* = object
@@ -35,6 +39,11 @@ type
   ProgressiveScan = object
     first, last: int ## Inclusive indices of the components in scan order.
     ss, se, ah, al: int
+
+  SharedHuffman = array[HuffClass, set[TableSlot]]
+
+const AnnexKHuffman: array[HuffClass, array[2, HuffSpec]] =
+  [[AnnexKLumaDc, AnnexKChromaDc], [AnnexKLumaAc, AnnexKChromaAc]]
 
 func dcScan(count, ah, al: int): ProgressiveScan =
   ProgressiveScan(last: count - 1, ah: ah, al: al)
@@ -202,7 +211,7 @@ func planEncoding(
       )
       result = jsOk
 
-proc prepare(enc: var JpegEncoder, p: EncodePlan, quality: int) =
+proc prepareWorkspace(enc: var JpegEncoder, p: EncodePlan) =
   for i in 0 ..< p.frame.count:
     let
       c = p.frame.entries[i]
@@ -214,6 +223,8 @@ proc prepare(enc: var JpegEncoder, p: EncodePlan, quality: int) =
     enc.components[i].table = int(c.table)
     enc.components[i].blocks.setLen(int(blocks))
     enc.rows[i].setLen(int(int64(p.padded) * p.lines))
+
+proc prepareQuantisers(enc: var JpegEncoder, quality: int) =
   enc.steps[0] = scaleQuantTable(AnnexKLumaQuant, quality)
   enc.steps[1] = scaleQuantTable(AnnexKChromaQuant, quality)
   for slot in 0 .. 1:
@@ -270,11 +281,8 @@ proc reduceChroma(rows: var openArray[byte], padded, lines, visibleLines: int) =
     for x in 0 ..< n:
       rows[pos + x] = rows[last + x]
 
-proc transformRow(
-    rows: openArray[byte],
-    stride, start: int,
-    q: Quantiser,
-    dest: var openArray[QuantizedBlock],
+proc transformRow[Q: Quantiser | WideQuantiser](
+    rows: openArray[byte], stride, start: int, q: Q, dest: var openArray[QuantizedBlock]
 ) =
   ## Fills `dest` from the blocks side by side in the eight lines of `stride`
   ## samples that begin at `start`.
@@ -296,7 +304,12 @@ proc transformRow(
     fdct(data)
     q.quantise(data, dest[i])
 
-proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) =
+proc coefficients[Q: Quantiser | WideQuantiser](
+    enc: var JpegEncoder,
+    pixels: openArray[byte],
+    p: EncodePlan,
+    quantisers: array[2, Q],
+) =
   for my in 0 ..< p.mcuRows:
     enc.readRows(pixels, p, my)
     let visibleLines = min(p.lines, p.height - my * p.lines)
@@ -318,27 +331,29 @@ proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) 
           enc.rows[i],
           stride,
           (by - first) * 8 * stride,
-          enc.quantisers[slot],
+          quantisers[slot],
           enc.components[i].blocks.toOpenArray(index, index + cols - 1),
         )
 
 func tableSlots(p: EncodePlan): int {.inline.} =
   if p.colour.hasChroma: 2 else: 1
 
+proc countBaseline(enc: var JpegEncoder, p: EncodePlan) =
+  let counted = countScan(
+    enc.components.toOpenArray(0, p.frame.count - 1),
+    p.width,
+    p.height,
+    p.restart,
+    enc.counts,
+  )
+  assert counted
+
 proc huffmanTables(enc: var JpegEncoder, p: EncodePlan, mode: JpegHuffman) =
   case mode
   of jhStandard:
-    enc.specs[hcDc] = [AnnexKLumaDc, AnnexKChromaDc]
-    enc.specs[hcAc] = [AnnexKLumaAc, AnnexKChromaAc]
+    enc.specs = AnnexKHuffman
   of jhOptimised:
-    let counted = countScan(
-      enc.components.toOpenArray(0, p.frame.count - 1),
-      p.width,
-      p.height,
-      p.restart,
-      enc.counts,
-    )
-    assert counted
+    enc.countBaseline(p)
     for slot in 0 ..< p.tableSlots:
       for kind in HuffClass:
         enc.specs[kind][slot] = optimalSpec(enc.counts[kind][slot])
@@ -346,6 +361,88 @@ proc huffmanTables(enc: var JpegEncoder, p: EncodePlan, mode: JpegHuffman) =
     for kind in HuffClass:
       let valid = buildCodes(enc.specs[kind][slot], enc.codes[kind][slot])
       assert valid
+
+func covers(codes: HuffCodes, counts: array[257, int64]): bool =
+  for symbol in low(byte) .. high(byte):
+    if counts[symbol] != 0 and codes[symbol].length == 0:
+      return false
+  result = true
+
+proc loadCallerQuantisation(
+    tables: JpegTables,
+    p: EncodePlan,
+    progressive: bool,
+    steps: var array[2, WideQuantiser],
+    wide: var bool,
+): JpegStatus =
+  for slot in 0 ..< p.tableSlots:
+    if not tables.hasQuant[slot]:
+      return jsMissingTable
+    let wideSlot = tables.wideQuant[slot]
+    if wideSlot and not progressive:
+      return jsBadTable
+    wide = wide or wideSlot
+    let limit =
+      if wideSlot:
+        high(uint16)
+      else:
+        uint16(high(byte))
+    for k, i in Zigzag:
+      let step = tables.quant[slot][k]
+      if step notin 1'u16 .. limit:
+        return jsBadTable
+      steps[slot][i] = step
+  result = jsOk
+
+proc loadCallerHuffman(
+    enc: var JpegEncoder,
+    tables: JpegTables,
+    p: EncodePlan,
+    progressive: bool,
+    shared: var SharedHuffman,
+): JpegStatus =
+  var
+    supplied = 0
+    hasHuffman = false
+    annexK = true
+  let required = p.tableSlots
+  for slot in 0 ..< tables.dc.len:
+    for kind in HuffClass:
+      let h =
+        if kind == hcDc:
+          tables.dc[slot]
+        else:
+          tables.ac[slot]
+      if h.valid:
+        hasHuffman = true
+        if slot < required:
+          var spec: HuffSpec
+          if not huffmanSpec(h, spec) or not buildCodes(spec, enc.codes[kind][slot]):
+            return jsBadTable
+          shared[kind].incl TableSlot(slot)
+          inc supplied
+          annexK = annexK and spec == AnnexKHuffman[kind][slot]
+  if hasHuffman and supplied != 2 * required:
+    result = jsMissingTable
+  else:
+    # Match the ordinary progressive writer for the Annex K tables from
+    # writeJpegTables. They lack the progressive end-of-band run codes.
+    if progressive and annexK:
+      shared = default(SharedHuffman)
+    result = jsOk
+
+proc replaceBaselineTables(
+    enc: var JpegEncoder, p: EncodePlan, shared: var SharedHuffman
+) =
+  enc.countBaseline(p)
+  for i in 0 ..< p.tableSlots:
+    let slot = TableSlot(i)
+    for kind in HuffClass:
+      if slot notin shared[kind] or not enc.codes[kind][i].covers(enc.counts[kind][i]):
+        shared[kind].excl slot
+        enc.specs[kind][i] = optimalSpec(enc.counts[kind][i])
+        let valid = buildCodes(enc.specs[kind][i], enc.codes[kind][i])
+        assert valid
 
 proc emitHeaders(
     enc: JpegEncoder, p: EncodePlan, opts: JpegEncodeOptions, dst: var seq[byte]
@@ -366,13 +463,14 @@ proc emitHeaders(
       dst.writeDqt(TableSlot(slot), enc.steps[slot])
 
 proc emitBaseline(
-    enc: JpegEncoder, p: EncodePlan, opts: JpegEncodeOptions, dst: var seq[byte]
+    enc: JpegEncoder, p: EncodePlan, shared: SharedHuffman, dst: var seq[byte]
 ) =
   dst.writeSof0(uint16(p.width), uint16(p.height), p.frame)
-  if not opts.sharedTables or opts.huffman == jhOptimised:
-    for slot in 0 ..< p.tableSlots:
-      for kind in HuffClass:
-        dst.writeDht(kind, TableSlot(slot), enc.specs[kind][slot])
+  for i in 0 ..< p.tableSlots:
+    let slot = TableSlot(i)
+    for kind in HuffClass:
+      if slot notin shared[kind]:
+        dst.writeDht(kind, slot, enc.specs[kind][i])
   if p.restart != 0:
     dst.writeDri(p.restart)
   dst.writeSos(p.frame)
@@ -388,13 +486,19 @@ proc emitBaseline(
   )
   assert written
 
-proc emitProgressive(enc: var JpegEncoder, p: EncodePlan, dst: var seq[byte]) =
+proc emitProgressive(
+    enc: var JpegEncoder,
+    p: EncodePlan,
+    dst: var seq[byte],
+    shared: SharedHuffman = default(SharedHuffman),
+) =
   let frame = ScanFrame(
     width: p.width,
     height: p.height,
     hMax: int(p.frame.entries[0].hSamp),
     vMax: int(p.frame.entries[0].vSamp),
   )
+  var resident = shared
   dst.writeSof2(uint16(p.width), uint16(p.height), p.frame)
   for i, scan in DefaultScripts[p.colour]:
     template components(): untyped =
@@ -410,10 +514,15 @@ proc emitProgressive(enc: var JpegEncoder, p: EncodePlan, dst: var seq[byte]) =
       for i in scan.first .. scan.last:
         slots.incl p.frame.entries[i].table
       for slot in slots:
-        let spec = optimalSpec(enc.counts[kind][int(slot)])
-        let valid = buildCodes(spec, enc.codes[kind][int(slot)])
-        assert valid
-        dst.writeDht(kind, slot, spec)
+        let i = int(slot)
+        if slot notin resident[kind] or
+            not enc.codes[kind][i].covers(enc.counts[kind][i]):
+          # A DHT replaces the caller's definition for all later scans too.
+          resident[kind].excl slot
+          let spec = optimalSpec(enc.counts[kind][i])
+          let valid = buildCodes(spec, enc.codes[kind][i])
+          assert valid
+          dst.writeDht(kind, slot, spec)
     if i == 0 and p.restart != 0:
       dst.writeDri(p.restart)
     dst.writeProgressiveSos(
@@ -435,14 +544,20 @@ proc encodePlanned(
     opts: JpegEncodeOptions,
     dst: var seq[byte],
 ) =
-  enc.prepare(p, opts.quality)
-  enc.coefficients(pixels, p)
+  enc.prepareWorkspace(p)
+  enc.prepareQuantisers(opts.quality)
+  enc.coefficients(pixels, p, enc.quantisers)
   enc.emitHeaders(p, opts, dst)
   if opts.progressive:
     enc.emitProgressive(p, dst)
   else:
     enc.huffmanTables(p, opts.huffman)
-    enc.emitBaseline(p, opts, dst)
+    let shared: SharedHuffman =
+      if opts.sharedTables and opts.huffman == jhStandard:
+        [{TableSlot(0), TableSlot(1)}, {TableSlot(0), TableSlot(1)}]
+      else:
+        default(SharedHuffman)
+    enc.emitBaseline(p, shared, dst)
   dst.writeEoi()
 
 proc encodeJpeg*(
@@ -502,6 +617,60 @@ proc encodeJpeg*(
   ## a `JpegEncoder` has the same input, aliasing and status rules.
   var enc: JpegEncoder
   result = encodeJpeg(enc, pixels, width, height, dst, opts)
+
+proc encodeJpeg*(
+    enc: var JpegEncoder,
+    pixels: openArray[byte],
+    width, height: int,
+    tables: JpegTables,
+    dst: var seq[byte],
+    opts: JpegEncodeOptions = JpegEncodeOptions(),
+): JpegStatus =
+  ## Appends an abbreviated image that uses quantisation tables from `tables`.
+  ## Supply the same tables when decoding. The image omits APP, COM and DQT
+  ## markers, and follows the shared-table rules for density and ink inversion.
+  ## The `quality`, `huffman` and `sharedTables` options do not affect this overload.
+  ##
+  ## The encoder uses the supplied Huffman tables and writes local definitions
+  ## for any table without a needed code. When no Huffman tables are supplied,
+  ## the image carries optimised tables. Progressive images also use local
+  ## definitions when given the standard Annex K set.
+  ##
+  ## Returns `jsMissingTable` for undefined quantisation slots or an incomplete
+  ## set of Huffman tables for the stored model, and `jsBadTable` for invalid
+  ## tables or a 16-bit quantisation table in a baseline image. Cb and Cr use
+  ## slot 1 at any sampling. Other components use slot 0.
+  ## The ordinary overload's input, aliasing and other status rules apply.
+  ## On any failure `dst` is unchanged.
+  var
+    p: EncodePlan
+    opts = opts
+    steps: array[2, WideQuantiser]
+    wide: bool
+    shared: SharedHuffman
+  opts.sharedTables = true
+  result = planEncoding(opts, width, height, pixels.len, dst.len, p)
+  if result == jsOk:
+    result = loadCallerQuantisation(tables, p, opts.progressive, steps, wide)
+  if result == jsOk:
+    result = enc.loadCallerHuffman(tables, p, opts.progressive, shared)
+  if result == jsOk:
+    enc.prepareWorkspace(p)
+    if wide:
+      enc.coefficients(pixels, p, steps)
+    else:
+      for slot in 0 ..< p.tableSlots:
+        for i, step in steps[slot]:
+          enc.steps[slot][i] = byte(step)
+        enc.quantisers[slot] = initQuantiser(enc.steps[slot])
+      enc.coefficients(pixels, p, enc.quantisers)
+    dst.writeSoi()
+    if opts.progressive:
+      enc.emitProgressive(p, dst, shared)
+    else:
+      enc.replaceBaselineTables(p, shared)
+      enc.emitBaseline(p, shared, dst)
+    dst.writeEoi()
 
 func pictureLayout(picture: JpegPicture, layout: var JpegLayout): JpegStatus =
   ## The input layout of the picture's samples, checked against its channels.
