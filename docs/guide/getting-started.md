@@ -21,38 +21,51 @@ else:
   echo describe(status)
 ```
 
+## Decode bytes you already have
+
+`decodeJpeg` takes a `seq[byte]`, an array, a view or a string, from a socket, a
+database or another file format. It never raises. This example makes the bytes
+in memory and reads them back.
+
+```nim
+import nimJPEGio
+
+let pixels = [255'u8, 0, 0,  0, 255, 0,  0, 0, 255,  255, 255, 255]
+var jpeg: seq[byte]
+let status = encodeJpeg(pixels, 2, 2, jpeg, JpegEncodeOptions())
+if not status.ok: quit describe(status)
+
+let picture = decodeJpeg(jpeg)
+if not picture.ok: quit describe(picture.status)
+echo picture.width, " x ", picture.height, ", ", picture.channels, " channels"
+# 2 x 2, 3 channels
+```
+
 ## Decode a thumbnail and encode it in memory
 
-Use the same options when you peek, size the buffer and decode. Check
-`decoded.status` if you need a complete picture. See
-[common mistakes](../limits.md#common-mistakes) for partial results. The default
+`picture.ok` is false for a cut or damaged file, although `pixels` may hold part
+of the picture. See [common mistakes](../limits.md#common-mistakes). The default
 limits admit large photos. For files from strangers, set the lower
 [limits for uploads](../limits.md#limits-for-uploads).
 
 ```nim
 import nimJPEGio
 
-let file = readFile("picture.jpg")
 let opts = JpegOptions(scale: jscEighth)  # RGB unless `output` says otherwise
-let header = peekJpeg(file.toOpenArrayByte(0, file.high), opts)
-if not header.ok:
-  quit describe(header.status)
-
-var pixels = newSeq[byte](outputSize(header.info, opts))
-let decoded = decodeJpeg(file.toOpenArrayByte(0, file.high), pixels, opts)
-if decoded.status != jsOk:
-  quit describe(decoded.status)
-let width = outputWidth(header.info, opts.scale)
-let height = outputHeight(header.info, opts.scale)
+let picture = decodeJpeg(readFile("picture.jpg"), opts)
+if not picture.ok: quit describe(picture.status)
 # For a sound 7 by 5 picture this prints: 1 x 1: no problem
-echo width, " x ", height, ": ", describe(decoded.status)
+echo picture.width, " x ", picture.height, ": ", describe(picture.status)
 
 var jpeg: seq[byte]
-let status = encodeJpeg(pixels, width, height, jpeg,
+let status = encodeJpeg(picture.pixels, picture.width, picture.height, jpeg,
   JpegEncodeOptions(quality: 85))
-if status != jsOk: quit describe(status)
+if not status.ok: quit describe(status)
 echo jpeg.len > 0  # true
 ```
+
+To decode into a buffer you own, call `peekJpeg`, size the buffer with
+`outputSize` and pass it to `decodeJpeg`, with the same options each time.
 
 ## Write JPEG with density and an ICC profile
 
@@ -63,7 +76,7 @@ Use a profile that describes the colour space of your pixels.
 import nimJPEGio
 
 let picture = readJpeg("picture.jpg")
-if picture.status != jsOk: quit describe(picture.status)
+if not picture.ok: quit describe(picture.status)
 let profile = readFile("profile.icc")
 var opts = JpegEncodeOptions(quality: 85, progressive: true,
   density: JpegDensity(x: 300, y: 300, unit: juInch))
@@ -89,7 +102,7 @@ picture again. The example reads RGB pixels. For a grey or CMYK source, omit
 import nimJPEGio
 
 let picture = readJpeg("camera.jpg")
-if picture.status != jsOk: quit describe(picture.status)
+if not picture.ok: quit describe(picture.status)
 let turned = upright(picture)
 
 var opts = JpegEncodeOptions(quality: 60)
@@ -122,7 +135,7 @@ each tile. This example writes the tables and one tile, then reads them back.
 import nimJPEGio
 
 let picture = readJpeg("picture.jpg")
-if picture.status != jsOk: quit describe(picture.status)
+if not picture.ok: quit describe(picture.status)
 
 var opts = JpegEncodeOptions(quality: 85, sharedTables: true)
 var tableBytes: seq[byte]

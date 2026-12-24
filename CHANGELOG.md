@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added: `decodeJpeg(bytes)` and `decodeJpeg(bytes, opts)` decode bytes or a string
+  into a `JpegPicture`, as `readJpeg` does for a file. `peekJpeg` takes a string.
+- Added: `JpegPicture.output`, the layout of its pixels, and `ok` for a picture and
+  for a `JpegStatus`.
 - **Changed:** `JpegOptions.output` defaults to `joRgb` for every call that takes
   options, where it was `joStored`. Write `JpegOptions(output: joStored)` for the
   components as stored. A program that sizes its own buffer needs three bytes a pixel

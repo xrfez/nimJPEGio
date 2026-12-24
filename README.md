@@ -1,7 +1,7 @@
 # nimJPEGio
 
 Reads and writes JPEG images in plain Nim using only the standard library.
-It decodes baseline and progressive JPEG into a buffer you own and writes
+It decodes baseline and progressive JPEG from a file or from memory and writes
 both formats from grey, RGB, RGBA or CMYK pixels. JPEG 2000 is unsupported.
 
 ## Install
@@ -22,7 +22,7 @@ requires "https://github.com/xrfez/nimJPEGio"
 import nimJPEGio
 
 let picture = readJpeg("picture.jpg")
-if picture.status != jsOk:
+if not picture.ok:
   quit describe(picture.status)
 # For a sound 7 by 5 picture this prints: 7 x 5: no problem
 echo picture.width, " x ", picture.height, ": ", describe(picture.status)

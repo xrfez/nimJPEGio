@@ -108,7 +108,7 @@ or from a CMYK file. The default `maxSourceBlocks` admits 178 megapixels at
 ### Limits for uploads
 
 With the default limits, a progressive file of under 200 bytes can make
-`readJpeg` take about 1 GiB of memory, the returned pixels included. A 32-bit
+`readJpeg` or `decodeJpeg` take about 1 GiB of memory, the returned pixels included. A 32-bit
 program can run out of memory there. A program that takes uploads should lower
 three limits.
 For pictures of up to 20 megapixels read as RGB, set

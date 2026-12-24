@@ -1,6 +1,7 @@
 ## Reads sequential and progressive JPEG and writes both with 8-bit
-## samples. Use `readJpeg` to read a file, or use `peekJpeg` and `outputSize`
-## to size a caller-owned buffer for `decodeJpeg`. Use `writeJpeg` to write
+## samples. Use `readJpeg` to read a file or `decodeJpeg` to decode bytes in
+## memory; both give a `JpegPicture`, checked with `ok`. To decode into your own
+## buffer, size it with `peekJpeg` and `outputSize`. Use `writeJpeg` to write
 ## a file, or `encodeJpeg` to append a JPEG to a buffer.
 ##
 ## Writing
@@ -113,7 +114,7 @@
 ## frame geometry (the grids are sized from it) and is checked by the compiler
 ## in debug and release builds; only `-d:danger` leaves it unchecked.
 ##
-## The caller supplies `outputSize(info, opts)` bytes. At full size, the component
+## The pixels take `outputSize(info, opts)` bytes. At full size, the component
 ## planes may use up to twice `maxSamples` bytes plus 4 MiB. Reduced decodes size
 ## the component planes at the selected scale, with whole-MCU padding.
 ## Progressive decoding also needs 128 bytes per padded source block. At reduced
@@ -122,11 +123,12 @@
 ## or dropped. It keeps no reference to the input. Use a separate decoder per thread.
 ##
 ## A damaged or cut scan can still give a picture: `decodeJpeg` says what it holds.
+## Such a `JpegPicture` is not `ok` but has pixels.
 ##
 ## Output
 ## ======
-## `decodeJpeg` writes interleaved 8-bit samples, row after row, into a buffer
-## the caller owns. They are RGB unless `JpegOptions.output` asks for grey, RGBA
+## A decode gives interleaved 8-bit samples, row after row, in the `pixels` of a
+## `JpegPicture` or in a buffer the caller owns. They are RGB unless `JpegOptions.output` asks for grey, RGBA
 ## (alpha 255), CMYK or the components as stored (`joStored`, chroma upsampled
 ## to full size, no colour conversion).
 ## In a partly decoded picture the alpha of the filled MCUs is
@@ -175,7 +177,7 @@
 import
   ./nimJPEGio/[
     decoder, decoderstate, encodeoptions, encoder, files, markers, metadata, orient,
-    segmentbuild, segmentwalk, types, writefile,
+    picture, segmentbuild, segmentwalk, types, writefile,
   ]
 
 export

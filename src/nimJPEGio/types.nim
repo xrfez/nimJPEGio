@@ -213,6 +213,7 @@ type
     info*: JpegInfo ## source metadata, including after `upright`
     width*, height*, channels*: int ## dimensions and channels of `pixels`
     orientation*: int ## turn still to apply (1: upright, 0: unavailable)
+    output*: JpegOutput ## layout of `pixels`, as asked for in the options
     pixels*: seq[byte] ## interleaved samples in packed rows, empty without a picture
 
   JpegTables* = object
@@ -254,6 +255,15 @@ func describe*(s: JpegStatus): string =
 func ok*(r: JpegResult): bool {.inline.} =
   ## True for `jsOk`, including a successful header peek or an incomplete progressive script.
   r.status == jsOk
+
+func ok*(status: JpegStatus): bool {.inline.} =
+  ## True for `jsOk`.
+  status == jsOk
+
+func ok*(picture: JpegPicture): bool {.inline.} =
+  ## True for `jsOk`. A picture that is not ok may still have pixels, for
+  ## example from a cut or damaged file.
+  picture.status == jsOk
 
 func outputChannels*(info: JpegInfo, output: JpegOutput): int =
   ## Samples per pixel of `output` for this stream, 0 when the combination is

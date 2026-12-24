@@ -323,6 +323,38 @@ Returns the picture in display order with orientation 1. Orientations 5..8 swap 
 
 Raises nothing.
 
+## nimJPEGio/picture
+
+### `decodeJpeg`
+
+```nim fragment
+proc decodeJpeg(data: openArray[byte]; opts = JpegOptions()): JpegPicture
+```
+
+Decodes a whole JPEG file or stream that carries its own tables into new pixels, in its stored orientation. The output is RGB unless `opts.output` says otherwise. Never raises: check the picture with `ok`. A damaged or cut stream can give a partial picture that is not `ok` but has pixels. A picture whose decode wrote nothing has an empty `pixels` that holds no memory. The pixels take at most `opts.maxSamples` bytes.
+
+Raises nothing.
+
+### `decodeJpeg`
+
+```nim fragment
+proc decodeJpeg(data: string; opts = JpegOptions()): JpegPicture
+```
+
+Decodes the bytes held in a string, such as the result of `readFile`. The string is not copied.
+
+Raises nothing.
+
+### `peekJpeg`
+
+```nim fragment
+proc peekJpeg(data: string; opts = JpegOptions()): JpegResult
+```
+
+Peeks at the bytes held in a string; see the `openArray[byte]` overload.
+
+Raises nothing.
+
 ## nimJPEGio/segmentbuild
 
 ### `addSegment`
@@ -649,6 +681,7 @@ JpegPicture = object
   info*: JpegInfo            ## source metadata, including after `upright`
   width*, height*, channels*: int ## dimensions and channels of `pixels`
   orientation*: int          ## turn still to apply (1: upright, 0: unavailable)
+  output*: JpegOutput        ## layout of `pixels`, as asked for in the options
   pixels*: seq[byte]         ## interleaved samples in packed rows, empty without a picture
 ```
 
@@ -679,6 +712,26 @@ func ok(r: JpegResult): bool
 ```
 
 True for `jsOk`, including a successful header peek or an incomplete progressive script.
+
+Raises nothing.
+
+### `ok`
+
+```nim fragment
+func ok(status: JpegStatus): bool
+```
+
+True for `jsOk`.
+
+Raises nothing.
+
+### `ok`
+
+```nim fragment
+func ok(picture: JpegPicture): bool
+```
+
+True for `jsOk`. A picture that is not ok may still have pixels, for example from a cut or damaged file.
 
 Raises nothing.
 

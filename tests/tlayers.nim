@@ -18,7 +18,7 @@ const
   Shared = ["types", "tables", "dctconsts", "segmentwalk", "segmentbuild", "orient"]
   Readers = [
     "bitreader", "blocks", "colour", "decoder", "decoderstate", "exif", "files", "idct",
-    "layout", "markers", "metadata", "output", "progressive", "reducedidct",
+    "layout", "markers", "metadata", "output", "picture", "progressive", "reducedidct",
     "scanheader", "sequential", "upsampling",
   ]
   #!fmt: off

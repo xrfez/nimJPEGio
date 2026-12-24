@@ -127,6 +127,7 @@ func upright*(picture: JpegPicture): JpegPicture =
       height: picture.height,
       channels: picture.channels,
       orientation: 1,
+      output: picture.output,
       pixels: newSeq[byte](size),
     )
     turnPixels(
