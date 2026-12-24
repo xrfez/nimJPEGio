@@ -116,3 +116,6 @@ beside them. `-d:jpegChecked` turns the checks back on.
   `tests/utils/jpegprobe.nim`. The probe checks segment ranges and is shared by the libFuzzer
   target `tests/fuzz/fjpeg.nim`.
 - `tests/treadme.nim`: compiles and runs the README's example.
+
+## Benchmark
+`bench/bench.nim` times decoding and encoding on pictures it makes in memory; `bench/README.md` says how to read it.

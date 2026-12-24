@@ -1,0 +1,52 @@
+# Benchmark
+
+Times decoding and encoding. From the repository's root:
+
+    nim r -d:release bench/bench.nim
+
+All cases take under a minute. To run some of them, give texts their names hold
+(a case runs if its name holds any of them), either as arguments or with `-d:only`:
+
+    nim r -d:release bench/bench.nim prog-420 tiles
+    nim r -d:release -d:only:encode bench/bench.nim
+
+The pictures are made in memory, the same on every run: a sawtooth gradient with a
+little noise, at JPEG quality 85. No file is read. Progressive streams come from the
+test encoder in `tests/utils/jpegwrite.nim`, the rest from `encodeJpeg`.
+
+## The cases
+
+| Name | What one call does |
+|------|--------------------|
+| `decode-<seq or prog>-<444, 420 or grey>-<scale>` | decodes a 2048 x 2048 picture to RGB (grey for a grey one) at `full`, `half`, `quarter` or `eighth` size, with a reused decoder |
+| `encode-<444 or 420>-<optimised or standard>` | encodes 2048 x 2048 RGB pixels with either choice of Huffman tables, with a reused encoder |
+| `tiles-decode-420`, `tiles-encode-420` | decodes or encodes 64 tiles of 256 x 256 RGB pixels, one after the other, with one decoder or encoder |
+
+## A line
+
+    decode-seq-420-half         2.690 ns/sample     371.8 Msample/s  spread   3.3%
+
+A sample is one component of one pixel of the full-size picture: a 2048 x 2048 RGB
+picture has 12,582,912. A reduced decode counts the same samples, so the scales of a
+picture compare by the time they take for it.
+
+After an unmeasured warm-up, a case is timed in 7 rounds of about 0.1 s each (at
+least one call a round). The line shows the median round, as nanoseconds a sample and
+megasamples a second, and the spread: the slowest round less the fastest, as a
+percentage of the median. A large spread means the machine was disturbed; run the case
+again.
+
+## Comparing
+
+Numbers from two machines cannot be compared. Neither can numbers from different Nim
+or C compilers or build flags.
+
+To compare two versions of the library, build one program from each with the same
+command, on the same machine:
+
+    nim c -d:release -o:bin/bench-old bench/bench.nim    # in a checkout of the old one
+    nim c -d:release -o:bin/bench-new bench/bench.nim    # in a checkout of the new one
+
+Use the same `bench/` directory for both (copy it into the old checkout if it differs
+or is missing). Run the two programs in turn, several times, with nothing else busy. A
+difference smaller than what two runs of one program show is not a result.
