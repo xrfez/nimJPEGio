@@ -1,5 +1,5 @@
 # A minimal build-and-test environment for nimJPEGio: what its CI uses, nothing more.
-# Ubuntu 24.04, gcc and clang (`nim asan` uses clang), Nim with its bundled atlas and nimble, and nph.
+# Ubuntu 24.04, gcc, clang, Valgrind, Nim with its bundled atlas and nimble, and nph.
 # See README.md in this folder. tests/tcontainer.nim keeps it in step with .github/workflows/ci.yml.
 FROM ubuntu:24.04
 
@@ -11,7 +11,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends \
-      build-essential ca-certificates curl git xz-utils clang libclang-rt-18-dev python3 \
+      build-essential ca-certificates curl git xz-utils clang libclang-rt-18-dev python3 valgrind \
  && rm -rf /var/lib/apt/lists/*
 
 # Nim from nim-lang.org's release archive (x86-64 or arm64).

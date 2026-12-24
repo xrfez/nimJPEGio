@@ -65,6 +65,8 @@ jobs:
           docker cp "$GITHUB_WORKSPACE/." dev:/work
           docker exec -u 0 dev chown -R dev:dev /work
           docker exec -w /work dev bash -c "nim depsSync && nim test"
+      - name: Count JPEG instructions
+        run: docker exec -e XDG_CACHE_HOME=/work/.nimcache -w /work dev nim count
 
   windows-tests:
     if: ${{ !github.event.repository.private }}   # free on public repositories only

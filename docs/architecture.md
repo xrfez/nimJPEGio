@@ -231,4 +231,5 @@ beside them. `-d:jpegChecked` turns the checks back on.
 `bench/bench.nim` times decoding and encoding on pictures it makes in memory, with an optional
 libjpeg-turbo comparison described in `bench/README.md`.
 `nim count` measures instructions per sample for warmed calls in the release and x86-64-v3
-builds. See the [benchmark guide](../bench/README.md#counting-instructions).
+builds and compares them with the accepted counts for the same GCC and Nim versions.
+See the [benchmark guide](../bench/README.md#counting-instructions).

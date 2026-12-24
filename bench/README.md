@@ -91,3 +91,14 @@ JPEG byte. If the libjpeg-turbo memory API is available, the line includes
 its instructions per sample and the ratio of nimJPEGio to libjpeg-turbo.
 Set `LIBJPEG` to choose a compatible library. A dash marks an unavailable
 comparison.
+
+`bench/counts.txt` records both builds with their GCC, Nim and Valgrind versions.
+With matching GCC and Nim versions, `nim count` exits with status 1 if any case
+uses over 3% more instructions or produces a different output hash. A drop of
+over 3% suggests accepting the new count. Other GCC or Nim versions print the
+measurements and skip the comparison. Libjpeg-turbo numbers are for reference.
+
+Run `nim count -- --accept` to replace the accepted counts for all cases. The
+first `--` passes the flag through Nim's command line parser. To establish a
+baseline for CI, run the same command inside the Ubuntu dev container from a
+checkout of the revision to accept, then commit its `bench/counts.txt`.

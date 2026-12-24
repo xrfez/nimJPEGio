@@ -53,15 +53,20 @@ task count, "Count JPEG instructions under Callgrind (Linux x86-64-v3)":
   var seen = false
   for i in 1 .. paramCount():
     if seen:
-      args.add " " & quoteShell(paramStr(i))
+      if paramStr(i) != "--":
+        args.add " " & quoteShell(paramStr(i))
     elif paramStr(i) == "count":
       seen = true
-  let flags = "c --hints:off --cc:gcc -d:release --debuginfo:on --linedir:on "
+  # Object files may have been built by another GCC, for example outside a container.
+  let flags = "c -f --hints:off --cc:gcc -d:release --debuginfo:on --linedir:on "
   selfExec flags &
     "--nimcache:bin/count-cache/release -o:bin/count-release bench/count.nim"
   selfExec flags & "--nimcache:bin/count-cache/v3 --passC:-march=x86-64-v3 " &
     "-o:bin/count-v3 bench/count.nim"
-  exec "bin/count-release" & args
+  try:
+    exec "bin/count-release" & args
+  except OSError:
+    quit 1
 
 task fmt, "Format every Nim file with nph (only when no one is editing them)":
   exec "nph src tests tools"

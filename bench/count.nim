@@ -1,6 +1,8 @@
 ## Counts instructions of warmed JPEG operations under Callgrind. See bench/README.md.
+## A redundant loop in the YCbCr-to-RGB conversion trips the instruction limit with
+## unchanged output. Editing an accepted hash also fails at an unchanged count.
 
-import std/[os, osproc, streams, strformat, strutils, tempfiles]
+import std/[os, osproc, streams, strformat, strutils, tables, tempfiles]
 import nimJPEGio
 import ./libjpeg
 import ../tests/utils/jpegwrite
@@ -34,6 +36,8 @@ const
   Quality = 85
   ParallelCases = 4
   FnvOffset = 0xcbf29ce484222325'u64
+  Baseline = "bench/counts.txt"
+  Columns = "case build Ir Ir/sample libjpeg-Ir/sample ratio output-hash"
   Cases = [
     Case(name: "decode-seq-420"),
     Case(name: "decode-seq-444", sampling: jss444),
@@ -247,7 +251,45 @@ proc measureBatch(jobs: openArray[Job], scratch: string): seq[string] =
   for i, job in jobs:
     result.add collect(job, processes[i], scratch / (job.name & "-" & job.build))
 
-proc count(filter: string) =
+proc version(command: string): string =
+  let (output, code) = execCmdEx(command)
+  if code != 0:
+    raise newException(IOError, command & " failed\n" & output)
+  result = output.strip()
+
+proc reading(line: string): tuple[key: string, value: tuple[ir: int64, hash: string]] =
+  let fields = line.splitWhitespace()
+  if fields.len != 7:
+    raise newException(ValueError, "Invalid count row " & line)
+  result = (fields[0] & " " & fields[1], (parseBiggestInt(fields[2]), fields[6]))
+
+proc compare(compiler: string, rows: seq[string]): bool =
+  let saved = readFile(Baseline).splitLines()
+  doAssert saved[0].startsWith("# gcc "), Baseline & " has no compiler versions"
+  result = true
+  if saved[0] != compiler:
+    echo "Skipping comparison for a different GCC or Nim version. Accepted ",
+      saved[0], ", measured ", compiler
+  else:
+    var accepted: Table[string, tuple[ir: int64, hash: string]]
+    for line in saved:
+      if line.len > 0 and not line.startsWith("#"):
+        let (key, value) = reading(line)
+        accepted[key] = value
+    for line in rows:
+      let
+        (key, actual) = reading(line)
+        expected = accepted[key]
+        more = actual.ir * 100 > expected.ir * 103
+        changed = actual.hash != expected.hash
+        numbers = &"{key} Ir {expected.ir} -> {actual.ir}, hash {expected.hash} -> {actual.hash}"
+      if more or changed:
+        stderr.writeLine "FAIL ", numbers
+        result = false
+      elif actual.ir * 100 < expected.ir * 97:
+        echo numbers, " (over 3% fewer instructions, consider accepting)"
+
+proc count(filter: string, accept: bool): bool =
   let here = getAppDir()
   var jobs: seq[Job]
   for c in Cases:
@@ -262,26 +304,46 @@ proc count(filter: string) =
   for c in Cases:
     if filter in c.name and not c.encode:
       writePictures(c, scratch)
-  echo "case build Ir Ir/sample libjpeg-Ir/sample ratio output-hash"
+  let
+    gcc = version("gcc -dumpfullversion")
+    compiler = &"# gcc {gcc} nim {NimVersion}"
+    valgrind = "# " & version("valgrind --version")
+  echo compiler
+  echo valgrind
+  echo Columns
+  var rows: seq[string]
   for first in countup(0, jobs.high, ParallelCases):
     let last = min(first + ParallelCases - 1, jobs.high)
     for line in measureBatch(jobs.toOpenArray(first, last), scratch):
       echo line
+      rows.add line
+  if accept:
+    let newBaseline = scratch / "counts.txt"
+    writeFile(
+      newBaseline,
+      @[compiler, valgrind, "# " & Columns].join("\n") & "\n" & rows.join("\n") & "\n",
+    )
+    moveFile(newBaseline, Baseline)
+    echo "Accepted ", Baseline
+    result = true
+  else:
+    result = compare(compiler, rows)
 
 when isMainModule:
   let args = commandLineParams()
   try:
-    case args.len
-    of 0:
-      count("")
-    of 1:
-      count(args[0])
-    of 3:
-      if args[0] == "--measure":
-        measure(args[1], args[2])
-      else:
-        quit "Usage: nim count [NAME]"
+    if args.len == 3 and args[0] == "--measure":
+      measure(args[1], args[2])
+    elif args.len <= 1:
+      let
+        arg =
+          if args.len == 0:
+            ""
+          else:
+            args[0]
+        accept = arg == "--accept"
+      quit ord(not count(if accept: "" else: arg, accept))
     else:
-      quit "Usage: nim count [NAME]"
+      quit "Run nim count [NAME | -- --accept]"
   except CatchableError as error:
     quit error.msg
