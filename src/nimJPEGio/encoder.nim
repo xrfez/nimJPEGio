@@ -484,7 +484,7 @@ proc encodeJpeg*(
   ## All pixels are read before `dst` grows, so they may be a view of `dst`.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides
   ## or a nonzero stride shorter than a row, `jsBufferSize` for input of the
-  ## wrong length (see below),
+  ## wrong length (see above),
   ## `jsTooLarge` for sides above 65535 or sizes that cannot fit in an int,
   ## and `jsBadColour` for unsupported layouts or stored colour models.
   var p: EncodePlan

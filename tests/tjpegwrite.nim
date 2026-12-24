@@ -14,8 +14,8 @@
 ## Restored the RGB and CMYK refusal, admitted YCCK, wrote JFIF in place of
 ## Adobe and changed the Adobe transform. Forced RGB conversion, skipped
 ## copying CMYK, used a second table slot, forced each CMYK polarity and
-## inverted abbreviated CMYK under jiAuto. Took a longer packed buffer. Counted only three CMYK blocks per
-## MCU in the output reserve.
+## inverted abbreviated CMYK under jiAuto. Took a longer packed buffer. Counted only three CMYK
+## blocks per MCU in the output reserve.
 ## Removed each of the three bounds in transformRow and read one sample too far.
 
 import std/[assertions, os, osproc, random, strutils]

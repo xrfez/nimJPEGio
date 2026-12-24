@@ -9,6 +9,7 @@
 ## Skipped each byte-output room check, batched short tails and FF bytes, delayed
 ## a full word, flushed an empty tail and kept a bit from a zero-length input.
 ## Left the reserve one byte short and omitted queued bytes from block and restart room.
+## Removed the mask of already written bits in flushBits.
 
 import std/[assertions, importutils, random]
 import nimJPEGio except addSegment
@@ -555,6 +556,27 @@ block bufferedRestart:
   writer.finish(dst)
   doAssert dst == @[0xA7'u8, 0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0xD0],
     "restart with a full stuffed tail and one byte short"
+
+block flushAfterFullWord:
+  # Forty one-bits leave one byte waiting after the first four are written.
+  let entropy = @[0xFF'u8, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0]
+
+  block restart:
+    let expected = entropy & @[0xFF'u8, 0xD0]
+    var writer = initBitWriter([])
+    var dst = newSeq[byte](expected.len)
+    writer.putBits(dst, 0x7FF_FFFF, 27)
+    writer.putBits(dst, 0x1FFF, 13)
+    writer.writeRestart(dst, 0)
+    doAssert dst == expected, "stuffed tail after a full word at restart"
+
+  block finish:
+    var writer = initBitWriter([])
+    var dst = newSeq[byte](entropy.len)
+    writer.putBits(dst, 0x7FF_FFFF, 27)
+    writer.putBits(dst, 0x1FFF, 13)
+    writer.finish(dst)
+    doAssert dst == entropy, "stuffed tail after a full word at finish"
 
 proc writeCoefficient(w: var ReferenceWriter, table: HuffCodes, value, run: int) =
   var magnitude = abs(value)
