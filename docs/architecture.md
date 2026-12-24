@@ -7,7 +7,7 @@ How the code is laid out and why. Keep it true: change it in the same commit as 
 Internal modules live under `src/nimJPEGio/`. The imports below list internal modules.
 
 - `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `layout`, `markers`, `output`, `progressive`, `sequential`, and `types`.
-- `types` defines the API data types and shared decoder state. It has no decoder imports.
+- `types` defines the API data types, encoder options and shared decoder state. It has no decoder imports.
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
 - `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
 - `markers` walks segments and reads frame headers and standalone tables. Imports `layout`, `tables` and `types`.
@@ -19,7 +19,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `input` splits grey, RGB, RGBA and CMYK pixels into padded rows, with optional RGB to YCbCr conversion or CMYK inversion. It has no decoder imports.
 - `downsampling` averages horizontal pairs or 2x2 boxes of padded chroma samples. It has no decoder imports.
 - `fdct` transforms level-shifted 8x8 blocks into natural-order coefficients scaled by eight. Imports `dctconsts`.
-- `quant` uses precomputed reciprocals to quantise these coefficients in zigzag order, rounding ties away from zero. Imports `tables`.
+- `quant` holds the Annex K quantisation tables, scales them to libjpeg quality, and uses precomputed reciprocals to quantise these coefficients in zigzag order, rounding ties away from zero. Imports `tables`.
+- `segments` writes baseline JPEG headers and tables-only streams. Imports `huffcode`, `quant`, `scanwriter`, `tables`, and `types`.
 - `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
 - `reducedidct` transforms an 8x8 block of dequantised coefficients directly into 4x4, 2x2 or 1x1 samples. It has no decoder imports.
 - `blocks` reads sequential and progressive coefficients from the entropy stream. Imports `bitreader`, `tables`, and `types`.
@@ -28,6 +29,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `upsampling` scales component planes to rows at the selected output width. Imports `types`.
 - `colour` converts rows between colour models. It has no decoder imports.
 - `output` writes rows to the caller's buffer and fills damaged regions. Imports `colour`, `types`, and `upsampling`.
+
+Writer modules can import other writer modules, `types`, `tables`, `dctconsts`,
+and the standard library. Reader modules do not import writer modules.
 
 ## Reduced decoding
 
@@ -69,6 +73,9 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegentropy.nim` checks Annex K codes, bit packing, stuffing and restart markers,
   and round-trips sequential scans while comparing counted and emitted symbols.
 - `tests/tjpeghuffopt.nim` checks Huffman tie order, length limiting, prefix codes and bit costs.
+- `tests/tjpegsegments.nim` checks quantisation steps, header bytes and metadata, and
+  decoding abbreviated pictures with a separate tables stream.
+- `tests/tlayers.nim` checks imports between reader and writer modules.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,

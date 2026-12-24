@@ -257,7 +257,7 @@ block large420:
   doAssert dense.status == jsOk, "exact dense progressive cap"
   doAssert planLayout(
     progressive, 3, jscEighth, JpegOptions(maxSamples: DenseSamples - 1)
-  ) == JpegLayout(status: jsTooLarge), "one sample below the dense cap"
+  ) == FramePlan(status: jsTooLarge), "one sample below the dense cap"
   doAssert planLayout(progressive, 3, jscFull, Unlimited, 1).status == jsOk,
     "full scale skips reduced caps"
 
