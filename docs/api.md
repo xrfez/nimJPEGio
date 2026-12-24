@@ -331,7 +331,7 @@ Raises nothing.
 proc decodeJpeg(data: openArray[byte]; opts = JpegOptions()): JpegPicture
 ```
 
-Decodes a whole JPEG file or stream that carries its own tables into new pixels, in its stored orientation. The output is RGB unless `opts.output` says otherwise. Never raises: check the picture with `ok`. A damaged or cut stream can give a partial picture that is not `ok` but has pixels. A picture whose decode wrote nothing has an empty `pixels` that holds no memory. The pixels take at most `opts.maxSamples` bytes.
+Decodes a whole JPEG file or stream that carries its own tables into new pixels, in its stored orientation. The output is RGB unless `opts.output` says otherwise. Never raises: check the picture with `ok`. A damaged or cut stream can give a partial picture that is not `ok` but has pixels. A picture whose decode wrote nothing has an empty `pixels` that holds no memory. The pixels take at most `opts.maxSamples` bytes, and the decode needs working memory beside them. Running out of memory ends the program: lower the limits in `opts` for files from strangers.
 
 Raises nothing.
 
@@ -341,7 +341,7 @@ Raises nothing.
 proc decodeJpeg(data: string; opts = JpegOptions()): JpegPicture
 ```
 
-Decodes the bytes held in a string, such as the result of `readFile`. The string is not copied.
+Decodes the bytes held in a string, such as the result of `readFile`. The string is not copied. It is the file's contents, not its path: use `readJpeg` for a path.
 
 Raises nothing.
 
@@ -351,7 +351,7 @@ Raises nothing.
 proc peekJpeg(data: string; opts = JpegOptions()): JpegResult
 ```
 
-Peeks at the bytes held in a string; see the `openArray[byte]` overload.
+Peeks at the bytes held in a string, not at a path; see the `openArray[byte]` overload.
 
 Raises nothing.
 

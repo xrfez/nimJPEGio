@@ -24,7 +24,8 @@ else:
 ## Decode bytes you already have
 
 `decodeJpeg` takes a `seq[byte]`, an array, a view or a string, from a socket, a
-database or another file format. It never raises. This example makes the bytes
+database or another file format. It takes the contents of a file, not its path, and
+never raises. This example makes the bytes
 in memory and reads them back.
 
 ```nim

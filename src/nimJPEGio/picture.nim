@@ -10,7 +10,9 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
   ## says otherwise. Never raises: check the picture with `ok`. A damaged or cut
   ## stream can give a partial picture that is not `ok` but has pixels.
   ## A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
-  ## The pixels take at most `opts.maxSamples` bytes.
+  ## The pixels take at most `opts.maxSamples` bytes, and the decode needs working
+  ## memory beside them. Running out of memory ends the program: lower the limits in
+  ## `opts` for files from strangers.
   result = JpegPicture(output: opts.output)
   var dec: JpegDecoder
   var decoded = decodeJpeg(dec, data, result.pixels, opts)
@@ -30,9 +32,11 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
 
 proc decodeJpeg*(data: string, opts = JpegOptions()): JpegPicture =
   ## Decodes the bytes held in a string, such as the result of `readFile`.
-  ## The string is not copied.
+  ## The string is not copied. It is the file's contents, not its path: use
+  ## `readJpeg` for a path.
   decodeJpeg(data.toOpenArrayByte(0, data.high), opts)
 
 proc peekJpeg*(data: string, opts = JpegOptions()): JpegResult =
-  ## Peeks at the bytes held in a string; see the `openArray[byte]` overload.
+  ## Peeks at the bytes held in a string, not at a path; see the `openArray[byte]`
+  ## overload.
   peekJpeg(data.toOpenArrayByte(0, data.high), opts)
