@@ -172,7 +172,11 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegmetabuild.nim` checks append order, size and marker limits, metadata readback,
   and rejection of malformed segment framing.
 - `tests/tjpegmetawrite.nim` checks JFIF density and metadata readback, marker order,
-  unchanged pixels, and refusals through the image and tables writers.
+  unchanged pixels, refusals through the image and tables writers, and metadata
+  copied from one JPEG to another through the public API.
+- `tests/tjpegcopy.nim` checks `copySegments`: selection, byte preservation, framing
+  and size limits.
+- `tests/tjpegorientset.nim` checks `setOrientation` on readable and damaged EXIF.
 - `tests/tjpegparity.nim` compares 1,500 streams with `tests/data/jpeg/parity.txt`
   to catch changes in decode status, image metadata or output bytes.
 - `tests/tfuzzjpeg.nim` checks that decoder internals stay private. It runs generated
@@ -183,7 +187,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
   `tests/utils/encodeprobe.nim`, which the libFuzzer target `tests/fuzz/fencode.nim` shares:
   refusals and their statuses, round trips, encoder reuse, pixels viewing the output,
   Huffman choices and shared tables.
-- `tests/treadme.nim`: compiles and runs the README's example.
+- `tests/treadme.nim`: compiles and runs the README's examples.
 
 ## Benchmark
 `bench/bench.nim` times decoding and encoding on pictures it makes in memory, with an optional

@@ -1,7 +1,9 @@
 ## Checks EXIF orientation updates, reader agreement and byte preservation.
 ## Removing the segment, TIFF, IFD0 and entry checks individually caused failures.
 ## Changing first-segment or first-tag precedence, byte order, value width,
-## or skipping the write also caused failures.
+## or skipping the write also caused failures. Bounding the Exif segment by the
+## end of the block instead of its own end failed on a cut segment with a comment
+## after it.
 
 import std/[assertions, os, random]
 import nimJPEGio/[exif, segmentbuild, segmentwalk, types]
@@ -152,6 +154,9 @@ block unreadable:
     let single = directory(little, [entry(little, 6)])
     for cut in 0 ..< 22:
       expectUnreadable(single[0 ..< cut], "TIFF cut at " & $cut)
+      let followed = framed(single[0 ..< cut]) & Comment
+      expect(followed, followed, 1, jsOk, "followed cut upright " & $cut)
+      expect(followed, followed, 8, jsBadMetadata, "followed cut rotated " & $cut)
     expectUnreadable(
       header(little, 7) & @[1'u8] & entry(little, 6), "IFD0 below header"
     )

@@ -165,6 +165,48 @@ echo describe(status)  # no problem
 if status == jsOk: writeFile("with-profile.jpg", jpeg)
 ```
 
+To keep a picture's metadata when you write it again, copy it with
+`copySegments`. It takes the EXIF, XMP, ICC profile and comment segments as they
+are. This example turns a picture upright, encodes it at quality 60 and sets the
+copied EXIF orientation to 1. It uses JFIF density when both values are at least
+1 and the unit is known. It swaps the density axes for orientations 5–8. EXIF
+keeps the densities, pixel size and thumbnail of the unturned picture. A copied
+XMP `tiff:Orientation` keeps its value, so a viewer that uses it may turn the
+picture again.
+
+The encoder takes RGB pixels and stores YCbCr. For a grey or CMYK source, omit
+`jkIcc` from the `kinds` argument of `copySegments` to skip its source profile.
+
+```nim
+import nimJPEGio
+
+let picture = readJpeg("camera.jpg")
+if picture.status != jsOk: quit describe(picture.status)
+let turned = upright(picture)
+
+var opts = JpegEncodeOptions(quality: 60)
+var density = picture.info.density
+if picture.info.orientation >= 5: swap(density.x, density.y)
+if density.x >= 1 and density.y >= 1 and density.unit != juUnknown:
+  opts.density = density
+
+let file = readFile("camera.jpg")
+var status = copySegments(file.toOpenArrayByte(0, file.high), opts.segments)
+if status != jsOk: quit describe(status)
+status = setOrientation(opts.segments, 1)  # the pixels are upright now
+if status != jsOk: quit describe(status)
+
+var jpeg: seq[byte]
+status = encodeJpeg(turned.pixels, turned.width, turned.height, jpeg, opts)
+if status != jsOk: quit describe(status)
+writeFile("upright.jpg", jpeg)
+# A 24 by 16 picture with orientation 6 and JFIF density of 300 x 240 dots per
+# inch prints the following line.
+# 16 x 24 at 240.0 x 300.0: no problem
+echo turned.width, " x ", turned.height, " at ", opts.density.x, " x ",
+  opts.density.y, ": ", describe(status)
+```
+
 For tiles, reuse a `JpegEncoder` per thread. It keeps about two bytes per stored
 sample of the largest picture so far (chroma at its reduced size). After growing
 for a larger picture it can hold up to twice that, and the old store too while
