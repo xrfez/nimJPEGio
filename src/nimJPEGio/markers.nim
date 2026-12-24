@@ -2,7 +2,7 @@
 ## Imports `exif`, `layout`, `segmentwalk`, `tables` and `types`.
 
 import std/importutils
-import ./[exif, layout, segmentwalk, tables, types]
+import ./[decoderstate, exif, layout, segmentwalk, tables, types]
 
 {.push raises: [].}
 

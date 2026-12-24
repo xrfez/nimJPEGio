@@ -3,7 +3,7 @@
 from std/math import round
 from ./tables import Zigzag
 from ./scanwriter import HuffClass, hcDc, hcAc
-import ./[huffcode, quant, segmentbuild, types]
+import ./[encodeoptions, huffcode, quant, segmentbuild, types]
 
 {.push raises: [].}
 

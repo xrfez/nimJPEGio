@@ -2,7 +2,7 @@
 ## the completed blocks. Imports `bitreader`, `blocks`, `idct`, `reducedidct`, `tables`, and `types`.
 
 import std/importutils
-import ./[bitreader, blocks, idct, reducedidct, tables, types]
+import ./[bitreader, blocks, decoderstate, idct, reducedidct, tables, types]
 
 {.push raises: [].}
 

@@ -2,8 +2,8 @@
 
 import
   ./[
-    bitwriter, downsampling, fdct, huffcode, input, progwriter, quant, scanwriter,
-    segments, types,
+    bitwriter, downsampling, encodeoptions, fdct, huffcode, input, progwriter, quant,
+    scanwriter, segments, types,
   ]
 
 {.push raises: [].}

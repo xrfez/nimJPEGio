@@ -9,19 +9,21 @@
 ## decoder reports a forbidden module. Removing `progwriter` from Writers
 ## reports it as unlisted.
 ## Removing `writefile` from Writers reports it as unlisted.
+## Removing `decoderstate` from Readers or `encodeoptions` from Writers reports
+## the omitted module as unlisted.
 
 import std/[assertions, os, strutils]
 
 const
   Shared = ["types", "tables", "dctconsts", "segmentwalk", "segmentbuild", "orient"]
   Readers = [
-    "bitreader", "blocks", "colour", "decoder", "exif", "files", "idct", "layout",
-    "markers", "metadata", "output", "progressive", "reducedidct", "sequential",
-    "upsampling",
+    "bitreader", "blocks", "colour", "decoder", "decoderstate", "exif", "files", "idct",
+    "layout", "markers", "metadata", "output", "progressive", "reducedidct",
+    "sequential", "upsampling",
   ]
   #!fmt: off
   Writers = [
-    "bitwriter", "downsampling", "fdct", "huffcode", "input", "quant", "scanwriter",
+    "bitwriter", "downsampling", "encodeoptions", "fdct", "huffcode", "input", "quant", "scanwriter",
     "segments",
     "encoder", "progwriter", "writefile",
   ]

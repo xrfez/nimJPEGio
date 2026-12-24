@@ -1,4 +1,4 @@
-## `types` defines the API data types, encoder options and shared decoder state. It has no decoder imports.
+## Defines JPEG API types, shared tables and status helpers.
 
 {.push raises: [].}
 
@@ -89,21 +89,6 @@ type
     jiYes ## the four components are stored as 255 minus the ink
     jiNo ## the four components are ink amounts
 
-  JpegLayout* = enum ## Interleaved 8-bit samples, row after row.
-    jlGrey ## one grey sample
-    jlRgb ## red, green, blue
-    jlRgba ## red, green, blue, alpha (alpha is discarded)
-    jlCmyk ## cyan, magenta, yellow, black ink amounts (0: no ink)
-
-  JpegSubsampling* = enum ## Chroma sampling of a written picture.
-    jss420 ## half width and half height
-    jss422 ## half width and full height
-    jss444 ## full width and height
-
-  JpegHuffman* = enum ## Choice of Huffman tables for baseline encoding.
-    jhOptimised ## tables built from the picture's symbol counts
-    jhStandard ## the standard tables from T.81 Annex K
-
   JpegDensityUnit* = enum ## Unit used for both density axes.
     juNone ## The density ratio gives only the shape of a pixel.
     juInch ## Pixels per inch.
@@ -113,52 +98,6 @@ type
   JpegDensity* = object ## Pixels per unit along the stored image axes.
     x*, y*: float64 ## Zero if the value is unavailable.
     unit*: JpegDensityUnit ## Unit shared by both axes.
-
-  JpegEncodeOptions* {.requiresInit.} = object
-    ## Encode settings. Start with `JpegEncodeOptions()` for RGB input at quality 75.
-    layout*: JpegLayout = jlRgb ## the input sample layout
-    stride*: int = 0
-      ## bytes from one row to the next. 0: tightly packed, and the pixels must be
-      ## exactly the picture. Otherwise a longer buffer is allowed
-    quality*: int = 75 ## libjpeg quality, clamped to 1..100
-    colour*: JpegColour = jcDefault
-      ## stored model; `jcDefault`: grey for `jlGrey`, YCbCr for RGB(A), CMYK for `jlCmyk`.
-      ## `jcRgb` keeps RGB samples. Explicit `jcYcck` writes CMYK with subsampled
-      ## colour for smaller files that print programs can read. For YCCK with
-      ## `sharedTables`, set the reader's `JpegOptions.colour` to `jcYcck`.
-      ## An incompatible model returns `jsBadColour`.
-    subsampling*: JpegSubsampling = jss420
-      ## Sampling of Cb and Cr in YCbCr or YCCK. Y and K stay full size.
-      ## Grey, stored RGB and plain CMYK ignore this option.
-    huffman*: JpegHuffman = jhOptimised
-      ## Huffman table choice for baseline images and tables streams. Ignored
-      ## when encoding a progressive image, which builds its own tables per scan.
-    progressive*: bool = false
-      ## Write libjpeg's default progressive scans. Huffman tables come from
-      ## the picture for each coded scan, regardless of `huffman`.
-      ## Annex K tables lack the symbols for end-of-band runs.
-    restartInterval*: int = 0
-      ## MCUs between restart markers, clamped to 0..65535 (0: none)
-    sharedTables*: bool = false
-      ## Omit APP markers, quantisation tables and any standard Huffman tables.
-      ## Picture-specific Huffman tables stay in the image.
-    inverted*: JpegInverted = jiAuto
-      ## CMYK and YCCK storage. `jiYes` uses 255 minus ink, `jiNo` uses ink
-      ## amounts, and `jiAuto` inverts only when writing the Adobe marker.
-      ## With `jiNo` in a complete stream or `jiYes` with `sharedTables`, pass the
-      ## same value in the reader's `JpegOptions.inverted` for grey or RGB conversion.
-      ## The markers cannot signal those choices. Grey and RGB(A) input ignore it.
-    density*: JpegDensity = JpegDensity(x: 1, y: 1, unit: juNone)
-      ## JFIF density, rounded to whole numbers. Both sides must be finite and
-      ## round to 1..65535, and the unit must be known. Stored RGB, CMYK, YCCK
-      ## and `sharedTables` require the default (unitless 1 by 1).
-      ## Store the density of RGB, CMYK and YCCK pictures in EXIF (`addExif`).
-    segments*: seq[byte] = @[]
-      ## Complete APPn and COM segments in file order. Build directly in
-      ## `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile`
-      ## or `addComment`, or copy them with `copySegments`. Malformed segments,
-      ## JFIF and Adobe are refused.
-      ## `sharedTables` requires an empty sequence.
 
   JpegOutput* = enum ## Layout of the interleaved samples produced by decoding.
     joStored ## the components as stored: 1, 3 or 4 samples per pixel
@@ -309,47 +248,6 @@ func describe*(s: JpegStatus): string =
 func ok*(r: JpegResult): bool {.inline.} =
   ## True for `jsOk`, including a successful header peek or an incomplete progressive script.
   r.status == jsOk
-
-type
-  Comp* = object
-    ## One frame component. Its plane is `stride` by `rows`, padded to whole MCUs.
-    id*, h*, v*, tq*: int
-    bw*, bh*: int ## source blocks in a non-interleaved scan
-    gridW*, gridH*: int ## source blocks padded to whole MCUs
-    side*: int ## samples along one side of a transformed block
-    cw*, ch*: int ## visible samples
-    stride*, rows*: int ## padded samples, gridW * side by gridH * side
-    scanned*: bool
-
-  JpegDecoder* = object
-    ## Reusable workspace for decoding pictures one after the other. It grows
-    ## when a decode needs more capacity, for example for a larger picture or a
-    ## progressive picture after decoding only baseline pictures. Use one per thread.
-    tabs: JpegTables
-    info: JpegInfo
-    opts: JpegOptions = JpegOptions()
-    pos: int
-    sosA, sosB: int
-    hasFrame, eoi, sawEoi, started: bool
-    ri: int
-    ncomp, mcusX, mcusY: int
-    outW, outH: int ## picture size in output pixels
-    mcuW, mcuH: int ## one whole MCU in output pixels
-    comps: array[4, Comp]
-    planes: array[4, seq[byte]]
-    done: array[4, seq[bool]]
-    model: JpegColour
-    peeking: bool
-    inverted: bool
-    rows: array[4, seq[byte]]
-    xmaps: array[4, seq[int32]]
-    valid, rowValid: seq[bool]
-    coefs: array[4, seq[int16]] ## progressive: quantised coefficients, zigzag order
-    coefAl: array[4, array[64, int8]]
-      ## progressive: point transform reached, -1 none yet
-    pquant: array[4, array[64, uint16]] ## progressive: quantisation tables as first used
-    pquantSet: array[4, bool]
-    scans: int ## progressive: scans accepted so far
 
 func outputChannels*(info: JpegInfo, output: JpegOutput): int =
   ## Samples per pixel of `output` for this stream, 0 when the combination is

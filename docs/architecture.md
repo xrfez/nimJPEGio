@@ -7,15 +7,20 @@ How the code is laid out and why. Keep it true: change it in the same commit as 
 Internal modules live under `src/nimJPEGio/`. The imports below list internal modules.
 
 - `src/nimJPEGio.nim` holds the public module documentation and re-exports the API.
-  Imports `decoder`, `encoder`, `files`, `markers`, `metadata`, `orient`,
-  `segmentbuild`, `segmentwalk`, `types`, and `writefile`.
-- `types` defines the API data types, encoder options, shared decoder state, and the status
-  helpers `describe` and `ok`. Construct settings with `JpegOptions()` or
-  `JpegEncodeOptions()` to initialize their defaults. A bare `var dec: JpegDecoder`
-  still works because its options field has an initializer. Each decode resets it.
+  Imports `decoder`, `decoderstate`, `encodeoptions`, `encoder`, `files`, `markers`,
+  `metadata`, `orient`, `segmentbuild`, `segmentwalk`, `types`, and `writefile`.
+- `types` defines the shared tables, colour, status and metadata types, as well as
+  the decode options and results. It provides the status helpers `describe` and `ok`.
+  Construct decode settings with `JpegOptions()` to initialize their defaults.
+- `decoderstate` defines the reader's `Comp` and `JpegDecoder` types. A bare
+  `var dec: JpegDecoder` works because its options field has an initializer.
+  Each decode resets the options. Imports `types`.
+- `encodeoptions` defines the writer's input layout, chroma sampling, Huffman mode
+  and options. Construct write settings with `JpegEncodeOptions()` to initialize
+  their defaults. Imports `types`.
 - `decoder` peeks at headers, drives sequential and progressive decoding, and provides the
-  output size and pixel density helpers. Imports `layout`, `markers`, `output`, `progressive`,
-  `segmentwalk`, `sequential`, and `types`.
+  output size and pixel density helpers. Imports `decoderstate`, `layout`, `markers`, `output`,
+  `progressive`, `segmentwalk`, `sequential`, and `types`.
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
 - `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
 - `segmentwalk` finds markers and checks segment lengths for image headers and standalone tables.
@@ -35,16 +40,17 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `markers` interprets frame headers, metadata and standalone tables. It keeps JFIF
   density from the last complete JFIF header and EXIF facts from the first EXIF
   segment, along with ICC and XMP presence. These facts are final at the first scan.
-  Imports `exif`, `layout`, `segmentwalk`, `tables` and `types`.
+  Imports `decoderstate`, `exif`, `layout`, `segmentwalk`, `tables` and `types`.
 - `exif` reads orientation, both resolutions and the unit from TIFF IFD0 in either
   byte order and reports readable facts from damaged directories. Imports `types`.
 - `metadata` joins ICC profile chunks and copies selected APPn and COM segments before
   the first scan or EOI. Imports `segmentwalk` and `types`.
 - `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
 - `files` reads a path in growing chunks with a byte limit and an EOF probe. It provides
-  `readJpeg`, which passes the resulting bytes to the decoder. Imports `decoder` and `types`.
+  `readJpeg`, which passes the resulting bytes to the decoder. Imports `decoder`, `decoderstate`
+  and `types`.
 - `writefile` provides `writeJpeg`, which encodes in memory before opening a file
-  for unbuffered output. Imports `encoder` and `types`.
+  for unbuffered output. Imports `encodeoptions`, `encoder` and `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
   It also builds optimal specifications from symbol counts.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
@@ -83,19 +89,22 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   requires default density and empty segments, omits APP markers and quantisation
   tables, and carries only picture-specific Huffman tables. Automatic CMYK and
   YCCK inversion follows the Adobe marker.
-  Imports `bitwriter`, `downsampling`, `fdct`,
+  Imports `bitwriter`, `downsampling`, `encodeoptions`, `fdct`,
   `huffcode`, `input`, `progwriter`, `quant`, `scanwriter`, `segments` and `types`.
 - `segments` checks metadata options for both writers and writes baseline and progressive headers
-  and tables-only streams. Imports `huffcode`, `quant`, `scanwriter`, `segmentbuild`,
+  and tables-only streams. Imports `encodeoptions`, `huffcode`, `quant`, `scanwriter`, `segmentbuild`,
   `tables`, and `types`.
 - `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
 - `reducedidct` transforms an 8x8 block of dequantised coefficients directly into 4x4, 2x2 or 1x1 samples. It has no decoder imports.
 - `blocks` reads sequential and progressive coefficients from the entropy stream. Imports `bitreader`, `tables`, and `types`.
-- `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`, `idct`, `reducedidct`, and `types`.
-- `progressive` validates scan scripts, assembles coefficient planes, and transforms the completed blocks. Imports `bitreader`, `blocks`, `idct`, `reducedidct`, `tables`, and `types`.
-- `upsampling` scales component planes to rows at the selected output width. Imports `types`.
+- `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`,
+  `decoderstate`, `idct`, `reducedidct`, and `types`.
+- `progressive` validates scan scripts, assembles coefficient planes, and transforms the completed
+  blocks. Imports `bitreader`, `blocks`, `decoderstate`, `idct`, `reducedidct`, `tables`, and `types`.
+- `upsampling` scales component planes to rows at the selected output width. Imports `decoderstate`.
 - `colour` converts rows between colour models. It has no decoder imports.
-- `output` writes rows to the caller's buffer and fills damaged regions. Imports `colour`, `types`, and `upsampling`.
+- `output` writes rows to the caller's buffer and fills damaged regions. Imports `colour`,
+  `decoderstate`, `types`, and `upsampling`.
 
 Reader and writer modules can import their own layer, shared modules and the
 standard library. The shared modules are `types`, `tables`, `dctconsts`,

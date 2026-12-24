@@ -2,7 +2,7 @@
 ## `idct`, `reducedidct`, and `types`.
 
 import std/importutils
-import ./[bitreader, blocks, idct, reducedidct, types]
+import ./[bitreader, blocks, decoderstate, idct, reducedidct, types]
 
 {.push raises: [].}
 

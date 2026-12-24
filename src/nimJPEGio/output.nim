@@ -2,7 +2,7 @@
 ## Imports `colour`, `types`, and `upsampling`.
 
 import std/importutils
-import ./[colour, types, upsampling]
+import ./[colour, decoderstate, types, upsampling]
 
 {.push raises: [].}
 

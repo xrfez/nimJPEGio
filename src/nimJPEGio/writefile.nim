@@ -1,7 +1,7 @@
 ## Writes encoded JPEG bytes to a file.
 
 import std/syncio
-import ./[encoder, types]
+import ./[encodeoptions, encoder, types]
 
 proc writeJpeg*(
     path: string,
