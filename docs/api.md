@@ -131,7 +131,7 @@ proc encodeJpeg(enc: var JpegEncoder; pixels: openArray[byte];
                 opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
 ```
 
-Appends a JPEG from grey, RGB, RGBA or CMYK rows. Alpha is discarded. Stored RGB and CMYK use full-size components and Adobe transform 0 in complete streams. CMYK input is ink amounts, with zero meaning no ink. Explicit `colour: jcYcck` subsamples the colour and writes Adobe transform 2 in complete streams. By default both CMYK models use inverted ink when the Adobe marker is present. In 4:2:0, padding below the image repeats the last downsampled chroma row. Baseline uses picture-specific Huffman tables by default. Use `jhStandard` for the Annex K tables without a counting pass. With `progressive`, libjpeg's default script counts and encodes each Huffman-coded scan separately, ignoring `huffman` and reusing the same coefficient store. For a 200 × 150 RGB checkerboard (3 × 5 pixel cells, quality 75, 4:2:0), progressive took 1.40 ms and wrote 16,054 bytes. Optimised baseline took 0.81 ms and wrote 16,403 bytes. Times are medians per image in a Linux x86-64 release build with workspace reuse. With `sharedTables`, supply the decoder with the tables produced by `writeJpegTables` from the same options. The tables depend only on quality, whether the model uses chroma tables, and the Huffman choice. A different quality gives wrong colours that no status reports. Progressive images carry their Huffman tables and share quantisation tables. Restart markers stay in the image. Complete streams write `opts.segments` after JFIF or Adobe and before the quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF. Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault density with stored RGB, CMYK or YCCK, or metadata incompatible with `sharedTables`. All pixels are read before `dst` grows, so they may be a view of `dst`. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or a nonzero stride shorter than a row, `jsBufferSize` for short input, `jsTooLarge` for sides above 65535 or sizes that cannot fit in an int, and `jsBadColour` for unsupported layouts or stored colour models.
+Appends a JPEG from grey, RGB, RGBA or CMYK rows. Alpha is discarded. Stored RGB and CMYK use full-size components and Adobe transform 0 in complete streams. CMYK input is ink amounts, with zero meaning no ink. Explicit `colour: jcYcck` subsamples the colour and writes Adobe transform 2 in complete streams. By default both CMYK models use inverted ink when the Adobe marker is present. In 4:2:0, padding below the image repeats the last downsampled chroma row. Baseline uses picture-specific Huffman tables by default. Use `jhStandard` for the Annex K tables without a counting pass. With `progressive`, libjpeg's default script counts and encodes each Huffman-coded scan separately, ignoring `huffman` and reusing the same coefficient store. DC refinement writes raw bits and needs no Huffman table. For a 200 × 150 RGB checkerboard (3 × 5 pixel cells, quality 75, 4:2:0), progressive took 1.40 ms and wrote 16,054 bytes. Optimised baseline took 0.81 ms and wrote 16,403 bytes. Times are medians per image in a Linux x86-64 release build with workspace reuse. With `sharedTables`, supply the decoder with the tables produced by `writeJpegTables` from the same options. The tables depend only on quality, whether the model uses chroma tables, and the Huffman choice. A different quality gives wrong colours that no status reports. Progressive images carry their Huffman tables and share quantisation tables. Restart markers stay in the image. Complete streams write `opts.segments` after JFIF or Adobe and before the quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF. Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault density with stored RGB, CMYK or YCCK, or metadata incompatible with `sharedTables`. All pixels are read before `dst` grows, so they may be a view of `dst`. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or a nonzero stride shorter than a row, `jsBufferSize` for short input, `jsTooLarge` for sides above 65535 or sizes that cannot fit in an int, and `jsBadColour` for unsupported layouts or stored colour models.
 
 Raises nothing.
 
@@ -165,7 +165,7 @@ proc readJpeg(path: string; opts = JpegOptions(output: joRgb);
               maxBytes = 1 shl 28): JpegPicture
 ```
 
-Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the file cannot be opened or read. The JPEG status accompanies the pixels, including when a damaged scan gives a partial picture. Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`. The default output is RGB. Supplied options replace the default object, so `JpegOptions(scale: jscHalf)` selects half-size stored components. File reads can block. The input buffer's capacity can reach about twice `maxBytes`. Process memory can briefly exceed that as the buffer moves. A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
+Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the file cannot be opened or read. The JPEG status accompanies the pixels, including when a damaged scan gives a partial picture. Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`. The default output is RGB. Supplied options replace the default object, so `JpegOptions(scale: jscHalf)` selects half-size stored components. File reads can block. While reading, the input buffer can use about twice `maxBytes`. Process memory can briefly exceed that as the buffer moves. A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
 
 Raises: IOError.
 
@@ -579,8 +579,9 @@ Decode settings and limits. Start with `JpegOptions()`, including when assigning
 ```nim fragment
 JpegExifState = enum
   jeNone,                   ## No EXIF segment before the first scan.
-  jeRead, ## IFD0 read successfully. Unstated values are zero; an unstated unit is
-           ## inch, also in a damaged block.
+  jeRead, ## IFD0 read successfully. Unstated numeric values are zero. The unit
+           ## defaults to inch when the directory count is readable and there is no
+           ## complete unit entry. If the count itself is cut short, the unit is `juNone`.
   jeDamaged                  ## Broken directory or value. Readable facts are still reported.
 ```
 
@@ -607,8 +608,9 @@ JpegInfo = object
                         ## change governs the scans after it and is not reported
   density*: JpegDensity      ## Density from the last JFIF header before the first scan.
   exif*: JpegExifState       ## State of the first EXIF header before the first scan.
-  exifDensity*: JpegDensity ## Density from that EXIF header; an unstated unit is inch, also in a
-                            ## damaged block.
+  exifDensity*: JpegDensity ## Density from that EXIF header. If the directory count is readable and
+                            ## there is no complete unit entry, the unit defaults to inch. If the
+                            ## count itself is cut short, the unit is `juNone`.
   orientation*: int ## EXIF orientation (1..8), or zero if unavailable or invalid.
                     ## Decoding leaves pixels in stored order. Use `orientPixels` or `upright`
                     ## to apply this value. 1 is upright, 2..8 are the EXIF turns and mirrors,

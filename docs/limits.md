@@ -36,11 +36,11 @@
 | `jsBadScan` | A scan header or progressive scan order is invalid, or the scan limit was exceeded. | Raise `maxScans` only for a valid stream that exceeds your chosen limit. Otherwise replace the stream. |
 | `jsNoScan` | The stream has a frame but no image scan. | Check that you have the whole image stream. |
 | `jsNoFrame` | No frame header was found before the stream ended or a scan started. | Verify that the bytes are an image stream. Use `readJpegTables` for a tables-only stream. |
-| `jsArithmetic` | The stream has an arithmetic-coded frame or a DAC (Define Arithmetic Conditioning) marker. | Use a decoder with arithmetic support or obtain a Huffman-coded copy. |
+| `jsArithmetic` | The decoder found an arithmetic-coded frame or a DAC (Define Arithmetic Conditioning) marker before the picture was complete. | Use a decoder with arithmetic support or obtain a Huffman-coded copy. |
 | `jsLossless` | The stream uses lossless JPEG coding. | Use a decoder that supports lossless JPEG. |
-| `jsHierarchical` | The stream has a differential frame or a DHP or EXP marker. | Use a decoder that supports hierarchical JPEG. |
+| `jsHierarchical` | The decoder found a differential frame or a DHP or EXP marker before the picture was complete. | Use a decoder that supports hierarchical JPEG. |
 | `jsPrecision` | The sample precision is other than 8 bits. | Use a decoder that supports that precision. |
-| `jsDnl` | The frame height is zero, or a DNL (Define Number of Lines) marker was found. A DNL marker gives this status even after a nonzero frame height. | Use a decoder with DNL support or obtain a file that stores the height only in its frame header. |
+| `jsDnl` | The frame height is zero, or the decoder found a DNL (Define Number of Lines) marker before the picture was complete. A DNL marker can give this status even when the frame height is nonzero. | Use a decoder with DNL support or obtain a file that stores the height only in its frame header. |
 | `jsComponents` | The frame has a component count other than one, three or four. | Obtain a copy with a supported component layout. |
 | `jsBadSampling` | A sampling factor is outside 1 to 4. | Check the frame header or obtain a valid copy. |
 | `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. For file and metadata reading, check `maxBytes`. For writing, keep each side at most 65535 and shorten a metadata payload that is too long for its `add` call. |
@@ -53,6 +53,8 @@
 The decoder does not return `jsBadSize`, `jsAbsent` or `jsBadMetadata`. An
 exhaustive `case` on `JpegStatus` still needs branches for them.
 A refused progressive scan can still leave pixels from earlier scans.
+After the last scan of a complete picture, the decoder returns `jsOk` without
+reading any following DNL, DAC, DHP or EXP marker.
 
 ## Limits you can set
 

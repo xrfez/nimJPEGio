@@ -210,8 +210,9 @@ type
   JpegExifState* = enum ## State of the first EXIF header before the first scan.
     jeNone ## No EXIF segment before the first scan.
     jeRead
-      ## IFD0 read successfully. Unstated values are zero; an unstated unit is
-      ## inch, also in a damaged block.
+      ## IFD0 read successfully. Unstated numeric values are zero. The unit
+      ## defaults to inch when the directory count is readable and there is no
+      ## complete unit entry. If the count itself is cut short, the unit is `juNone`.
     jeDamaged ## Broken directory or value. Readable facts are still reported.
 
   JpegInfo* = object
@@ -241,8 +242,9 @@ type
     density*: JpegDensity ## Density from the last JFIF header before the first scan.
     exif*: JpegExifState ## State of the first EXIF header before the first scan.
     exifDensity*: JpegDensity
-      ## Density from that EXIF header; an unstated unit is inch, also in a
-      ## damaged block.
+      ## Density from that EXIF header. If the directory count is readable and
+      ## there is no complete unit entry, the unit defaults to inch. If the
+      ## count itself is cut short, the unit is `juNone`.
     orientation*: int
       ## EXIF orientation (1..8), or zero if unavailable or invalid.
       ## Decoding leaves pixels in stored order. Use `orientPixels` or `upright`

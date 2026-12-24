@@ -418,7 +418,8 @@ proc encodeJpeg*(
   ## Baseline uses picture-specific Huffman tables by default. Use `jhStandard`
   ## for the Annex K tables without a counting pass. With `progressive`, libjpeg's
   ## default script counts and encodes each Huffman-coded scan separately, ignoring
-  ## `huffman` and reusing the same coefficient store. For a 200 × 150 RGB
+  ## `huffman` and reusing the same coefficient store. DC refinement writes raw
+  ## bits and needs no Huffman table. For a 200 × 150 RGB
   ## checkerboard (3 × 5 pixel cells, quality 75, 4:2:0), progressive took 1.40 ms
   ## and wrote 16,054 bytes. Optimised baseline took 0.81 ms and wrote 16,403 bytes.
   ## Times are medians per image in a Linux x86-64 release build with workspace reuse.

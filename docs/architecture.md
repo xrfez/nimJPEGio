@@ -64,7 +64,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   after the storage polarity is applied. K keeps that polarity.
 - `downsampling` averages horizontal pairs or 2x2 boxes of padded chroma samples. It has no decoder imports.
 - `fdct` uses the accurate integer DCT to transform level-shifted 8x8 blocks
-  into natural-order coefficients. Imports `dctconsts`.
+  into natural-order coefficients scaled by eight. Imports `dctconsts`.
 - `quant` holds the Annex K quantisation tables and scales them to libjpeg
   quality. Its precomputed divisors account for DCT scaling. It quantises in
   zigzag order, rounding ties away from zero. Imports `tables`.
@@ -98,7 +98,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `output` writes rows to the caller's buffer and fills damaged regions. Imports `colour`, `types`, and `upsampling`.
 
 Reader and writer modules can import their own layer, shared modules and the
-standard library. Shared modules depend only on other shared modules and the
+standard library. The shared modules are `types`, `tables`, `dctconsts`,
+`segmentwalk`, `segmentbuild` and `orient`. They can import each other and the
 standard library.
 
 ## Reduced decoding

@@ -5,7 +5,8 @@ import ./types
 {.push raises: [].}
 
 type SourceOrder = object
-  # start, xStep and yStep are byte offsets in the source for one step right or down in the output.
+  # start is the source byte offset of the top-left output pixel.
+  # xStep and yStep are signed byte strides for a step right or down in the output.
   start, xStep, yStep: int
 
 const BlockColumns = 32 ## Columns grouped on an axis swap, so source rows stay in cache.
