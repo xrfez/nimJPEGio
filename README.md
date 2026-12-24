@@ -106,11 +106,16 @@ convention explicitly. The writer returns `jsBadColour` for YCCK.
 This example reads a reduced picture and writes it as a thumbnail. With RGB
 pixels already in memory, only the last five lines are needed.
 
+Construct options to get their defaults. A routine that returns encode options
+can start with `result = JpegEncodeOptions()` and then set the fields it needs.
+
 ```nim
 import nimJPEGio
 
 let file = readFile("picture.jpg")
-let opts = JpegOptions(output: joRgb, scale: jscEighth)
+var opts = JpegOptions()
+opts.output = joRgb
+opts.scale = jscEighth
 let header = peekJpeg(file.toOpenArrayByte(0, file.high), opts)
 if not header.ok:
   quit describe(header.status)

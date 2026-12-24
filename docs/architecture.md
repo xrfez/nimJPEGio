@@ -9,7 +9,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `src/nimJPEGio.nim` holds the public module documentation and re-exports the API.
   Imports `decoder`, `encoder`, `files`, `markers`, `metadata`, `orient`, `segmentwalk`, and `types`.
 - `types` defines the API data types, encoder options, shared decoder state, and the status
-  helpers `describe` and `ok`.
+  helpers `describe` and `ok`. Construct settings with `JpegOptions()` or
+  `JpegEncodeOptions()` to initialize their defaults. A bare `var dec: JpegDecoder`
+  still works because its options field has an initializer. Each decode resets it.
 - `decoder` peeks at headers, drives sequential and progressive decoding, and provides the
   output size and pixel density helpers. Imports `layout`, `markers`, `output`, `progressive`,
   `segmentwalk`, `sequential`, and `types`.

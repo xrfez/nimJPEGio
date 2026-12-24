@@ -238,8 +238,7 @@ proc pickCase(r: var Lcg, pool: seq[seq[byte]], i: int): Case =
       1 shl 16
     else:
       1 shl 20
-  result = Case(data: data, fresh: i mod 8 == 0, abbreviated: r.next(5) == 0)
-  result.opts = JpegOptions(
+  let opts = JpegOptions(
     output: JpegOutput(kind),
     colour: JpegColour(colour),
     maxSamples: maxSamples,
@@ -248,6 +247,8 @@ proc pickCase(r: var Lcg, pool: seq[seq[byte]], i: int): Case =
     inverted: JpegInverted(inverted),
     fancy: fancy,
   )
+  result =
+    Case(data: data, opts: opts, fresh: i mod 8 == 0, abbreviated: r.next(5) == 0)
 
 proc checkPeekInfo(peeked, decoded: JpegInfo, stream: int) =
   ## Each header field, except `incomplete` (only a decode sets it).

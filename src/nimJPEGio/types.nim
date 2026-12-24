@@ -104,7 +104,8 @@ type
     jhOptimised ## tables built from the picture's symbol counts
     jhStandard ## the standard tables from T.81 Annex K
 
-  JpegEncodeOptions* = object ## How a picture is written.
+  JpegEncodeOptions* {.requiresInit.} = object
+    ## Encode settings. Start with `JpegEncodeOptions()` for RGB input at quality 75.
     layout*: JpegLayout = jlRgb ## the input sample layout
     stride*: int = 0 ## bytes from one row to the next (0: tightly packed)
     quality*: int = 75 ## libjpeg quality, clamped to 1..100
@@ -135,7 +136,8 @@ type
     jscQuarter ## One quarter.
     jscEighth ## One eighth.
 
-  JpegOptions* = object ## What to decode into and the limits that guard it.
+  JpegOptions* {.requiresInit.} = object
+    ## Decode settings and limits. Start with `JpegOptions()`, including when assigning `result`.
     output*: JpegOutput = joStored ## the layout of the output samples
     scale*: JpegScale = jscFull
       ## Output scale. Source axes still count against `maxWidth` and `maxHeight`.
@@ -291,7 +293,7 @@ type
     ## decodes after the first of a size allocate nothing. Use one per thread.
     tabs: JpegTables
     info: JpegInfo
-    opts: JpegOptions
+    opts: JpegOptions = JpegOptions()
     pos: int
     sosA, sosB: int
     hasFrame, eoi, sawEoi, started: bool

@@ -9,16 +9,16 @@ import ./[huffcode, quant, types]
 type
   TableSlot* = range[0'u8 .. 3'u8] ## Identifier of a quantisation or Huffman table.
 
-  FrameComponent* = object
-    ## Baseline component identifier, sampling, and quantisation and Huffman table slot.
-    id*: byte
+  FrameComponent* {.requiresInit.} = object
+    ## Baseline component. `FrameComponent(id: 1)` uses 1x1 sampling and table slot 0.
+    id*: byte = 0
     hSamp*: range[1'u8 .. 4'u8] = 1
     vSamp*: range[1'u8 .. 4'u8] = 1
-    table*: TableSlot
+    table*: TableSlot = 0
 
   FrameComponents* = object ## Components in frame and interleaved scan order.
     count*: range[1 .. 4]
-    entries*: array[4, FrameComponent]
+    entries*: array[4, FrameComponent] = arrayWith(FrameComponent(), 4)
 
 func storedColour*(opts: JpegEncodeOptions): JpegColour =
   ## Resolves the default stored model. Returns `jcDefault` for an incompatible option.
