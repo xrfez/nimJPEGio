@@ -55,3 +55,29 @@ echo picture.width, " x ", picture.height
 
 `decodeJpeg` takes the same options as `readJpeg`, but no `maxBytes`. For bytes you do
 not trust, pass the limits above and cap the length while you receive them.
+
+## Read into a BGR or BGRA buffer
+
+Set `output: joBgr` for blue, green, red byte order or `output: joBgra` for
+blue, green, red, alpha. Both give tightly packed rows. BGRA gives good pixels
+alpha 255 and uses `fillAlpha` for filled pixels, just like RGBA.
+
+This example sizes a BGRA buffer, decodes into it and writes it back as JPEG.
+
+```nim
+import nimJPEGio
+
+let data = readFile("picture.jpg")
+let opts = JpegOptions(output: joBgra)
+let header = peekJpeg(data, opts)
+if not header.ok: quit describe(header.status)
+
+var bgra = newSeq[byte](outputSize(header.info, opts))
+let decoded = decodeJpeg(data.toOpenArrayByte(0, data.high), bgra, opts)
+if not decoded.ok: quit describe(decoded.status)
+
+let width = outputWidth(header.info, opts.scale)
+let height = outputHeight(header.info, opts.scale)
+let status = writeJpeg("copy.jpg", bgra, width, height, JpegEncodeOptions(layout: jlBgra))
+if not status.ok: quit describe(status)
+```

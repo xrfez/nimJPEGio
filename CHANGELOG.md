@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read BGR and BGRA with `joBgr` and `joBgra`, and write them with `jlBgr` and
+  `jlBgra`. An exhaustive `case` over `JpegOutput` or `JpegLayout` without
+  `else` needs the new values.
 - Added an `encodeJpeg` overload for writing tiles with the quantisation and Huffman
   tables already stored in a TIFF's JPEGTables tag.
 - `stripMetadata` removes private tags and trailers from JPEG bytes while keeping JFIF and
