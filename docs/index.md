@@ -10,6 +10,7 @@
 | Store and read tiles with one set of JPEG tables | [Share tables across tiles](guide/shared-tables.md) |
 | Move pixels between JPEG and a Pixie image | [Use JPEG with Pixie](guide/pixie.md) |
 | Look up a symbol or see what it raises | [API reference](api.md) |
+| Check compatibility across releases or pin a version | [Stability](stability.md) |
 | Check format limits, interpret a status or fix a common mistake | [Limits, errors and common mistakes](limits.md) |
 | Find where the library does its work | [Architecture](architecture.md) |
 
