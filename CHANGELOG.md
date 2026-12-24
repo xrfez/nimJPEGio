@@ -7,6 +7,8 @@
   `maxSourceBlocks` to bound the number of padded source blocks in reduced decodes.
   Reduced decodes give libjpeg's samples; at one eighth, subsampled chroma is
   replicated even with `fancy` on.
+- `peekJpeg` refuses (`jsTooLarge`) a picture whose full-size planes, padded to whole MCUs,
+  exceed their limit. Before, it accepted it and the decode refused it.
 
 ## 0.1.1 (2026-12-23)
 

@@ -161,8 +161,8 @@ func planLayout*(
   ## sizes, `jsComponents` for an unsupported component count, `jsBadSampling`
   ## for invalid sampling or `jsBadColour` for an unsupported channel count.
   ## Every field other than status is zero on refusal. The block and coefficient
-  ## caps apply at reduced scales. Full-size decoding checks its plane cap during
-  ## preparation, independently of this plan.
+  ## caps apply at reduced scales. Full-size decoding and peeking check the plane
+  ## cap independently of this plan.
   if info.width notin 1 .. MaxFrameAxis or info.height notin 1 .. MaxFrameAxis or
       info.width > opts.maxWidth or info.height > opts.maxHeight:
     result = JpegLayout(status: jsTooLarge)

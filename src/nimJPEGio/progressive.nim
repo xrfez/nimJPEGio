@@ -271,10 +271,9 @@ proc dequantBlock(
 when not defined(jpegChecked):
   {.pop.}
 
-proc finishProgressive*(d: var JpegDecoder, reduced: static bool) =
+proc finishProgressive*(d: var JpegDecoder) =
   ## The inverse transform of every block whose DC is known, from the coefficient
   ## store and the quantisation tables as the component's first scan used them.
-  privateAccess(JpegDecoder)
   var coef: array[64, int32]
   for ci in 0 ..< d.ncomp:
     let c = d.comps[ci]
@@ -287,10 +286,7 @@ proc finishProgressive*(d: var JpegDecoder, reduced: static bool) =
             let acZero =
               dequantBlock(d.coefs[ci].toOpenArray(base, base + 63), d.pquant[ci], coef)
             let offset = (by * c.stride + bx) * c.side
-            when reduced:
-              if c.side != 8:
-                reducedIdct(coef, d.planes[ci], offset, c.stride, c.side)
-              else:
-                idct(coef, d.planes[ci], offset, c.stride, acZero)
-            else:
+            if c.side == 8:
               idct(coef, d.planes[ci], offset, c.stride, acZero)
+            else:
+              reducedIdct(coef, d.planes[ci], offset, c.stride, c.side)

@@ -337,7 +337,8 @@ block fullPlaneCap:
     bad[sof + 11 + 3 * ci] = 0x44
   let opts = JpegOptions(maxSamples: 262140)
   let header = peekJpeg(bad, opts)
-  doAssert header.ok and header.mcusTotal == 2048, "full header fits source sample cap"
+  doAssert header.status == jsTooLarge and header.mcusTotal == 2048,
+    "peek applies the full-size plane cap"
   var buf = guarded(outputSize(header.info, opts))
   let r = decodeJpeg(bad, buf, opts)
   doAssert r.status == jsTooLarge and r.written == 0 and buf.allIt(it == Sentinel),

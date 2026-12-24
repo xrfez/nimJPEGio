@@ -14,7 +14,8 @@
 ## give a result identical to the whole file; refusals each by their status;
 ## streams cut at every byte, every single-byte change of small files, random
 ## splices, a header claiming 65535 x 65535, bad sampling, over-subscribed
-## tables, a missing table, restart markers out of order, a partial picture
+## tables, a padded plane size over its cap (seen to fail with the cap tested only by
+## the decode: "peek skips the plane cap"), a missing table, restart markers out of order, a partial picture
 ## whose decoded MCUs equal the full decode and whose rest is the fill value.
 ## Every decode runs with a guard of bytes after the buffer, checked each time.
 ##
@@ -688,6 +689,15 @@ proc main*() =
     # a 1 x 1 picture with 4 x 4 sampling under a tiny sample limit still decodes
     let tiny = fixture("ycc420_1x1_q75")
     doAssert decode(tiny, JpegOptions(maxSamples: 3), 3)[0].ok
+    # 65535 x 1 at 4 x 4 sampling: the output fits, the padded planes do not
+    var thin = @base
+    for i, v in [0, 1, 0xFF, 0xFF]:
+      thin[sof + 5 + i] = byte(v)
+    for i in 0 ..< 3:
+      thin[sof + 11 + 3 * i] = 0x44
+    let narrow = JpegOptions(maxSamples: 1 shl 18)
+    doAssert peekJpeg(thin, narrow).status == jsTooLarge, "peek skips the plane cap"
+    doAssert decode(thin, narrow, 65535 * 3)[0].status == jsTooLarge
 
   # ---------------------------------------------------------------- the default colour rule
 
