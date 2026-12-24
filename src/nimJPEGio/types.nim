@@ -121,9 +121,13 @@ type
     quality*: int = 75 ## libjpeg quality, clamped to 1..100
     colour*: JpegColour = jcDefault
       ## stored model; `jcDefault`: grey for `jlGrey`, YCbCr for RGB(A), CMYK for `jlCmyk`.
-      ## `jcRgb` keeps RGB samples. A model the layout cannot give (grey from RGB)
-      ## and `jcYcck` are jsBadColour
-    subsampling*: JpegSubsampling = jss420 ## of the chroma; ignored where none is stored
+      ## `jcRgb` keeps RGB samples. Explicit `jcYcck` writes CMYK with subsampled
+      ## colour for smaller files that print programs can read. For YCCK with
+      ## `sharedTables`, set the reader's `JpegOptions.colour` to `jcYcck`.
+      ## An incompatible model returns `jsBadColour`.
+    subsampling*: JpegSubsampling = jss420
+      ## Sampling of Cb and Cr in YCbCr or YCCK. Y and K stay full size.
+      ## Grey, stored RGB and plain CMYK ignore this option.
     huffman*: JpegHuffman = jhOptimised
       ## Huffman table choice for baseline images and tables streams. Ignored
       ## when encoding a progressive image, which builds its own tables per scan.
@@ -137,13 +141,15 @@ type
       ## Omit APP markers, quantisation tables and any standard Huffman tables.
       ## Picture-specific Huffman tables stay in the image.
     inverted*: JpegInverted = jiAuto
-      ## CMYK storage. `jiYes` stores 255 minus ink, `jiNo` stores ink amounts,
-      ## and `jiAuto` inverts only when writing the Adobe marker. Grey and RGB(A)
-      ## pictures ignore it
+      ## CMYK and YCCK storage. `jiYes` uses 255 minus ink, `jiNo` uses ink
+      ## amounts, and `jiAuto` inverts only when writing the Adobe marker.
+      ## With `jiNo` in a complete stream or `jiYes` with `sharedTables`, pass the
+      ## same value in the reader's `JpegOptions.inverted` for grey or RGB conversion.
+      ## The markers cannot signal those choices. Grey and RGB(A) input ignore it.
     density*: JpegDensity = JpegDensity(x: 1, y: 1, unit: juNone)
       ## JFIF density, rounded to whole numbers. Both sides must be finite and
-      ## round to 1..65535, and the unit must be known. Stored RGB, CMYK and
-      ## `sharedTables` require the default (unitless 1 by 1).
+      ## round to 1..65535, and the unit must be known. Stored RGB, CMYK, YCCK
+      ## and `sharedTables` require the default (unitless 1 by 1).
     segments*: seq[byte] = @[]
       ## Complete APPn and COM segments in file order. Build directly in
       ## `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile`
@@ -156,7 +162,7 @@ type
     joGrey ## one sample per pixel
     joRgb ## three samples per pixel
     joRgba ## four samples per pixel, the last 255 (`fillAlpha` in filled MCUs)
-    joCmyk ## four samples per pixel (CMYK or YCCK streams only), as stored
+    joCmyk ## CMYK from either four-component model, keeping the storage polarity
 
   JpegScale* = enum ## Reduction of each output axis, rounded up.
     jscFull ## Full size.

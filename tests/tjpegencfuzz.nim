@@ -46,7 +46,8 @@ proc main*() =
   doAssert seen[jsOk] > Count div 3, "too few successes: " & $seen[jsOk]
   for status in [jsBadSize, jsTooLarge, jsBufferSize, jsBadColour]:
     doAssert seen[status] > Count div 100, "too few of " & $status
-  doAssert {jcRgb, jcCmyk} <= colours, "missing stored RGB or CMYK coverage"
+  doAssert {jcRgb, jcCmyk, jcYcck} <= colours,
+    "missing stored RGB, CMYK or YCCK coverage"
   doAssert scanModes == {false, true}, "missing baseline or progressive coverage"
 
 when isMainModule:

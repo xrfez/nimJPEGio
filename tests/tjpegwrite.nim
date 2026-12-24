@@ -127,7 +127,7 @@ block invalidInput:
         of jlRgb, jlRgba:
           {jcYCbCr, jcRgb, jcDefault}
         of jlCmyk:
-          {jcCmyk, jcDefault}
+          {jcCmyk, jcYcck, jcDefault}
       if colour notin allowed:
         refused(1, 1, 0, jsBadColour, layout, colour)
 
@@ -403,13 +403,10 @@ block shared:
           doAssert r.ok and r.mcus == r.mcusTotal and decoded == complete, "tile pixels"
 
 block refusedTables:
-  for opts in [
-    JpegEncodeOptions(layout: jlCmyk, colour: jcYcck),
-    JpegEncodeOptions(layout: jlGrey, colour: jcYCbCr),
-  ]:
-    var dst = @[3'u8]
-    doAssert writeJpegTables(opts, dst) == jsBadColour and dst == @[3'u8],
-      "refused tables colour " & $opts.colour
+  let opts = JpegEncodeOptions(layout: jlGrey, colour: jcYCbCr)
+  var dst = @[3'u8]
+  doAssert writeJpegTables(opts, dst) == jsBadColour and dst == @[3'u8],
+    "refused tables colour " & $opts.colour
 
 proc checkStored(
     data: openArray[byte],
