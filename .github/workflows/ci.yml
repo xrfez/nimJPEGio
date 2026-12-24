@@ -1,9 +1,5 @@
-# Background check on every push, never a merge gate (.agents/workflow.md).
-# PUBLIC repositories only: every job is skipped in a private one, where GitHub bills the minutes
-# (Windows at twice, macOS at ten times the Linux rate; 2,000 free a month). Owner, 2026-12-09.
-# What it encodes (AGENTS.md, "Tests and CI"): tests also run NATIVELY on Windows, because
-# path names (long vs 8.3), memory-mapped files and line endings differ there; the .exe is
-# cross-built with zig as in the container, checked for stray DLLs, then run on Windows.
+# Public repositories only because GitHub bills CI minutes on private repositories.
+# Run Windows tests natively for filesystem and line-ending differences.
 name: CI
 
 on:
@@ -15,9 +11,10 @@ on:
     paths: ['**', '!CHANGELOG.md']
   workflow_dispatch:                  # the "Run workflow" button / gh workflow run
 
-concurrency:                          # one run per branch at a time; a newer push WAITS (only the
-  group: ci-${{ github.workflow }}-${{ github.ref }}   # newest waiting one is kept), so every run
-  cancel-in-progress: false           # finishes and says something (owner, 2026-12-17)
+# Let the active run finish when another push queues a run for the same branch.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   linux:
@@ -50,6 +47,26 @@ jobs:
       - name: Docs build
         run: nim docs
 
+  builds:
+    if: ${{ !github.event.repository.private }}   # free on public repositories only
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        flags: ['-d:release', '-d:danger', '-d:jpegChecked', '-d:release -d:jpegChecked']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jiro4989/setup-nim-action@v2
+        with: { nim-version: '2.4.2' }
+      - name: Tests
+        shell: bash
+        env:
+          NIM_FLAGS: ${{ matrix.flags }}
+        run: |
+          git ls-files -z 'tests/t*.nim' ':!tests/tester.nim' ':!tests/tformat.nim' |
+            xargs -0 nim c -r --hints:off tests/tester.nim "--flags:$NIM_FLAGS"
+
   container:                           # contrib/devcontainer works for someone who just cloned this
     if: ${{ !github.event.repository.private }}   # free on public repositories only
     runs-on: ubuntu-latest
@@ -67,6 +84,41 @@ jobs:
           docker exec -w /work dev bash -c "nim depsSync && nim test"
       - name: Count JPEG instructions
         run: docker exec -e XDG_CACHE_HOME=/work/.nimcache -w /work dev nim count
+
+  asan:
+    if: ${{ !github.event.repository.private }}   # free on public repositories only
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jiro4989/setup-nim-action@v2
+        with: { nim-version: '2.4.2' }
+      - name: Tests with Clang AddressSanitizer
+        shell: bash
+        run: |
+          git ls-files -z 'tests/t*.nim' ':!tests/tester.nim' ':!tests/tformat.nim' |
+            xargs -0 nim asan
+
+  macos:
+    if: ${{ !github.event.repository.private }}   # free on public repositories only
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jiro4989/setup-nim-action@v2
+        with: { nim-version: '2.4.2' }
+      - uses: actions/cache@v4
+        with:
+          path: nimcache-macos
+          key: nimcache-macos-2.4.2-${{ github.sha }}
+          restore-keys: nimcache-macos-2.4.2-
+      - name: Tests
+        shell: bash
+        env:
+          XDG_CACHE_HOME: ${{ github.workspace }}/nimcache-macos
+        run: |
+          git ls-files -z 'tests/t*.nim' ':!tests/tester.nim' ':!tests/tformat.nim' |
+            xargs -0 nim c -r --hints:off tests/tester.nim --no-display --timeout:900
 
   windows-tests:
     if: ${{ !github.event.repository.private }}   # free on public repositories only
