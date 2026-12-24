@@ -92,8 +92,9 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpeghuffopt.nim` checks Huffman tie order, length limiting, prefix codes and bit costs.
 - `tests/tjpegsegments.nim` checks quantisation steps, header bytes and metadata, and
   decoding abbreviated pictures with a separate tables stream.
-- `tests/tjpegwrite.nim` checks baseline round trips, libjpeg bytes, refusals,
-  strides, overlapping buffers and encoder reuse.
+- `tests/tjpegwrite.nim` checks baseline round trips, refusals, strides, overlapping
+  buffers and encoder reuse. Both writer overloads match the lengths and digests of
+  352 libjpeg-turbo 3.2.0 files in `tests/data/enc/reference.txt`.
 - `tests/tlayers.nim` checks imports between reader and writer modules.
 - `tests/tjpegicc.nim` checks `readIccProfile`: chunk order and count, cut and damaged
   headers, the size limit, and that a refusal leaves the destination alone.

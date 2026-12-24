@@ -113,12 +113,15 @@ proc readRows(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan, my: 
     else:
       rgbRow(src(), row(0), row(1), row(2), p.width, p.padded, p.rgba, true)
 
-proc reduceChroma(rows: var openArray[byte], padded, lines: int) =
+proc reduceChroma(rows: var openArray[byte], padded, lines, visibleLines: int) =
   # Compact in place. Each average consumes its source pair before writing,
   # and the next pair (or pair of rows) is always beyond the output.
-  let n = padded div 2
-  for y in 0 ..< 8:
-    let pos = y * (lines div 8) * padded
+  let
+    n = padded div 2
+    step = lines div 8
+    visible = (visibleLines + step - 1) div step
+  for y in 0 ..< visible:
+    let pos = y * step * padded
     template src(offset: int): untyped =
       rows.toOpenArray(pos + offset, pos + offset + padded - 1)
 
@@ -129,6 +132,13 @@ proc reduceChroma(rows: var openArray[byte], padded, lines: int) =
       h2v2(src(0), src(padded), dst(), n)
     else:
       h2v1(src(0), dst(), n)
+
+  # Extend chroma below the picture by repeating the last averaged row.
+  let last = (visible - 1) * n
+  for y in visible ..< 8:
+    let pos = y * n
+    for x in 0 ..< n:
+      rows[pos + x] = rows[last + x]
 
 proc transform(
     rows: openArray[byte], stride, pos: int, q: Quantiser, dest: var QuantizedBlock
@@ -143,6 +153,7 @@ proc transform(
 proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) =
   for my in 0 ..< p.mcuRows:
     enc.readRows(pixels, p, my)
+    let visibleLines = min(p.lines, p.height - my * p.lines)
     for i in 0 ..< p.frame.count:
       let
         h = enc.components[0].hSamp div enc.components[i].hSamp
@@ -154,7 +165,7 @@ proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) 
         first = my * enc.components[i].vSamp
         past = min(first + enc.components[i].vSamp, (p.height + 8 * v - 1) div (8 * v))
       if h == 2:
-        reduceChroma(enc.rows[i], p.padded, p.lines)
+        reduceChroma(enc.rows[i], p.padded, p.lines, visibleLines)
       for by in first ..< past:
         let row = (by - first) * 8 * stride
         for x in 0 ..< cols:
@@ -229,6 +240,7 @@ proc encodeJpeg*(
     opts: JpegEncodeOptions = JpegEncodeOptions(),
 ): JpegStatus =
   ## Appends a baseline JPEG from grey, RGB or RGBA rows. Alpha is discarded.
+  ## In 4:2:0, padding below the image repeats the last downsampled chroma row.
   ## By default the Huffman tables come from this picture. Use `jhStandard`
   ## for the Annex K tables without a counting pass.
   ## With `sharedTables`, supply the decoder with the tables produced by
