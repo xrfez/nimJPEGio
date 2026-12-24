@@ -15,7 +15,7 @@ nimble install https://github.com/xrfez/nimJPEGio
 For a package that uses it, the line for its nimble file:
 
 ```
-requires "https://github.com/xrfez/nimJPEGio >= 0.3.0"
+requires "https://github.com/xrfez/nimJPEGio"
 ```
 
 ```nim
