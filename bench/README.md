@@ -74,3 +74,20 @@ command, on the same machine:
 Use the same `bench/` directory for both (copy it into the old checkout if it differs
 or is missing). Run the two programs in turn, several times, with nothing else busy. A
 difference smaller than what two runs of one program show is not a result.
+
+## Counting instructions
+
+On x86-64 Linux with x86-64-v3 support, GCC and Valgrind (including its
+Callgrind headers), run `nim count` from the repository root. Use
+`nim count NAME` to select cases by substring. It builds with `-d:release`
+and again with `-march=x86-64-v3`.
+
+Each measurement counts a call made with a warmed workspace. The tile case
+counts one call per tile, reusing the same workspace across all 64 tiles of
+128 × 128 pixels. All other cases use 1024 × 1024 pixels at quality 85.
+The sample count is for the full-size input, including when decoding to a
+reduced size or RGBA. The output hash covers every decoded sample or encoded
+JPEG byte. If the libjpeg-turbo memory API is available, the line includes
+its instructions per sample and the ratio of nimJPEGio to libjpeg-turbo.
+Set `LIBJPEG` to choose a compatible library. A dash marks an unavailable
+comparison.

@@ -55,6 +55,7 @@ type
     jpeg_mem_dest: proc(c: ptr Compress, data: ptr ptr byte, size: ptr culong) {.cdecl.}
     jpeg_set_defaults: proc(c: ptr Compress) {.cdecl.}
     jpeg_set_quality: proc(c: ptr Compress, quality, forceBaseline: cint) {.cdecl.}
+    jpeg_simple_progression: proc(c: ptr Compress) {.cdecl.}
     jpeg_start_compress: proc(c: ptr Compress, writeAllTables: cint) {.cdecl.}
     jpeg_write_scanlines:
       proc(c: ptr Compress, rows: ptr ptr byte, count: cuint): cuint {.cdecl.}
@@ -79,6 +80,7 @@ const
   JpegVersion = 62
   JcsGrayscale = ColorSpace(1)
   JcsRgb = ColorSpace(2)
+  JcsExtRgba = ColorSpace(12)
 
 proc malloc(size: csize_t): pointer {.importc, cdecl, header: "<stdlib.h>".}
 proc free(data: pointer) {.importc, cdecl, header: "<stdlib.h>".}
@@ -117,15 +119,21 @@ proc decode*(
     lib: LibJpeg,
     d: var Decoder,
     jpeg: seq[byte],
-    grey: bool,
+    grey, rgba: bool,
     denominator: cuint,
     pixels: var seq[byte],
 ) =
-  ## Decodes an in-memory JPEG at 1/denominator scale into a reusable buffer.
+  ## Decodes at 1/denominator scale into a reusable grey, RGB or turbo RGBA buffer.
   let raw = addr d.raw
   lib.api.jpeg_mem_src(raw, addr jpeg[0], culong(jpeg.len))
   discard lib.api.jpeg_read_header(raw, 1)
-  raw.outColorSpace = if grey: JcsGrayscale else: JcsRgb
+  raw.outColorSpace =
+    if grey:
+      JcsGrayscale
+    elif rgba:
+      JcsExtRgba
+    else:
+      JcsRgb
   raw.scaleNum = 1
   raw.scaleDenom = denominator
   discard lib.api.jpeg_start_decompress(raw)
@@ -136,6 +144,17 @@ proc decode*(
     var row = addr pixels[y * stride]
     discard lib.api.jpeg_read_scanlines(raw, addr row, 1)
   discard lib.api.jpeg_finish_decompress(raw)
+
+proc decode*(
+    lib: LibJpeg,
+    d: var Decoder,
+    jpeg: seq[byte],
+    grey: bool,
+    denominator: cuint,
+    pixels: var seq[byte],
+) =
+  ## Decodes an in-memory JPEG at 1/denominator scale into a reusable buffer.
+  lib.decode(d, jpeg, grey, false, denominator, pixels)
 
 proc open*(lib: LibJpeg, c: var Encoder, capacity: int) =
   ## Creates an encoder and reserves capacity bytes for its memory destination.
@@ -156,9 +175,10 @@ proc encode*(
     pixels: seq[byte],
     side, quality: int,
     lumaSampling: cint,
-    optimise: bool,
+    optimise, progressive: bool,
 ) =
-  ## Encodes an RGB square into the reusable memory destination.
+  ## Encodes an RGB square into the reusable memory destination, with the default
+  ## scan script for progressive output.
   let raw = addr c.raw
   let previous = c.data
   c.size = c.capacity
@@ -172,6 +192,8 @@ proc encode*(
   raw.compInfo.hSampFactor = lumaSampling
   raw.compInfo.vSampFactor = lumaSampling
   raw.optimizeCoding = cint(optimise)
+  if progressive:
+    lib.api.jpeg_simple_progression(raw)
   lib.api.jpeg_start_compress(raw, 1)
   let stride = side * 3
   for y in 0 ..< side:
@@ -184,6 +206,17 @@ proc encode*(
   if c.data != previous:
     free(previous)
     c.capacity = c.size
+
+proc encode*(
+    lib: LibJpeg,
+    c: var Encoder,
+    pixels: seq[byte],
+    side, quality: int,
+    lumaSampling: cint,
+    optimise: bool,
+) =
+  ## Encodes a sequential RGB square into the reusable memory destination.
+  lib.encode(c, pixels, side, quality, lumaSampling, optimise, false)
 
 func matches*(c: var Encoder, jpeg: seq[byte]): bool =
   ## Compares the last encoded file byte for byte with jpeg.

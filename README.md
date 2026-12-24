@@ -44,3 +44,5 @@ For x86-64-v3 targets, a program that uses nimJPEGio can pass
 
 Without Nim on your machine: [contrib/devcontainer](contrib/devcontainer/README.md) is a small container that has
 what is needed, for your editor or for Docker alone.
+
+[Benchmarks](bench/README.md) cover timings and instruction counts for decoding and encoding.
