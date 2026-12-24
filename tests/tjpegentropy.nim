@@ -5,6 +5,7 @@
 ## Grew the spare by the caller's whole buffer, accepted 11 blocks in an
 ## interleaved MCU, removed writeRestart's four-byte reserve, and counted
 ## padded blocks in a non-interleaved scan.
+## Included DC in the AC mask, skipped coefficient 63 and emitted EOB after a full block.
 
 import std/[assertions, importutils, random]
 import nimJPEGio except addSegment
@@ -446,13 +447,76 @@ block sequentialScans:
               f.components[p.component].blocks[p.index] = blk
         discard checkScan(f, width, height, restart, codes)
 
+type ReferenceWriter = object
+  data: seq[byte]
+  current: byte
+  pending: int
+
+proc writeBits(w: var ReferenceWriter, value: uint32, n: int) =
+  for i in countdown(n - 1, 0):
+    w.current = (w.current shl 1) or byte((value shr i) and 1)
+    inc w.pending
+    if w.pending == 8:
+      w.data.add w.current
+      if w.current == 0xFF:
+        w.data.add 0
+      w.current = 0
+      w.pending = 0
+
+proc padOnes(w: var ReferenceWriter) =
+  if w.pending != 0:
+    w.writeBits(0x7F, 8 - w.pending)
+
+proc writeCoefficient(w: var ReferenceWriter, table: HuffCodes, value, run: int) =
+  var magnitude = abs(value)
+  var size = 0
+  while magnitude != 0:
+    magnitude = magnitude div 2
+    inc size
+  let code = table[byte(run * 16 + size)]
+  w.writeBits(uint32(code.bits), int(code.length))
+  let amplitude =
+    if value < 0:
+      (1 shl size) - 1 + value
+    else:
+      value
+  w.writeBits(uint32(amplitude), size)
+
+proc writeReferenceBlock(w: var ReferenceWriter, blk: QuantizedBlock, previous: int16) =
+  w.writeCoefficient(codes[hcDc][0], int(blk[0]) - int(previous), 0)
+  let ac = codes[hcAc][0]
+  var zeros = 0
+  for k in 1 .. 63:
+    if blk[k] == 0:
+      inc zeros
+    else:
+      while zeros >= 16:
+        w.writeCoefficient(ac, 0, 15)
+        zeros -= 16
+      w.writeCoefficient(ac, int(blk[k]), zeros)
+      zeros = 0
+  if zeros != 0:
+    w.writeCoefficient(ac, 0, 0)
+
 block zeroRuns:
-  var f = fixture(48, 8, 1, 1, 1)
-  for i, run in [15, 16, 17, 32, 62]:
-    f.components[0].blocks[i][run + 1] = int16(-1 - i)
-  let counts = checkScan(f, 48, 8, 0, codes)
-  doAssert counts[hcAc][0][0xF0] == 7, "wrong number of ZRL symbols"
-  doAssert counts[hcAc][0][0] == 5, "wrong number of EOB symbols"
+  const width = 64 * 8
+  var f = fixture(width, 8, 1, 1, 1)
+  for k in 1 .. 63:
+    f.components[0].blocks[k][k] = (if k mod 2 == 0: 1023'i16 else: -1023'i16)
+  f.components[0].blocks[1][0] = -1024
+  f.components[0].blocks[2][0] = 1023
+  var reference: ReferenceWriter
+  var previous: int16
+  for blk in f.components[0].blocks:
+    reference.writeReferenceBlock(blk, previous)
+    previous = blk[0]
+  reference.padOnes()
+  var data: seq[byte]
+  doAssert writeScan(data, f.components, width, 8, 0, codes), "emit pass refused"
+  doAssert data == reference.data, "zero-run scan differs from bit-by-bit writer"
+  let counts = checkScan(f, width, 8, 0, codes)
+  doAssert counts[hcAc][0][0xF0] == 93, "wrong number of ZRL symbols"
+  doAssert counts[hcAc][0][0] == 63, "wrong number of EOB symbols"
 
 proc checkRefusal(
     components: openArray[ScanComponent],

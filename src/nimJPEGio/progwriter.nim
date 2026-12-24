@@ -67,12 +67,6 @@ func nonzeroMask(blk: QuantizedBlock, scan: ProgressiveBand): uint64 {.inline.} 
   for k in scan.ss .. scan.se:
     result = result or (uint64(abs(int(blk[k])) >= threshold) shl k)
 
-iterator nonzeroPositions(mask: uint64): int =
-  var rest = mask
-  while rest != 0:
-    yield countTrailingZeroBits(rest)
-    rest = rest and (rest - 1)
-
 when not defined(jpegChecked):
   {.pop.}
 
@@ -214,7 +208,7 @@ proc codeRefinedAc[emit: static bool](
   when not defined(jpegChecked):
     {.pop.}
   result = true
-  if next <= scan.se or zeros != 0 or correctionEnd > eob.pending:
+  if next <= scan.se or correctionEnd > eob.pending:
     inc eob.run
     eob.pending = correctionEnd
     if eob.run == MaxEobRun or eob.pending > CorrectionLimit:
