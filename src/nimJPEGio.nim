@@ -180,11 +180,13 @@
 ## its first TIFF directory. See `JpegInfo` for how metadata damage affects
 ## decoding. Use `pixelsPerInch` to prefer complete JFIF density
 ## in a physical unit, falling back to EXIF density.
+## Use `stripMetadata` before sharing JPEG bytes, or `replaceMetadata` to supply
+## your own segments. Both copy the coded picture without decoding it.
 
 import
   ./nimJPEGio/[
-    decoder, decoderstate, encodeoptions, encoder, files, markers, metadata, orient,
-    picture, segmentbuild, segmentwalk, types, writefile,
+    decoder, decoderstate, encodeoptions, encoder, files, markers, metacopy, metadata,
+    orient, picture, segmentbuild, segmentwalk, types, writefile,
   ]
 
 export
@@ -196,7 +198,8 @@ export
 export
   JpegSegmentKind, JpegSegment, jpegSegments, readIccProfile, JpegDensityUnit,
   JpegDensity, JpegExifState, pixelsPerInch, orientPixels, upright, addSegment, addExif,
-  addXmp, addIccProfile, addComment, copySegments, setOrientation
+  addXmp, addIccProfile, addComment, copySegments, setOrientation, replaceMetadata,
+  stripMetadata
 
 export
   JpegLayout, JpegSubsampling, JpegHuffman, JpegEncodeOptions, JpegEncoder, encodeJpeg,

@@ -12,6 +12,7 @@
 ## Removing `decoderstate` or `scanheader` from Readers or `encodeoptions` from Writers
 ## reports the omitted module as unlisted.
 ## Removing `enctables` from Writers reports it as unlisted.
+## Removing `metacopy` from Readers reports it as unlisted.
 
 import std/[assertions, os, strutils]
 
@@ -19,8 +20,8 @@ const
   Shared = ["types", "tables", "dctconsts", "segmentwalk", "segmentbuild", "orient"]
   Readers = [
     "bitreader", "blocks", "colour", "decoder", "decoderstate", "exif", "files", "idct",
-    "layout", "markers", "metadata", "output", "picture", "progressive", "reducedidct",
-    "scanheader", "sequential", "upsampling",
+    "layout", "markers", "metacopy", "metadata", "output", "picture", "progressive",
+    "reducedidct", "scanheader", "sequential", "upsampling",
   ]
   #!fmt: off
   Writers = [

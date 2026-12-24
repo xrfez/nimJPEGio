@@ -25,6 +25,20 @@
   profile-based conversion, read the ICC profile with `readIccProfile` and
   pass the source samples and profile to a colour management library.
 
+## Editing metadata
+
+`stripMetadata` and `replaceMetadata` work on JPEG bytes in memory. They
+check marker framing through the first EOI, including frame and scan header
+lengths. A stream that ends cleanly after a scan can omit EOI. A cut marker
+or segment returns `jsTruncated`. Success covers framing only. Decoding can
+still fail on tables, selectors, scan order or entropy data.
+
+The calls work independently of decode limits, with buffers for the edited JPEG
+and preserved metadata. The appended JPEG is at most the size of the input plus
+the supplied or generated replacement segments. `jsTooLarge` means that
+appending the result would exceed the destination's representable length. A
+failure leaves the destination unchanged.
+
 ## What a status means
 
 | Status | What happened | What to do |

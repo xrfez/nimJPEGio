@@ -285,6 +285,31 @@ Reads a tables-only stream (SOI, DQT and DHT segments, EOI; as in a TIFF's JPEGT
 
 Raises nothing.
 
+## nimJPEGio/metacopy
+
+### `replaceMetadata`
+
+```nim fragment
+proc replaceMetadata(data: openArray[byte]; dst: var seq[byte];
+                     segments: openArray[byte]): JpegStatus
+```
+
+Appends a JPEG with replaced metadata to `dst`. Keeps JFIF and Adobe headers in place, trimming their tails and clearing JFIF thumbnail dimensions. Replaces all other APP and COM segments, even between scans. Inserts the supplied complete APP and COM segments after the leading metadata, before coding markers. `segments` may be empty and may not contain JFIF or Adobe. Copies the coded picture through its first EOI and discards the trailer. A stream that ends cleanly after a scan can omit EOI.
+
+Checks framing only. Tables, selectors, scan scripts and entropy may still fail to decode. Returns `jsBadMetadata` for invalid replacement segments or short identified JFIF or Adobe headers, and `jsTooLarge` if the appended result cannot fit in `dst`. Either input may be a view of `dst`. A failure leaves `dst` unchanged.
+
+Raises nothing.
+
+### `stripMetadata`
+
+```nim fragment
+proc stripMetadata(data: openArray[byte]; dst: var seq[byte]): JpegStatus
+```
+
+Appends a JPEG with only JFIF and Adobe headers, a complete ICC profile and a minimal EXIF segment for orientations 2 through 8. Orientation and ICC come from before the first scan. Drops damaged ICC chunk sets and all other metadata, including JFIF thumbnails and bytes after the first image. Shares the framing and destination rules of `replaceMetadata`.
+
+Raises nothing.
+
 ## nimJPEGio/metadata
 
 ### `readIccProfile`
