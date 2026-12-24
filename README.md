@@ -4,6 +4,20 @@ Reads and writes JPEG images in plain Nim using only the standard library.
 It decodes baseline and progressive JPEG into a buffer you own and writes
 baseline JPEG from grey, RGB or RGBA pixels. JPEG 2000 is unsupported.
 
+## Install
+
+Nim 2.4.2 or later. No dependencies.
+
+```
+nimble install https://github.com/xrfez/nimJPEGio
+```
+
+For a package that uses it, the line for its nimble file:
+
+```
+requires "https://github.com/xrfez/nimJPEGio >= 0.3.0"
+```
+
 ```nim
 import nimJPEGio
 
