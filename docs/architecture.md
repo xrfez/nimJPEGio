@@ -6,7 +6,7 @@ How the code is laid out and why. Keep it true: change it in the same commit as 
 
 Internal modules live under `src/nimJPEGio/`. The imports below list internal modules.
 
-- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `layout`, `markers`, `metadata`, `output`, `progressive`, `segmentwalk`, `sequential`, and `types`.
+- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `layout`, `markers`, `metadata`, `orient`, `output`, `progressive`, `segmentwalk`, `sequential`, and `types`.
   It also imports `encoder` for writing.
 - `types` defines the API data types, encoder options and shared decoder state. It has no decoder imports.
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
@@ -21,6 +21,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `exif` reads orientation, both resolutions and the unit from TIFF IFD0 in either
   byte order and reports readable facts from damaged directories. Imports `types`.
 - `metadata` joins the chunks of an ICC profile found by `jpegSegments`. Imports `segmentwalk` and `types`.
+- `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
   It also builds optimal specifications from symbol counts.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
@@ -108,6 +109,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
   in their stored orientation through every decode overload.
 - `tests/tjpegicc.nim` checks `readIccProfile`: chunk order and count, cut and damaged
   headers, the size limit, and that a refusal leaves the destination alone.
+- `tests/tjpegorient.nim` checks the EXIF mappings, buffer refusals and applying `upright` twice.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,

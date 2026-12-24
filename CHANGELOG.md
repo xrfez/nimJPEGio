@@ -7,6 +7,8 @@
   density in inches. The pixels are not turned: a caller that shows the picture
   must apply it. 1 is upright, 2..8 are the EXIF turns and mirrors, 5..8 swap
   width and height (and the density axes).
+- Apply EXIF orientation with `orientPixels` or `upright`. The latter returns
+  a `JpegPicture` whose orientation is reset to 1 after the turn.
 
 ## 0.3.0 (2026-12-24)
 

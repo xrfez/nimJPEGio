@@ -46,10 +46,12 @@ axes have a value and the unit is inches or centimetres. It falls back to EXIF,
 converts pixels per centimetre to pixels per inch and returns zero density when
 neither source qualifies.
 
-`info.orientation` is the EXIF value 1–8, or zero if unavailable. The pixels are
-not turned: a caller that shows the picture must apply it. 1 is upright, 2..8
-are the EXIF turns and mirrors, 5..8 swap width and height (and the density
-axes). The last complete JFIF header and the first EXIF segment
+`info.orientation` is the EXIF value 1–8, or zero if unavailable. Decoding writes
+the pixels in stored order. Use `orientPixels` with a separate output buffer or
+`upright` with a `JpegPicture` to turn the pixels for display. Orientations 0 and 1
+preserve pixel order. Orientations 5–8 swap width and height. Density stays on
+the stored axes, so exchange its x and y values when displaying a turned image
+in orientations 5–8. The last complete JFIF header and the first EXIF segment
 before the first scan count. `info.exif` distinguishes absent, read and damaged
 EXIF. Damage inside metadata leaves the decoded pixels and JPEG status unaffected.
 `info.icc` and `info.xmp` indicate segment presence before the first scan.
@@ -151,8 +153,9 @@ frame height defined by a DNL marker, and component counts other than 1, 3 or 4.
 its own `JpegStatus`. A progressive scan script that the standard forbids is refused too,
 keeping the picture of the earlier scans.
 
-An exhaustive `case` on `JpegStatus` must also handle `jsBadSize` (invalid dimensions or
-row stride), `jsAbsent` and `jsBadMetadata`. The decoder never returns these.
+An exhaustive `case` on `JpegStatus` must also handle `jsBadSize` (invalid
+dimensions, stride, channel count or orientation), `jsAbsent` and
+`jsBadMetadata`. The decoder never returns these.
 
 ## Limits you can set
 
