@@ -151,34 +151,17 @@ proc patchOrientation(
             break
 
 proc appendOrientation(segments: var seq[byte], orientation: int): JpegStatus =
+  #!fmt: off
   let tiff = [
-    0x49'u8,
-    0x49,
-    42,
-    0,
-    8,
-    0,
-    0,
-    0, # Little-endian TIFF header, IFD0 at 8.
-    1,
-    0, # One IFD0 entry.
-    0x12,
-    0x01,
-    3,
-    0,
-    1,
-    0,
-    0,
-    0,
-    byte(orientation),
-    0,
-    0,
-    0, # Inline SHORT.
-    0,
-    0,
-    0,
-    0, # No next directory.
+    0x49'u8, 0x49, 42, 0, 8, 0, 0, 0, # Little-endian TIFF header, IFD0 at 8.
+    1, 0, # One IFD0 entry.
+    0x12, 0x01, # Tag: orientation.
+    3, 0, # Type: SHORT.
+    1, 0, 0, 0, # Count.
+    byte(orientation), 0, 0, 0, # Inline value, padded to four bytes.
+    0, 0, 0, 0, # No next directory.
   ]
+  #!fmt: on
   result = segments.addExif(tiff)
 
 proc setOrientation*(segments: var seq[byte], orientation: int): JpegStatus =
@@ -190,8 +173,11 @@ proc setOrientation*(segments: var seq[byte], orientation: int): JpegStatus =
   ## Without an Exif segment, setting 2..8 appends a minimal Exif segment.
   ## Returns `jsBadMetadata` for invalid segments, an out-of-range value, or
   ## setting 2..8 in an existing Exif segment without a writable orientation
-  ## entry. Any failure preserves `segments`. The edit preserves EXIF pixel
-  ## dimensions and the thumbnail.
+  ## entry. Any failure preserves `segments`.
+  ##
+  ## After turning the pixels upright, set 1, or viewers turn them again.
+  ## EXIF's own pixel size and thumbnail are not updated, so they may still
+  ## describe the unturned picture.
   if orientation notin 1 .. 8 or segments.validateSegments() != jsOk:
     result = jsBadMetadata
   else:
