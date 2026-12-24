@@ -295,6 +295,16 @@ proc main() =
     discard p.waitForExit(10_000)
     not p.running
 
+  proc shortOfMemory(): bool =
+    ## Less than 6 GB (NIM_DEV_MIN_GB) available on the machine. False where /proc/meminfo is not there.
+    try:
+      for line in lines("/proc/meminfo"):
+        if line.startsWith("MemAvailable:"):
+          let least = parseInt(getEnv("NIM_DEV_MIN_GB", "6"))
+          return parseInt(line.splitWhitespace[1]) < least * 1024 * 1024
+    except IOError, ValueError:
+      discard
+
   # Runs `step` for each index, `parallel` at a time; `limit` seconds each (0: none).
   proc runAll(
       idxs: seq[int], parallel: int, step: proc(t: Test): Process, limit: int
@@ -303,7 +313,9 @@ proc main() =
     var queue = idxs
     var running: seq[Running]
     while queue.len > 0 or running.len > 0:
-      while queue.len > 0 and running.len < parallel:
+      # Short of memory: one at a time, so that several testers at once cannot fill the machine.
+      while queue.len > 0 and running.len < parallel and
+          (running.len == 0 or not shortOfMemory()):
         let i = queue[0]
         queue.delete(0)
         running.add Running(idx: i, p: step(tests[i]), started: epochTime())
