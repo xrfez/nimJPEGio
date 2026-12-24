@@ -1,10 +1,19 @@
 ## Checks the file boundary, byte limits and parity with the memory decoder.
 ## Seen to fail with the open/read skipped, the byte cap or EOF checks removed,
-## the default options changed, or the decoder's status or pixels dropped.
+## the default options changed, or the decoder's status or pixels dropped;
+## the empty `pixels` of a refused picture left as it was or only shortened to
+## length 0; `close(file)` removed; a FIFO read with one `read` call per chunk.
+## The FIFO test hung with an immediate child exit when the reader was in the
+## parent. Blocking I/O, no deadline, no writer close and no forced kill each
+## caused a stall. With SIGPIPE protection removed and runtime signal handling
+## disabled, an interrupted write killed the parent.
 
-import std/[assertions, os, tempfiles]
+import std/[assertions, os, strutils, tempfiles]
 when defined(posix):
-  from std/posix import access, F_OK
+  import std/[monotimes, osproc, times]
+  from std/posix import
+    access, close, mkfifo, open, signal, write, EAGAIN, EINTR, ENXIO, F_OK, O_NONBLOCK,
+    O_WRONLY, SIG_IGN, SIGPIPE
 
 import nimJPEGio
 
@@ -39,6 +48,72 @@ proc checkDecode(
     doAssert (picture.width, picture.height, picture.channels) == (0, 0, 0),
       label & " empty output dimensions"
 
+when defined(posix):
+  const PipeReader = "pipe-reader"
+
+  proc pausePipe(deadline: MonoTime, stage: string) =
+    if getMonoTime() >= deadline:
+      raise newException(IOError, "JPEG pipe timed out " & stage)
+    sleep(1)
+
+  proc openPipe(fifo: string, child: Process, deadline: MonoTime): cint =
+    while true:
+      let fd = open(fifo.cstring, O_WRONLY or O_NONBLOCK)
+      if fd >= 0:
+        return fd
+      let err = osLastError()
+      if err notin [OSErrorCode(ENXIO), OSErrorCode(EINTR)]:
+        raiseOSError(err, "opening the JPEG pipe")
+      let code = child.peekExitCode()
+      if code != -1:
+        raise newException(IOError, "JPEG pipe reader exited before opening: " & $code)
+      pausePipe(deadline, "opening the writer")
+
+  proc writePipe(fd: cint, data: string, deadline: MonoTime) =
+    var offset = 0
+    while offset < data.len:
+      # Feed small pieces so the reader has to handle a partly filled pipe.
+      let count = write(fd, addr data[offset], min(97, data.len - offset))
+      if count > 0:
+        offset += count
+      else:
+        let err = osLastError()
+        if err notin [OSErrorCode(EAGAIN), OSErrorCode(EINTR)]:
+          raiseOSError(err, "writing to the JPEG pipe")
+      pausePipe(deadline, "writing")
+
+  proc checkPipe(dir: string) =
+    let fifo = dir / "fifo.jpg"
+    if mkfifo(fifo.cstring, 0o600) != 0:
+      raiseOSError(osLastError(), "creating the JPEG pipe")
+    let data = readFile(Camera)
+    let deadline = getMonoTime() + initDuration(seconds = 10)
+    let child = startProcess(
+      getAppFilename(), args = [PipeReader, fifo], options = {poParentStreams}
+    )
+    # A reader that exits mid-write must report EPIPE so cleanup can run.
+    signal(SIGPIPE, SIG_IGN)
+    try:
+      let fd = openPipe(fifo, child, deadline)
+      try:
+        writePipe(fd, data, deadline)
+      finally:
+        discard close(fd) # EOF lets the child finish reading.
+      while child.running:
+        pausePipe(deadline, "waiting for the reader")
+      let code = child.peekExitCode()
+      if code != 0:
+        raise newException(IOError, "JPEG pipe reader failed: " & $code)
+    finally:
+      if child.running:
+        child.kill()
+      discard child.waitForExit()
+      child.close()
+
+  if paramCount() == 2 and paramStr(1) == PipeReader:
+    doAssert readJpeg(paramStr(2)) == readJpeg(Camera), "a pipe in small pieces"
+    quit()
+
 block fixtures:
   let cameraPicture = readJpeg(Camera)
   checkDecode(cameraPicture, readFile(Camera), Rgb, "camera")
@@ -57,6 +132,46 @@ block fixtures:
 
   let rgba = JpegOptions(output: joRgba)
   checkDecode(readJpeg(Cmyk, rgba), readFile(Cmyk), rgba, "CMYK to RGBA")
+
+proc greyWithoutTable(side: int): string =
+  ## The grey fixture claiming `side` by `side` pixels, its first Huffman table
+  ## turned into a comment.
+  result = readFile(Grey)
+  let
+    frame = result.find("\xFF\xC0")
+    table = result.find("\xFF\xC4")
+  doAssert frame >= 0 and table >= 0, "grey fixture markers"
+  for field in [frame + 5, frame + 7]: # height, then width
+    result[field] = char(side shr 8)
+    result[field + 1] = char(side and 0xFF)
+  result[table + 1] = '\xFE'
+
+proc checkRefusedPixels(dir: string) =
+  let path = dir / "no_table.jpg"
+  for side in [7, 4600]:
+    writeFile(path, greyWithoutTable(side))
+    let refused = readJpeg(path)
+    doAssert refused.status == jsMissingTable, "missing table: " & $refused.status
+    doAssert (refused.info.width, refused.info.height) == (side, side), "claimed size"
+    doAssert refused.pixels.len == 0 and refused.width == 0, "no pixels"
+    doAssert refused.pixels.capacity == 0,
+      "a refused picture keeps " & $refused.pixels.capacity & " bytes"
+
+when defined(linux):
+  proc openHandles(): int =
+    for _ in walkDir("/proc/self/fd"):
+      inc result
+
+  proc checkHandles() =
+    let before = openHandles()
+    doAssert readJpeg(Grey).status == jsOk, "sound read"
+    doAssert openHandles() == before, "a sound read leaves a file open"
+    doAssert readJpeg(Grey, maxBytes = 1).status == jsTooLarge, "too large read"
+    doAssert openHandles() == before, "a too large read leaves a file open"
+    # opens, then fails on the first read: nothing is mapped at address 0
+    doAssertRaises IOError:
+      discard readJpeg("/proc/self/mem")
+    doAssert openHandles() == before, "a failed read leaves a file open"
 
 proc checkFiles(dir: string) =
   doAssertRaises IOError:
@@ -109,12 +224,20 @@ proc checkFiles(dir: string) =
   doAssert readJpeg(path, maxBytes = 0).status == jsTooLarge,
     "nonempty file at zero limit"
 
-block fileOutcomes:
+proc checkAll() =
   let dir = createTempDir("jpegfiles", "")
   try:
     checkFiles(dir)
+    checkRefusedPixels(dir)
+    when defined(posix):
+      checkPipe(dir)
+    when defined(linux):
+      checkHandles()
   finally:
     removeDir(dir)
+
+block fileOutcomes:
+  checkAll()
 
 when defined(posix):
   block endlessDevice:
