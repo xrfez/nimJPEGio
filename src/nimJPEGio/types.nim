@@ -147,7 +147,8 @@ type
     segments*: seq[byte] = @[]
       ## Complete APPn and COM segments in file order. Build directly in
       ## `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile`
-      ## or `addComment`, or copy them with `copySegments`. Malformed segments, JFIF and Adobe are refused.
+      ## or `addComment`, or copy them with `copySegments`. Malformed segments,
+      ## JFIF and Adobe are refused.
       ## `sharedTables` requires an empty sequence.
 
   JpegOutput* = enum

@@ -175,9 +175,10 @@ proc setOrientation*(segments: var seq[byte], orientation: int): JpegStatus =
   ## setting 2..8 in an existing Exif segment without a writable orientation
   ## entry. Any failure preserves `segments`.
   ##
-  ## After turning the pixels upright, set 1, or viewers turn them again.
-  ## EXIF's own pixel size and thumbnail are not updated, so they may still
-  ## describe the unturned picture.
+  ## After turning the pixels upright, set 1 for viewers that use EXIF.
+  ## EXIF's densities, pixel size and thumbnail still describe the unturned
+  ## picture. An XMP `tiff:Orientation` keeps its original value. A viewer that
+  ## uses it may turn the picture again.
   if orientation notin 1 .. 8 or segments.validateSegments() != jsOk:
     result = jsBadMetadata
   else:
