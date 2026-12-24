@@ -1,11 +1,14 @@
 ## Checks Markdown links, reachability from the index, README length, the API
 ## reference and the examples.
-## Seen to fail after adding a link to a missing file or heading, adding an
-## unlinked page and padding the README past 150 lines.
+## Seen to fail after adding a link to a missing file or heading or adding an
+## unlinked page.
 ## Seen to fail after editing the generated reference and misspelling `describe`.
 ## The copying example was also checked with its density swap, ICC segment and
 ## orientation update removed separately. Removing the `jsAbsent` table row
 ## fails the status coverage check.
+## Seen to fail after removing one example's `import nimJPEGio`, marking all
+## guide examples as fragments, and padding the README to 151 lines. A README
+## with 150 newline-terminated lines passes after removing one final line ending.
 
 import std/[assertions, os, osproc, sets, strutils, tables]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
@@ -18,6 +21,7 @@ type Place = enum
   text ## an ordinary line
   fence ## the line that opens or closes a code block
   code ## a line of a block that is no whole Nim example
+  exampleStart ## the opening fence of a whole Nim example
   example ## a line of a whole Nim example
 
 iterator places(page: string): (Place, string) =
@@ -35,7 +39,8 @@ iterator places(page: string): (Place, string) =
     if open.len == 0 and mark.len > 0:
       open = mark
       inside = if info.len == 1 and info[0].toLowerAscii == "nim": example else: code
-      yield (fence, line)
+      yield (if inside == example: (exampleStart, line)
+      else: (fence, line))
     elif open.len > 0 and mark.startsWith(open) and info.len == 0:
       open = ""
       yield (fence, line)
@@ -83,17 +88,26 @@ proc headings(page: string): HashSet[string] =
 
 proc examples(page: string): string =
   ## The page's examples as one program; "" without any.
-  var imports, body: string
-  var before = text
+  var blocks: seq[seq[string]]
   for place, line in page.places:
-    if place == example:
-      if before != example:
-        body.add "\nblock:\n  discard\n"
+    case place
+    of exampleStart:
+      blocks.add @[]
+    of example:
+      blocks[^1].add line
+    else:
+      discard
+
+  var imports, body: string
+  for lines in blocks:
+    doAssert "import nimJPEGio" in lines,
+      page.extractFilename & " has an example without 'import nimJPEGio'"
+    body.add "\nblock:\n  discard\n"
+    for line in lines:
       if line.startsWith("import ") or line.startsWith("from "):
         imports.add line & "\n"
       else:
         body.add "  " & line & "\n"
-    before = place
   if body.len > 0:
     result = imports & body
 
@@ -154,7 +168,8 @@ proc checkLinks(root: string, pages: seq[string]) =
     doAssert page in reached,
       page.relativePath(root) & " cannot be reached from docs/index.md"
 
-  let readme = readFile(pages[0])
+  var readme = readFile(pages[0])
+  readme.stripLineEnd()
   doAssert readme.countLines <= ReadmeLines,
     "README.md has over " & $ReadmeLines & " lines: move detail to docs/"
   doAssert "docs/index.md" in pages[0].links, "README.md does not lead to docs/index.md"
@@ -188,6 +203,8 @@ proc main*() =
     let run = scratch / "run" & $i
     let program = page.examples
     if program.len == 0:
+      doAssert page != root / "docs/guide/getting-started.md",
+        "getting-started.md has no whole examples to write upright.jpg"
       continue
     createDir(run)
     copyFile(root / "tests/data/jpeg/grey_7x5_q75.jpg", run / "picture.jpg")

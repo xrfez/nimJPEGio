@@ -15,8 +15,8 @@
 
 - JPEG 2000, JPEG XL and JPEG-LS need decoders for their own formats.
 - Arithmetic, lossless and hierarchical JPEG, higher sample precision and
-  DNL-defined heights need a decoder for that mode. Use 8-bit Huffman JPEG
-  with a height in the frame header when you control the input.
+  DNL markers need a decoder that supports them. Use 8-bit Huffman JPEG
+  that gives the height only in the frame header when you control the input.
 - Colour conversion from CMYK to grey or RGB is approximate. For
   profile-based conversion, read the ICC profile with `readIccProfile` and
   pass the source samples and profile to a colour management library.
@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | `jsOk` | The operation succeeded. | For a progressive decode, inspect `info.incomplete` if you need every coefficient refined to its last bit. |
 | `jsDamaged` | The coded scan data is invalid. | Fetch a clean copy. Use the partial pixels only if your application accepts them. |
-| `jsTruncated` | The stream ended before the picture was complete. | Read the remaining bytes or fetch a complete copy. |
+| `jsTruncated` | The stream ended too soon, for example inside a scan or a segment in an image or tables-only stream. | Read the remaining bytes or fetch a complete copy. |
 | `jsNotJpeg` | The start-of-image marker is missing. | Check the format and the start offset. |
 | `jsBadMarker` | A marker, segment length or segment order is invalid. | Check the stream boundaries or replace the damaged source. Give `readJpegTables` a tables-only stream, not an image. Give `addSegment` an APPn (0xE0..0xEF) or COM (0xFE) marker. |
 | `jsBadFrame` | The frame header is invalid, for example due to zero width or duplicate component IDs. | Get a valid image stream. |
@@ -38,11 +38,11 @@
 | `jsBadScan` | A scan header or progressive scan order is invalid, or the scan limit was exceeded. | Raise `maxScans` only for a valid stream that exceeds your chosen limit. Otherwise replace the stream. |
 | `jsNoScan` | The stream has a frame but no image scan. | Check that you have the whole image stream. |
 | `jsNoFrame` | No frame header was found before the stream ended or a scan started. | Verify that the bytes are an image stream. Use `readJpegTables` for a tables-only stream. |
-| `jsArithmetic` | The stream uses arithmetic coding. | Use a decoder with arithmetic support or obtain a Huffman-coded copy. |
+| `jsArithmetic` | The stream has an arithmetic-coded frame or a DAC (Define Arithmetic Conditioning) marker. | Use a decoder with arithmetic support or obtain a Huffman-coded copy. |
 | `jsLossless` | The stream uses lossless JPEG coding. | Use a decoder that supports lossless JPEG. |
-| `jsHierarchical` | The stream contains a hierarchical or differential frame. | Use a decoder that supports hierarchical JPEG. |
+| `jsHierarchical` | The stream has a differential frame or a DHP or EXP marker. | Use a decoder that supports hierarchical JPEG. |
 | `jsPrecision` | The sample precision is other than 8 bits. | Use a decoder that supports that precision. |
-| `jsDnl` | The frame leaves the height for a DNL marker to define. | Use a decoder with DNL support or obtain a file with the height in its frame header. |
+| `jsDnl` | The frame height is zero, or a DNL (Define Number of Lines) marker was found. A DNL marker gives this status even after a nonzero frame height. | Use a decoder with DNL support or obtain a file that stores the height only in its frame header. |
 | `jsComponents` | The frame has a component count other than one, three or four. | Obtain a copy with a supported component layout. |
 | `jsBadSampling` | A sampling factor is outside 1 to 4. | Check the frame header or obtain a valid copy. |
 | `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. For file and metadata reading, check `maxBytes`. For writing, keep each side at most 65535 and shorten a metadata payload that is too long for its `add` call. |

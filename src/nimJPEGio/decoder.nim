@@ -94,13 +94,13 @@ proc checkOutput(d: JpegDecoder): JpegStatus =
 
 proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegResult =
   ## Reads through the first scan header without decoding samples. Once the
-  ## frame and output options are accepted, a cut or damaged stream returns
-  ## `jsOk` with the first frame and the marker information read so far,
-  ## including density, orientation, ICC and XMP presence, and restart
-  ## interval. `colour` and `inverted` follow from it, so on a cut
-  ## stream they may differ from a decode of the whole file.
-  ## A progressive stream gives `jsOk` (and `info.progressive`); the kinds that
-  ## are not supported give their own status.
+  ## frame and output options are accepted, the result is `jsOk` with the first
+  ## frame and the marker information read so far, even if the stream is cut or
+  ## a later segment is invalid or unsupported. The result includes density,
+  ## orientation, ICC and XMP presence, and the restart interval. `colour` and
+  ## `inverted` follow from the markers read, so on a cut stream they may differ
+  ## from a decode of the whole file. An accepted progressive frame sets
+  ## `info.progressive`. An unsupported first frame gives its own status.
   ## Checks the frame, limits, output and colour model of `opts` as `decodeJpeg`
   ## does, including the plane, source-block and progressive memory limits.
   ## A frame refused for its size still reports its claimed width, height and
@@ -265,8 +265,9 @@ proc decodeJpeg*(
   ## marker information at the first scan header, including density and EXIF
   ## orientation. The decoder writes the pixels in the stored orientation.
   ## Apply `orientPixels` to turn them for display.
-  ## `dec` keeps its memory between calls, so decoding many
-  ## pictures of one size allocates only the first time.
+  ## `dec` retains its workspace between calls and allocates when a decode
+  ## needs more capacity, for example for a larger picture or for progressive
+  ## coefficients even when the picture size is unchanged.
   decodeImpl(dec, data, tables, dst, opts)
 
 proc decodeJpeg*(

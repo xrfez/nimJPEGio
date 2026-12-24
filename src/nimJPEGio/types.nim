@@ -4,9 +4,8 @@
 
 const
   MaxProgressiveScans* = 500
-    ## The default of `JpegOptions.maxScans`: the most scans a progressive stream may have
-    ## (libjpeg's default script has 10 for colour and 6 for grey, a script that splits
-    ## the bands and the bits finely a few hundred); the next one is refused with `jsBadScan`.
+    ## The default limit on progressive scans. A scan beyond it returns `jsBadScan`.
+    ## The writer uses 6 scans for grey, 10 for YCbCr, 14 for RGB and 18 for CMYK.
 
   DefaultMaxSourceBlocks* = 1 shl 22
     ## The default limit on padded source blocks at a reduced scale.
@@ -31,7 +30,7 @@ type
   JpegStatus* = enum ## Outcome of a JPEG or metadata operation.
     jsOk ## the operation succeeded
     jsDamaged ## the scan data is invalid after `JpegResult.mcus` good MCUs
-    jsTruncated ## the data ends before the picture is complete
+    jsTruncated ## the stream ends too soon, for example inside a scan or segment
     jsNotJpeg ## the data does not start with an SOI marker
     jsBadMarker ## a marker, a segment length or an order of segments is invalid
     jsBadFrame ## the frame header is invalid (a zero width, duplicate ids, ...)
@@ -42,11 +41,11 @@ type
       ## (progressive) breaks the scan script rules or is beyond the scan limit
     jsNoScan ## the stream ends before any scan
     jsNoFrame ## the stream ends, or a scan starts, before a frame header
-    jsArithmetic ## arithmetic coding: not supported
+    jsArithmetic ## an arithmetic-coded frame or a DAC marker
     jsLossless ## lossless coding: not supported
-    jsHierarchical ## a hierarchical or differential frame: not supported
+    jsHierarchical ## a differential frame or a DHP or EXP marker
     jsPrecision ## a sample precision other than 8 bits
-    jsDnl ## the frame height is zero (defined by a DNL marker): not supported
+    jsDnl ## a zero frame height or a DNL marker, even with a nonzero frame height
     jsComponents ## a component count other than 1, 3 or 4
     jsBadSampling ## a sampling factor outside 1..4
     jsTooLarge
@@ -163,7 +162,9 @@ type
     joGrey ## one sample per pixel
     joRgb ## three samples per pixel
     joRgba ## four samples per pixel, the last 255 (`fillAlpha` in filled MCUs)
-    joCmyk ## CMYK from either four-component model, keeping the storage polarity
+    joCmyk
+      ## Four CMYK samples per pixel. Converts YCCK to CMYK and preserves the
+      ## stored inversion convention. Use `joStored` for the stored components.
 
   JpegScale* = enum ## Reduction of each output axis, rounded up.
     jscFull ## Full size.
@@ -213,8 +214,9 @@ type
     jeDamaged ## Broken directory or value. Readable facts are still reported.
 
   JpegInfo* = object
-    ## What the headers say, without decoding the picture. Damage inside metadata
-    ## leaves the JPEG status and the pixels unaffected.
+    ## What the headers say about the picture. Damage within metadata payloads
+    ## leaves decode status and pixels unchanged when segment lengths are valid
+    ## and the JFIF and Adobe markers that guide colour interpretation are intact.
     width*, height*: int ## the source picture's size in pixels
     components*: int ## 1, 3 or 4
     precision*: int ## bits per sample (8)
@@ -315,9 +317,9 @@ type
     scanned*: bool
 
   JpegDecoder* = object
-    ## Scratch memory for decoding many pictures one after the other (tiles of
-    ## a TIFF): the planes and row buffers are kept and grown as needed, so
-    ## decodes after the first of a size allocate nothing. Use one per thread.
+    ## Reusable workspace for decoding pictures one after the other. It grows
+    ## when a decode needs more capacity, for example for a larger picture or a
+    ## progressive picture after decoding only baseline pictures. Use one per thread.
     tabs: JpegTables
     info: JpegInfo
     opts: JpegOptions = JpegOptions()

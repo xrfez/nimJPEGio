@@ -61,7 +61,7 @@ Raises nothing.
 proc peekJpeg(data: openArray[byte]; opts: JpegOptions = JpegOptions()): JpegResult
 ```
 
-Reads through the first scan header without decoding samples. Once the frame and output options are accepted, a cut or damaged stream returns `jsOk` with the first frame and the marker information read so far, including density, orientation, ICC and XMP presence, and restart interval. `colour` and `inverted` follow from it, so on a cut stream they may differ from a decode of the whole file. A progressive stream gives `jsOk` (and `info.progressive`); the kinds that are not supported give their own status. Checks the frame, limits, output and colour model of `opts` as `decodeJpeg` does, including the plane, source-block and progressive memory limits. A frame refused for its size still reports its claimed width, height and component count.
+Reads through the first scan header without decoding samples. Once the frame and output options are accepted, the result is `jsOk` with the first frame and the marker information read so far, even if the stream is cut or a later segment is invalid or unsupported. The result includes density, orientation, ICC and XMP presence, and the restart interval. `colour` and `inverted` follow from the markers read, so on a cut stream they may differ from a decode of the whole file. An accepted progressive frame sets `info.progressive`. An unsupported first frame gives its own status. Checks the frame, limits, output and colour model of `opts` as `decodeJpeg` does, including the plane, source-block and progressive memory limits. A frame refused for its size still reports its claimed width, height and component count.
 
 Raises nothing.
 
@@ -76,7 +76,7 @@ Decodes the image stream `data`, using `tables` for any table the stream does no
 
 A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan refused after earlier ones) is still written whole and is valid as a picture. `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of the others is `opts.fill`, and their alpha in `joRgba` is `opts.fillAlpha`. A good MCU never depends on data that was not decoded. Its components at full size are exact. So is its chroma, except samples whose upsampling filter would reach a block that was not decoded: those repeat the edge. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the cut falls inside keeps what earlier scans gave it. `result.written` is 0 when no picture was started.
 
-The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. `dec` keeps its memory between calls, so decoding many pictures of one size allocates only the first time.
+The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. `dec` retains its workspace between calls and allocates when a decode needs more capacity, for example for a larger picture or for progressive coefficients even when the picture size is unchanged.
 
 Raises nothing.
 
@@ -332,7 +332,7 @@ Raises nothing.
 MaxProgressiveScans = 500
 ```
 
-The default of `JpegOptions.maxScans`: the most scans a progressive stream may have (libjpeg's default script has 10 for colour and 6 for grey, a script that splits the bands and the bits finely a few hundred); the next one is refused with `jsBadScan`.
+The default limit on progressive scans. A scan beyond it returns `jsBadScan`. The writer uses 6 scans for grey, 10 for YCbCr, 14 for RGB and 18 for CMYK.
 
 ### `JpegStatus`
 
@@ -340,7 +340,7 @@ The default of `JpegOptions.maxScans`: the most scans a progressive stream may h
 JpegStatus = enum
   jsOk,                     ## the operation succeeded
   jsDamaged,                ## the scan data is invalid after `JpegResult.mcus` good MCUs
-  jsTruncated,              ## the data ends before the picture is complete
+  jsTruncated,              ## the stream ends too soon, for example inside a scan or segment
   jsNotJpeg,                ## the data does not start with an SOI marker
   jsBadMarker,              ## a marker, a segment length or an order of segments is invalid
   jsBadFrame,               ## the frame header is invalid (a zero width, duplicate ids, ...)
@@ -350,11 +350,11 @@ JpegStatus = enum
               ## (progressive) breaks the scan script rules or is beyond the scan limit
   jsNoScan,                 ## the stream ends before any scan
   jsNoFrame,                ## the stream ends, or a scan starts, before a frame header
-  jsArithmetic,             ## arithmetic coding: not supported
+  jsArithmetic,             ## an arithmetic-coded frame or a DAC marker
   jsLossless,               ## lossless coding: not supported
-  jsHierarchical,           ## a hierarchical or differential frame: not supported
+  jsHierarchical,           ## a differential frame or a DHP or EXP marker
   jsPrecision,              ## a sample precision other than 8 bits
-  jsDnl,                    ## the frame height is zero (defined by a DNL marker): not supported
+  jsDnl,                    ## a zero frame height or a DNL marker, even with a nonzero frame height
   jsComponents,             ## a component count other than 1, 3 or 4
   jsBadSampling,            ## a sampling factor outside 1..4
   jsTooLarge, ## the frame exceeds a dimension, sample, block or workspace limit, or
@@ -519,7 +519,8 @@ JpegOutput = enum
   joGrey,                   ## one sample per pixel
   joRgb,                    ## three samples per pixel
   joRgba,                   ## four samples per pixel, the last 255 (`fillAlpha` in filled MCUs)
-  joCmyk                     ## four samples per pixel (CMYK or YCCK streams only), as stored
+  joCmyk ## Four CMYK samples per pixel. Converts YCCK to CMYK and preserves the
+         ## stored inversion convention. Use `joStored` for the stored components.
 ```
 
 Layout of the interleaved samples produced by decoding.
@@ -611,7 +612,7 @@ JpegInfo = object
   xmp*: bool                 ## A standard or extended XMP segment was seen before the first scan.
 ```
 
-What the headers say, without decoding the picture. Damage inside metadata leaves the JPEG status and the pixels unaffected.
+What the headers say about the picture. Damage within metadata payloads leaves decode status and pixels unchanged when segment lengths are valid and the JFIF and Adobe markers that guide colour interpretation are intact.
 
 ### `JpegResult`
 
@@ -673,7 +674,7 @@ Raises nothing.
 JpegDecoder = object
 ```
 
-Scratch memory for decoding many pictures one after the other (tiles of a TIFF): the planes and row buffers are kept and grown as needed, so decodes after the first of a size allocate nothing. Use one per thread.
+Reusable workspace for decoding pictures one after the other. It grows when a decode needs more capacity, for example for a larger picture or a progressive picture after decoding only baseline pictures. Use one per thread.
 
 ### `outputChannels`
 

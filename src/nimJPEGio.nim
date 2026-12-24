@@ -41,15 +41,16 @@
 ## * Sequential Huffman coding, 8-bit samples: baseline (SOF0) and extended
 ##   sequential (SOF1, which may use four tables of each kind and 16-bit
 ##   quantisation tables).
-## * Progressive Huffman coding (SOF2), 8-bit: any scan script that the standard
-##   allows (T.81 Annex G): DC and AC scans, spectral selection, successive
-##   approximation (first and refinement scans, with end-of-band runs and the
-##   correction bits), interleaved DC scans, restart intervals. The coefficients
-##   of the whole picture are kept until the last scan, then transformed once.
+## * Progressive Huffman coding (SOF2), 8-bit: scan scripts allowed by the
+##   standard (T.81 Annex G) within `JpegOptions.maxScans`. This includes DC and AC
+##   scans, spectral selection, successive approximation (first and refinement
+##   scans, with end-of-band runs and correction bits), interleaved DC scans and
+##   restart intervals. The coefficients of the whole picture are kept until the
+##   last scan, then transformed once.
 ## * 1, 3 or 4 components with sampling factors 1..4 in each direction (4:4:4,
 ##   4:2:2, 4:2:0, 4:1:1 and unusual ones; ratios that are not whole numbers
 ##   are decoded by replication but were not compared with another decoder);
-##   interleaved and non-interleaved scans, in any number of scans.
+##   interleaved and non-interleaved scans.
 ## * DQT (8- and 16-bit entries), DHT, DRI and restart markers, fill bytes,
 ##   byte stuffing. JFIF and Adobe segments contribute to the colour model.
 ##   JFIF and EXIF density, EXIF orientation, and ICC and XMP presence are
@@ -60,9 +61,9 @@
 ##
 ## What is refused, each with its own status
 ## =========================================
-## arithmetic coding, lossless, hierarchical (differential) frames, precision other than 8 bits
-## (such as 12-bit), a frame height of zero that a DNL marker would define, and any
-## component count other than 1, 3 or 4.
+## Arithmetic coding or a DAC marker, lossless coding, differential frames or
+## DHP or EXP markers, precision other than 8 bits, a zero frame height or a
+## DNL marker, and any component count other than 1, 3 or 4.
 ##
 ## Progressive scan scripts
 ## ========================
@@ -141,9 +142,9 @@
 ##
 ## An Adobe marker signals inverted CMYK, where 255 means no ink.
 ## `JpegInfo.inverted` reports this convention from the markers. `joStored`
-## returns the stored model, and `joCmyk` returns CMYK in the storage polarity.
-## When CMYK samples are inverted, compute `255 - v` to get an ink amount.
-## Conversion to grey or RGB treats samples
+## returns the stored components and `joCmyk` converts YCCK to CMYK while
+## preserving inversion. For inverted CMYK, compute `255 - v` to get an
+## ink amount. Conversion to grey or RGB treats samples
 ## as inverted when Adobe is present and as ink amounts otherwise. Use
 ## `JpegOptions.inverted` to override the convention for conversion. The conversion uses
 ## `R = (1 - C)(1 - K)` (likewise G and B) and is approximate: it knows nothing
@@ -164,8 +165,8 @@
 ## `peekJpeg` and `decodeJpeg` report metadata from before the first scan.
 ## The last JFIF segment with a complete header supplies `info.density`. The
 ## first EXIF segment supplies `info.exifDensity` and `info.orientation` from
-## its first TIFF directory. Internal metadata damage leaves the JPEG status
-## and pixels unaffected. Use `pixelsPerInch` to prefer complete JFIF density
+## its first TIFF directory. See `JpegInfo` for how metadata damage affects
+## decoding. Use `pixelsPerInch` to prefer complete JFIF density
 ## in a physical unit, falling back to EXIF density.
 
 import
