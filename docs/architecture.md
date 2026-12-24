@@ -18,6 +18,13 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `segmentwalk` finds markers and checks segment lengths for image headers and standalone tables.
   It classifies segments by marker and identifier for the header reader and the
   `jpegSegments` iterator, which yields byte ranges in the input. Imports `tables` and `types`.
+- `segmentbuild` is shared by the reader and writer layers. Its `addSegment`, `addExif`,
+  `addXmp`, `addIccProfile` and `addComment` routines append whole APPn or COM segments
+  in call order and leave the destination unchanged on failure. Exif accepts up to 65,527
+  TIFF bytes and XMP up to 65,502 packet bytes. ICC requires a nonempty profile and can
+  split it into as many as 255 chunks of up to 65,519 profile bytes. `validateSegments`
+  checks that the supplied bytes are consecutive complete APPn or COM segments and
+  uses `segmentwalk` to identify and reject JFIF and Adobe. Imports `segmentwalk` and `types`.
 - `markers` interprets frame headers, metadata and standalone tables. It keeps JFIF
   density from the last complete JFIF header and EXIF facts from the first EXIF
   segment, along with ICC and XMP presence. These facts are final at the first scan.
@@ -133,6 +140,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegreducedidct.nim` checks the reduced transforms against cosine sums, a two-pass integer reference and averages of full-size samples.
 - `tests/tjpegwalk.nim` checks marker framing at every byte of handcrafted headers, metadata
   identifiers and slice offsets, and reconstruction of fixture streams.
+- `tests/tjpegmetabuild.nim` checks append order, size and marker limits, metadata readback,
+  and rejection of malformed segment framing.
 - `tests/tjpegparity.nim` compares 1,500 streams with `tests/data/jpeg/parity.txt`
   to catch changes in decode status, image metadata or output bytes.
 - `tests/tfuzzjpeg.nim` checks that decoder internals stay private. It runs generated
