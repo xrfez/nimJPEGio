@@ -9,7 +9,16 @@ type Quantiser* = object
   bias, reciprocal: array[64, uint32]
 
 const
-  ReciprocalBits = 26
+  ReciprocalBits = 28
+  # The AAN scale products in natural order, multiplied by 2^14 and rounded.
+  AanScale = [
+    16384'u32, 22725, 21407, 19266, 16384, 12873, 8867, 4520, 22725, 31521, 29692,
+    26722, 22725, 17855, 12299, 6270, 21407, 29692, 27969, 25172, 21407, 16819, 11585,
+    5906, 19266, 26722, 25172, 22654, 19266, 15137, 10426, 5315, 16384, 22725, 21407,
+    19266, 16384, 12873, 8867, 4520, 12873, 17855, 16819, 15137, 12873, 10114, 6967,
+    3552, 8867, 12299, 11585, 10426, 8867, 6967, 4799, 2446, 4520, 6270, 5906, 5315,
+    4520, 3552, 2446, 1247,
+  ]
   AnnexKLumaQuant* = [
     16'u8, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24,
     40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77,
@@ -36,21 +45,26 @@ func scaleQuantTable*(base: array[64, byte], quality: int): array[64, byte] =
   for i, step in base:
     result[i] = byte(clamp((int(step) * scale + 50) div 100, 1, 255))
 
-func initQuantiser*(table: array[64, byte]): Quantiser =
-  ## Prepares a natural-order table of steps in 1..255 for use with `fdct`.
+func initQuantiser*(table: array[64, byte], fastDct = false): Quantiser =
+  ## Prepares natural-order steps in 1..255, for `fdctFast` when `fastDct`
+  ## is set and for `fdct` otherwise.
   const scale = 1'u32 shl ReciprocalBits
   for i, step in table:
-    let divisor = 8 * uint32(step)
+    let divisor =
+      if fastDct:
+        # Remove the AAN scale and the common factor of eight in one division.
+        (uint32(step) * AanScale[i] + 1024) shr 11
+      else:
+        8 * uint32(step)
     result.bias[i] = divisor div 2
     result.reciprocal[i] = (scale + divisor - 1) div divisor
 
 proc quantise*(q: Quantiser, coef: array[64, int32], dst: var array[64, int16]) =
-  ## Divides natural-order `fdct` outputs by eight times each step, rounding
-  ## ties away from zero. Writes the signed results in zigzag order.
-  # Zigzag permutes 0..63. |coef| <= 8192, so the biased dividend is at most
-  # 9212 and the reciprocal at most 2^23. Rounding the reciprocal up adds
-  # less than 9212/2^26 to the quotient, below the smallest gap 1/2040 to
-  # the next integer. The product fits uint64 and the result is within ±1024.
+  ## Divides natural-order DCT outputs by the prepared divisors, rounding
+  ## ties away from zero. Writes signed results in zigzag order.
+  # The largest divisor is 3925 and |coef| <= 24000 for either DCT.
+  # The biased dividend is below 26000, so rounding the reciprocal up adds
+  # less than 26000/2^28, below the smallest gap 1/3925 to the next integer.
   when not defined(jpegChecked):
     {.push boundChecks: off, overflowChecks: off.}
   for k, i in Zigzag:

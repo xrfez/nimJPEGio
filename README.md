@@ -104,7 +104,16 @@ Stored RGB and CMYK use full-size components and carry an Adobe marker with
 transform 0 in complete streams. Supply CMYK as ink amounts, with zero meaning
 no ink. The default `jiAuto` stores 255 minus ink with Adobe and plain ink
 amounts in abbreviated streams. Use `jiYes` or `jiNo` to choose either storage
-convention explicitly. The writer returns `jsBadColour` for YCCK.
+convention explicitly.
+
+With CMYK input, plain CMYK is the default. Choose `colour: jcYcck` to write
+CMYK with subsampled colour for smaller files that print programs can read.
+Y and K stay full size. Complete YCCK streams carry Adobe transform 2.
+The markers cannot signal `jiNo` in a complete stream or `jiYes` with
+`sharedTables`. For grey or RGB conversion, pass the same value in the
+reader's `JpegOptions.inverted`. With `sharedTables` there is no Adobe
+marker, so also tell the reader the model by setting `JpegOptions.colour`
+to `jcYcck`.
 
 This example reads a reduced picture and writes it as a thumbnail. With RGB
 pixels already in memory, only the last five lines are needed.
@@ -146,7 +155,7 @@ Build APP and comment segments directly in `opts.segments` with `addSegment`,
 `addExif`, `addXmp`, `addIccProfile` and `addComment`. They appear in call order
 after the encoder's JFIF or Adobe marker and before the quantisation tables.
 The encoder returns `jsBadMetadata` for an invalid density, malformed segments,
-or supplied JFIF or Adobe segments. Stored RGB and CMYK require the default
+or supplied JFIF or Adobe segments. Stored RGB, CMYK and YCCK require the default
 JFIF density setting. Use EXIF to store density for those models.
 
 ```nim
@@ -212,8 +221,8 @@ sample of the largest picture so far (chroma at its reduced size). After growing
 for a larger picture it can hold up to twice that, and the old store too while
 it grows; a fresh `JpegEncoder()` holds no spare. With `sharedTables: true`,
 call `writeJpegTables` once with the same options. The tables depend only on
-quality, whether the model is YCbCr, and the Huffman choice. A different quality
-gives wrong colours that no status reports. Tiles omit JFIF, Adobe and
+quality, whether the model uses chroma tables (YCbCr or YCCK), and the Huffman choice.
+A different quality gives wrong colours that no status reports. Tiles omit JFIF, Adobe and
 quantisation tables. Baseline tiles share standard Huffman tables when requested.
 Optimised baseline tables and the progressive scan tables stay in each tile.
 With `sharedTables`, both writer calls require the default density and empty

@@ -173,7 +173,7 @@ func colourFits(opts: JpegEncodeOptions): bool =
   of jlRgb, jlRgba:
     opts.colour in {jcDefault, jcYCbCr, jcRgb}
   of jlCmyk:
-    opts.colour in {jcDefault, jcCmyk}
+    opts.colour in {jcDefault, jcCmyk, jcYcck}
 
 func faults(c: Case): set[JpegStatus] =
   ## The statuses the documentation gives for what is wrong with the call. A call
@@ -226,9 +226,11 @@ proc appended(written: Written, before: openArray[byte]): seq[byte] =
     "the start of dst changed"
   result = written.dst[before.len .. ^1]
 
-proc decode(data: openArray[byte], tables: JpegTables, size: int): Picture =
+proc decode(
+    data: openArray[byte], tables: JpegTables, size: int, opts: JpegOptions
+): Picture =
   result = Picture(pixels: newSeq[byte](size))
-  let decoded = decodeJpeg(data, tables, result.pixels)
+  let decoded = decodeJpeg(data, tables, result.pixels, opts)
   doAssert decoded.status == jsOk, "does not decode: " & $decoded.status
   doAssert decoded.mcus == decoded.mcusTotal, "not every MCU is good"
   doAssert decoded.written == size, "the decoded size is not the one asked for"
@@ -239,10 +241,11 @@ proc checkFrame(info: JpegInfo, c: Case, model: JpegColour, shared: bool) =
     "the frame size is not the one asked for"
   doAssert info.restartInterval == clamp(c.opts.restartInterval, 0, 65535),
     "the restart interval is not the one asked for"
-  doAssert info.colour == model, "the stored model is not the one asked for"
+  let markedModel = if model == jcYcck and shared: jcCmyk else: model
+  doAssert info.colour == markedModel, "the markers indicate a different model"
   doAssert info.progressive == c.opts.progressive,
     "the scan mode is not the one asked for"
-  if model == jcYCbCr:
+  if model in {jcYCbCr, jcYcck}:
     let (h, v) =
       case c.opts.subsampling
       of jss420:
@@ -251,14 +254,21 @@ proc checkFrame(info: JpegInfo, c: Case, model: JpegColour, shared: bool) =
         (2, 1)
       of jss444:
         (1, 1)
-    doAssert info.hSamp == [h, 1, 1, 0] and info.vSamp == [v, 1, 1, 0],
+    let
+      kh = if model == jcYcck: h else: 0
+      kv = if model == jcYcck: v else: 0
+    doAssert info.hSamp == [h, 1, 1, kh] and info.vSamp == [v, 1, 1, kv],
       "the sampling is not the one asked for"
   else:
     for i in 0 ..< info.components:
       doAssert info.hSamp[i] == 1 and info.vSamp[i] == 1, "stored model is subsampled"
-  let adobe = model in {jcRgb, jcCmyk} and not shared
-  doAssert info.adobe == adobe and info.adobeTransform == 0, "unexpected Adobe marker"
-  doAssert info.inverted == (model == jcCmyk and adobe), "unexpected inversion flag"
+  let
+    four = model in {jcCmyk, jcYcck}
+    adobe = (model == jcRgb or four) and not shared
+    transform = if adobe and model == jcYcck: 2 else: 0
+  doAssert info.adobe == adobe and info.adobeTransform == transform,
+    "unexpected Adobe marker"
+  doAssert info.inverted == (four and adobe), "unexpected inversion flag"
 
 func packedRows(c: Case): seq[byte] =
   ## The picture's rows laid end to end, the gaps of a wider stride left out.
@@ -283,13 +293,17 @@ proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]): Jpeg
       of jlRgb, jlRgba:
         (if opts.colour == jcRgb: jcRgb else: jcYCbCr)
       of jlCmyk:
-        jcCmyk
+        (if opts.colour == jcYcck: jcYcck else: jcCmyk)
     channels =
       case model
       of jcGrey: 1
-      of jcCmyk: 4
+      of jcCmyk, jcYcck: 4
       else: 3
     size = c.width * c.height * channels
+    pictureOpts = JpegOptions(output: (if model == jcYcck: joCmyk else: joStored))
+  var tileOpts = pictureOpts
+  if model == jcYcck:
+    tileOpts.colour = jcYcck
   for huffman in JpegHuffman:
     opts.huffman = huffman
     opts.sharedTables = false
@@ -304,8 +318,8 @@ proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]): Jpeg
     let
       inside = whole.appended(c.before)
       outside = apart.appended(c.before)
-      picture = decode(inside, JpegTables(), size)
-      tile = decode(outside, tables, size)
+      picture = decode(inside, JpegTables(), size, pictureOpts)
+      tile = decode(outside, tables, size, tileOpts)
     # A missing end marker still decodes, so the bytes have to be checked.
     for data in [inside, outside, stream]:
       doAssert data[^2 .. ^1] == @[0xff'u8, 0xd9], "no EOI at the end"
@@ -313,7 +327,7 @@ proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]): Jpeg
     checkFrame(tile.info, c, model, true)
     result = picture.info.colour
     var expectedPixels = picture.pixels
-    if model == jcCmyk and c.opts.inverted == jiAuto:
+    if channels == 4 and c.opts.inverted == jiAuto:
       # Auto tiles store ink amounts. Compare with a complete stream using
       # the same polarity so the transform sees the same sample values.
       var plain = opts
@@ -321,7 +335,8 @@ proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]): Jpeg
       plain.inverted = jiNo
       let complete = encode(enc, c, plain)
       doAssert complete.status == jsOk
-      expectedPixels = decode(complete.appended(c.before), JpegTables(), size).pixels
+      expectedPixels =
+        decode(complete.appended(c.before), JpegTables(), size, pictureOpts).pixels
     doAssert tile.pixels == expectedPixels, "tables apart give another picture"
     lengths[huffman] = inside.len
     if huffman == c.opts.huffman:

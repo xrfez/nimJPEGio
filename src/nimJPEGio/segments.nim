@@ -46,6 +46,10 @@ func storedColour*(opts: JpegEncodeOptions): JpegColour =
       of jlRgb, jlRgba: jcYCbCr
       of jlCmyk: jcCmyk
 
+func hasChroma*(colour: JpegColour): bool {.inline.} =
+  ## Whether the stored model uses Cb and Cr and their own table slot.
+  colour in {jcYCbCr, jcYcck}
+
 func planMetadata*(
     opts: JpegEncodeOptions, colour: JpegColour, jfif: var JfifDensity
 ): JpegStatus =
@@ -73,20 +77,18 @@ func frameComponents*(
     colour: range[jcGrey .. jcYcck], subsampling: JpegSubsampling
 ): FrameComponents =
   ## Gives the component IDs, sampling factors and table slots for a stored model.
-  let
-    ids =
-      case colour
-      of jcGrey:
-        [1'u8, 0, 0, 0]
-      of jcYCbCr:
-        [1'u8, 2, 3, 0]
-      of jcRgb:
-        [byte('R'), byte('G'), byte('B'), 0]
-      of jcCmyk:
-        [byte('C'), byte('M'), byte('Y'), byte('K')]
-      of jcYcck:
-        [1'u8, 2, 3, 4]
-    hasChroma = colour in {jcYCbCr, jcYcck}
+  let ids =
+    case colour
+    of jcGrey:
+      [1'u8, 0, 0, 0]
+    of jcYCbCr:
+      [1'u8, 2, 3, 0]
+    of jcRgb:
+      [byte('R'), byte('G'), byte('B'), 0]
+    of jcCmyk:
+      [byte('C'), byte('M'), byte('Y'), byte('K')]
+    of jcYcck:
+      [1'u8, 2, 3, 4]
   let count =
     case colour
     of jcGrey: 1
@@ -95,7 +97,7 @@ func frameComponents*(
   result = FrameComponents(count: count)
   for i in 0 ..< result.count:
     result.entries[i] = FrameComponent(id: ids[i])
-  if hasChroma:
+  if colour.hasChroma:
     result.entries[1].table = 1
     result.entries[2].table = 1
     let (h, v) =
@@ -225,15 +227,14 @@ proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
     var density: JfifDensity
     result = planMetadata(opts, colour, density)
     if result == jsOk:
-      let hasChroma = colour in {jcYCbCr, jcYcck}
       dst.writeSoi()
       dst.writeDqt(0, scaleQuantTable(AnnexKLumaQuant, opts.quality))
-      if hasChroma:
+      if colour.hasChroma:
         dst.writeDqt(1, scaleQuantTable(AnnexKChromaQuant, opts.quality))
       if opts.huffman == jhStandard:
         dst.writeDht(hcDc, 0, AnnexKLumaDc)
         dst.writeDht(hcAc, 0, AnnexKLumaAc)
-        if hasChroma:
+        if colour.hasChroma:
           dst.writeDht(hcDc, 1, AnnexKChromaDc)
           dst.writeDht(hcAc, 1, AnnexKChromaAc)
       dst.writeEoi()

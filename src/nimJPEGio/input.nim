@@ -23,6 +23,14 @@ proc greyRow*(src: openArray[byte], grey: var openArray[byte], w, padded: int) =
       grey[x] = src[x]
     extend(grey, w, padded)
 
+proc rgbToYcc(r, g, b: int32, y, cb, cr: var byte) {.inline.} =
+  # The 16-bit fixed-point weights and rounding match libjpeg. Rounding chroma
+  # ties down keeps the largest biased sum at 2^24 - 1.
+  const Offset = (128'i32 shl 16) + 32767
+  y = byte((19595 * r + 38470 * g + 7471 * b + 32768) shr 16)
+  cb = byte((Offset - 11059 * r - 21709 * g + 32768 * b) shr 16)
+  cr = byte((Offset + 32768 * r - 27439 * g - 5329 * b) shr 16)
+
 proc splitRgb(
     src: openArray[byte],
     a, b, c: var openArray[byte],
@@ -31,18 +39,11 @@ proc splitRgb(
     ycc: bool,
 ) =
   if ycc:
-    # The JFIF equations use libjpeg's weights and rounding in 16-bit fixed
-    # point. Changing either can change the output bytes. The Y weights sum
-    # to 65536. Each chroma difference is at most 255 * 32768 in magnitude.
-    # Rounding chroma ties down keeps the largest biased sum at 2^24 - 1.
-    const Offset = (128'i32 shl 16) + 32767
     for x in 0 ..< w:
       let r = int32(src[stride * x])
       let g = int32(src[stride * x + 1])
       let blue = int32(src[stride * x + 2])
-      a[x] = byte((19595 * r + 38470 * g + 7471 * blue + 32768) shr 16)
-      b[x] = byte((Offset - 11059 * r - 21709 * g + 32768 * blue) shr 16)
-      c[x] = byte((Offset + 32768 * r - 27439 * g - 5329 * blue) shr 16)
+      rgbToYcc(r, g, blue, a[x], b[x], c[x])
   else:
     for x in 0 ..< w:
       a[x] = src[stride * x]
@@ -64,22 +65,55 @@ proc rgbRow*(
     extend(b, w, padded)
     extend(c, w, padded)
 
+proc splitCmyk(
+    src: openArray[byte],
+    a, b, c, k: var openArray[byte],
+    w, padded: int,
+    invert: bool,
+    ycc: static bool,
+) =
+  let capacity = min(min(a.len, b.len), min(c.len, k.len))
+  if fits(w, padded, src.len div 4, capacity):
+    let mask = if invert: 255'u8 else: 0'u8
+    for x in 0 ..< w:
+      let
+        cyan = src[4 * x] xor mask
+        magenta = src[4 * x + 1] xor mask
+        yellow = src[4 * x + 2] xor mask
+      when ycc:
+        rgbToYcc(
+          255'i32 - int32(cyan),
+          255'i32 - int32(magenta),
+          255'i32 - int32(yellow),
+          a[x],
+          b[x],
+          c[x],
+        )
+      else:
+        a[x] = cyan
+        b[x] = magenta
+        c[x] = yellow
+      k[x] = src[4 * x + 3] xor mask
+    extend(a, w, padded)
+    extend(b, w, padded)
+    extend(c, w, padded)
+    extend(k, w, padded)
+
 proc cmykRow*(
     src: openArray[byte], c, m, y, k: var openArray[byte], w, padded: int, invert: bool
 ) =
   ## Splits `w` CMYK pixels, replacing each sample v with 255 - v when `invert`.
-  let capacity = min(min(c.len, m.len), min(y.len, k.len))
-  if fits(w, padded, src.len div 4, capacity):
-    let mask = if invert: 255'u8 else: 0'u8
-    for x in 0 ..< w:
-      c[x] = src[4 * x] xor mask
-      m[x] = src[4 * x + 1] xor mask
-      y[x] = src[4 * x + 2] xor mask
-      k[x] = src[4 * x + 3] xor mask
-    extend(c, w, padded)
-    extend(m, w, padded)
-    extend(y, w, padded)
-    extend(k, w, padded)
+  splitCmyk(src, c, m, y, k, w, padded, invert, false)
+
+proc ycckRow*(
+    src: openArray[byte],
+    y, cb, cr, k: var openArray[byte],
+    w, padded: int,
+    invert: bool,
+) =
+  ## Applies the CMYK storage polarity, then converts the complement of CMY to YCbCr.
+  ## Keeps K in that polarity and extends the right edge of all four rows.
+  splitCmyk(src, y, cb, cr, k, w, padded, invert, true)
 
 when not defined(jpegChecked):
   {.pop.}

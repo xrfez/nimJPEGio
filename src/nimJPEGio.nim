@@ -11,17 +11,23 @@
 ## Huffman tables. Set `progressive: true` for libjpeg's default progressive
 ## scan script, which builds Huffman tables from the picture for each coded scan.
 ## Use `colour: jcRgb` for stored RGB. Stored RGB and CMYK use full-size
-## components and carry Adobe transform 0 in complete streams. Supply CMYK
-## as ink amounts (zero for no ink). The default `jiAuto` stores 255 minus
-## ink when writing Adobe and stores ink amounts in abbreviated streams.
+## components and carry Adobe transform 0 in complete streams. With CMYK
+## input, CMYK is the default. Choose `colour: jcYcck` to write CMYK with
+## subsampled colour for smaller files that print programs can read.
+## Y and K stay full size, and complete YCCK streams carry Adobe transform 2.
+## Supply CMYK as ink amounts (zero for no ink). The default `jiAuto` uses
+## 255 minus ink when writing Adobe and ink amounts in abbreviated streams.
+## For `jiNo` in a complete stream or `jiYes` with `sharedTables`, pass the
+## same value in the reader's `JpegOptions.inverted` for grey or RGB conversion.
+## The markers cannot signal those choices. With `sharedTables`, YCCK has no
+## Adobe marker to identify the model, so pass `JpegOptions.colour: jcYcck` too.
 ## Reuse a `JpegEncoder` across pictures.
 ## For abbreviated streams, set `sharedTables` and use `writeJpegTables` once
 ## with the same options. The tables depend only on quality, whether the
-## model is YCbCr, and the Huffman choice.
+## model uses chroma tables (YCbCr or YCCK), and the Huffman choice.
 ## A different quality gives wrong colours that no status reports.
 ## Such streams omit APP markers and quantisation tables. Baseline can share
 ## standard Huffman tables. Progressive carries its own Huffman tables.
-## `encodeJpeg`, `writeJpeg` and `writeJpegTables` return `jsBadColour` for `jcYcck`.
 ## Set `opts.density` for grey and YCbCr JFIF density and build metadata directly
 ## in `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile` or
 ## `addComment`. The encoder writes those segments in order after JFIF or Adobe.
@@ -144,8 +150,9 @@
 ##
 ## An Adobe marker signals inverted CMYK, where 255 means no ink.
 ## `JpegInfo.inverted` reports this convention from the markers. `joStored`
-## and `joCmyk` return the raw samples. When these are inverted, compute
-## `255 - v` to get an ink amount. Conversion to grey or RGB treats samples
+## returns the stored model, and `joCmyk` returns CMYK in the storage polarity.
+## When CMYK samples are inverted, compute `255 - v` to get an ink amount.
+## Conversion to grey or RGB treats samples
 ## as inverted when Adobe is present and as ink amounts otherwise. Use
 ## `JpegOptions.inverted` to override the convention for conversion. The conversion uses
 ## `R = (1 - C)(1 - K)` (likewise G and B) and is approximate: it knows nothing

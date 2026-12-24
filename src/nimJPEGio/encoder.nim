@@ -8,8 +8,6 @@ import
 
 {.push raises: [].}
 
-const EncodeColours = {jcGrey, jcYCbCr, jcRgb, jcCmyk}
-
 type
   JpegEncoder* = object
     ## Reusable workspace for one thread. It keeps about two bytes per stored
@@ -31,7 +29,7 @@ type
     width, height, rowBytes, stride: int
     padded, lines, mcuRows: int
     restart: uint16
-    rgba, adobe, invert: bool
+    rgba, adobe, invert, fastDct: bool
     density: JfifDensity
 
   ProgressiveScan = object
@@ -44,8 +42,29 @@ func dcScan(count, ah, al: int): ProgressiveScan =
 func acScan(component, ss, se, ah, al: int): ProgressiveScan =
   ProgressiveScan(first: component, last: component, ss: ss, se: se, ah: ah, al: al)
 
-# libjpeg's default scripts for grey, YCbCr, RGB and CMYK, in that order.
-const DefaultScripts: array[jcGrey .. jcCmyk, seq[ProgressiveScan]] = [
+# libjpeg's default script for both four-component models.
+const FourComponentScript = @[
+  dcScan(4, 0, 1),
+  acScan(0, 1, 5, 0, 2),
+  acScan(1, 1, 5, 0, 2),
+  acScan(2, 1, 5, 0, 2),
+  acScan(3, 1, 5, 0, 2),
+  acScan(0, 6, 63, 0, 2),
+  acScan(1, 6, 63, 0, 2),
+  acScan(2, 6, 63, 0, 2),
+  acScan(3, 6, 63, 0, 2),
+  acScan(0, 1, 63, 2, 1),
+  acScan(1, 1, 63, 2, 1),
+  acScan(2, 1, 63, 2, 1),
+  acScan(3, 1, 63, 2, 1),
+  dcScan(4, 1, 0),
+  acScan(0, 1, 63, 1, 0),
+  acScan(1, 1, 63, 1, 0),
+  acScan(2, 1, 63, 1, 0),
+  acScan(3, 1, 63, 1, 0),
+]
+
+const DefaultScripts: array[jcGrey .. jcYcck, seq[ProgressiveScan]] = [
   @[
     dcScan(1, 0, 1),
     acScan(0, 1, 5, 0, 2),
@@ -82,34 +101,22 @@ const DefaultScripts: array[jcGrey .. jcCmyk, seq[ProgressiveScan]] = [
     acScan(1, 1, 63, 1, 0),
     acScan(2, 1, 63, 1, 0),
   ],
-  @[
-    dcScan(4, 0, 1),
-    acScan(0, 1, 5, 0, 2),
-    acScan(1, 1, 5, 0, 2),
-    acScan(2, 1, 5, 0, 2),
-    acScan(3, 1, 5, 0, 2),
-    acScan(0, 6, 63, 0, 2),
-    acScan(1, 6, 63, 0, 2),
-    acScan(2, 6, 63, 0, 2),
-    acScan(3, 6, 63, 0, 2),
-    acScan(0, 1, 63, 2, 1),
-    acScan(1, 1, 63, 2, 1),
-    acScan(2, 1, 63, 2, 1),
-    acScan(3, 1, 63, 2, 1),
-    dcScan(4, 1, 0),
-    acScan(0, 1, 63, 1, 0),
-    acScan(1, 1, 63, 1, 0),
-    acScan(2, 1, 63, 1, 0),
-    acScan(3, 1, 63, 1, 0),
-  ],
+  FourComponentScript,
+  FourComponentScript,
 ]
+
+func blocksPerMcu(frame: FrameComponents): int64 =
+  result = 0
+  for i in 0 ..< frame.count:
+    let c = frame.entries[i]
+    result += int64(c.hSamp) * int64(c.vSamp)
 
 func planEncoding(
     opts: JpegEncodeOptions, width, height, available, prefix: int, p: var EncodePlan
 ): JpegStatus =
   let colour = storedColour(opts)
   var density: JfifDensity
-  if colour notin EncodeColours:
+  if colour == jcDefault:
     result = jsBadColour
   elif min(width, height) <= 0:
     result = jsBadSize
@@ -133,7 +140,7 @@ func planEncoding(
           rowBytes
         else:
           int64(opts.stride)
-      blocks = across * down * (cols * lines div 64 + frame.count - 1)
+      blocks = across * down * blocksPerMcu(frame)
       workspace =
         blocks * sizeof(QuantizedBlock) + padded * lines * frame.count +
         sizeof(JpegEncoder)
@@ -142,7 +149,7 @@ func planEncoding(
           # Each padded block can be visited by at most two DC and four AC scans.
           # Charge each visit a full writable block reserve (including stuffing and
           # any buffered EOB bits) and up to four bytes for a padded restart marker.
-          # Up to 17 DHTs of 277 bytes, 18 SOSs of 16 bytes and the other headers
+          # Up to 18 DHTs of 277 bytes, 18 SOSs of 16 bytes and the other headers
           # fit in 6 KiB. Metadata is budgeted separately below.
           blocks * 6 * (BlockReserve + 4) + 6144
         else:
@@ -158,7 +165,7 @@ func planEncoding(
     elif available < rowBytes or (int64(available) - rowBytes) div stride < height - 1:
       result = jsBufferSize
     else:
-      let adobe = colour in {jcRgb, jcCmyk} and not opts.sharedTables
+      let adobe = colour in {jcRgb, jcCmyk, jcYcck} and not opts.sharedTables
       p = EncodePlan(
         frame: frame,
         colour: colour,
@@ -173,6 +180,7 @@ func planEncoding(
         density: density,
         rgba: opts.layout == jlRgba,
         adobe: adobe,
+        fastDct: colour == jcYcck and opts.quality < 96,
         invert:
           case opts.inverted
           of jiAuto: adobe
@@ -197,7 +205,7 @@ proc prepare(enc: var JpegEncoder, p: EncodePlan, quality: int) =
   enc.steps[0] = scaleQuantTable(AnnexKLumaQuant, quality)
   enc.steps[1] = scaleQuantTable(AnnexKChromaQuant, quality)
   for slot in 0 .. 1:
-    enc.quantisers[slot] = initQuantiser(enc.steps[slot])
+    enc.quantisers[slot] = initQuantiser(enc.steps[slot], p.fastDct)
 
 proc readRows(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan, my: int) =
   for line in 0 ..< p.lines:
@@ -211,11 +219,13 @@ proc readRows(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan, my: 
     template src(): untyped =
       pixels.toOpenArray(start, start + p.rowBytes - 1)
 
-    case p.frame.count
-    of 1:
+    case p.colour
+    of jcGrey:
       greyRow(src(), row(0), p.width, p.padded)
-    of 4:
+    of jcCmyk:
       cmykRow(src(), row(0), row(1), row(2), row(3), p.width, p.padded, p.invert)
+    of jcYcck:
+      ycckRow(src(), row(0), row(1), row(2), row(3), p.width, p.padded, p.invert)
     else:
       rgbRow(
         src(), row(0), row(1), row(2), p.width, p.padded, p.rgba, p.colour == jcYCbCr
@@ -249,13 +259,20 @@ proc reduceChroma(rows: var openArray[byte], padded, lines, visibleLines: int) =
       rows[pos + x] = rows[last + x]
 
 proc transform(
-    rows: openArray[byte], stride, pos: int, q: Quantiser, dest: var QuantizedBlock
+    rows: openArray[byte],
+    stride, pos: int,
+    q: Quantiser,
+    fastDct: bool,
+    dest: var QuantizedBlock,
 ) =
   var data: array[64, int32]
   for y in 0 ..< 8:
     for x in 0 ..< 8:
       data[y * 8 + x] = int32(rows[pos + y * stride + x]) - 128
-  fdct(data)
+  if fastDct:
+    fdctFast(data)
+  else:
+    fdct(data)
   q.quantise(data, dest)
 
 proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) =
@@ -283,11 +300,12 @@ proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) 
             stride,
             row + x * 8,
             enc.quantisers[slot],
+            p.fastDct,
             enc.components[i].blocks[index],
           )
 
 func tableSlots(p: EncodePlan): int {.inline.} =
-  if p.colour == jcYCbCr: 2 else: 1
+  if p.colour.hasChroma: 2 else: 1
 
 proc huffmanTables(enc: var JpegEncoder, p: EncodePlan, mode: JpegHuffman) =
   case mode
@@ -318,7 +336,7 @@ proc emitHeaders(
   dst.writeSoi()
   if not opts.sharedTables:
     if p.adobe:
-      dst.writeApp14(false)
+      dst.writeApp14(p.colour == jcYcck)
     else:
       dst.writeApp0(p.density)
     if opts.segments.len == metadataLen:
@@ -370,13 +388,14 @@ proc emitProgressive(enc: var JpegEncoder, p: EncodePlan, dst: var seq[byte]) =
       )
       assert counted
       let kind = if scan.ss == 0: hcDc else: hcAc
-      # An AC scan uses one slot. The interleaved DC scan uses the frame's slots in order.
-      for slot in int(p.frame.entries[scan.first].table) ..
-          int(p.frame.entries[scan.last].table):
-        let spec = optimalSpec(enc.counts[kind][slot])
-        let valid = buildCodes(spec, enc.codes[kind][slot])
+      var slots: set[TableSlot] = {}
+      for i in scan.first .. scan.last:
+        slots.incl p.frame.entries[i].table
+      for slot in slots:
+        let spec = optimalSpec(enc.counts[kind][int(slot)])
+        let valid = buildCodes(spec, enc.codes[kind][int(slot)])
         assert valid
-        dst.writeDht(kind, TableSlot(slot), spec)
+        dst.writeDht(kind, slot, spec)
     if i == 0 and p.restart != 0:
       dst.writeDri(p.restart)
     dst.writeProgressiveSos(
@@ -401,7 +420,10 @@ proc encodeJpeg*(
   ## Appends a JPEG from grey, RGB, RGBA or CMYK rows. Alpha is discarded.
   ## Stored RGB and CMYK use full-size components and Adobe transform 0 in
   ## complete streams. CMYK input is ink amounts, with zero meaning no ink.
-  ## By default it is stored inverted when the Adobe marker is present.
+  ## Explicit `colour: jcYcck` subsamples the colour and writes Adobe transform 2
+  ## in complete streams. By default both CMYK models use inverted ink when
+  ## the Adobe marker is present. YCCK uses libjpeg's fast integer DCT below
+  ## quality 96 and the accurate integer DCT at quality 96 and above.
   ## In 4:2:0, padding below the image repeats the last downsampled chroma row.
   ## Baseline uses picture-specific Huffman tables by default. Use `jhStandard`
   ## for the Annex K tables without a counting pass. With `progressive`, libjpeg's
@@ -412,13 +434,13 @@ proc encodeJpeg*(
   ## Times are medians per image in a Linux x86-64 release build with workspace reuse.
   ## With `sharedTables`, supply the decoder with the tables produced by
   ## `writeJpegTables` from the same options. The tables depend only on quality,
-  ## whether the model is YCbCr, and the Huffman choice. A different quality
+  ## whether the model uses chroma tables, and the Huffman choice. A different quality
   ## gives wrong colours that no status reports. Progressive images carry their
   ## Huffman tables and share quantisation tables. Restart markers stay in the image.
   ## Complete streams write `opts.segments` after JFIF or Adobe and before the
   ## quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF.
   ## Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault
-  ## density with stored RGB or CMYK, or metadata incompatible with `sharedTables`.
+  ## density with stored RGB, CMYK or YCCK, or metadata incompatible with `sharedTables`.
   ## All pixels are read before `dst` grows, so they may be a view of `dst`.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides
   ## or a nonzero stride shorter than a row, `jsBufferSize` for short input,
@@ -451,13 +473,10 @@ proc encodeJpeg*(
 proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
   ## Appends a tables-only stream for images encoded with `sharedTables`.
   ## Quantisation tables are always shared. With `jhStandard` the stream
-  ## includes the Huffman tables too. Only YCbCr uses a second table slot.
+  ## includes the Huffman tables too. YCbCr and YCCK use a second table slot.
   ## The stream follows the Huffman choice in both encoding modes.
   ## Applies the same density and segment rules as `encodeJpeg`. Valid metadata
   ## options affect only image streams. Returns `jsBadColour` for unsupported
   ## layouts or stored colour models and `jsBadMetadata` for refused metadata.
   ## On failure `dst` is unchanged.
-  if storedColour(opts) notin EncodeColours:
-    result = jsBadColour
-  else:
-    result = segments.writeJpegTables(opts, dst)
+  result = segments.writeJpegTables(opts, dst)

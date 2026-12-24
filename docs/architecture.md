@@ -59,22 +59,32 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   Imports `bitwriter` and `scanwriter`.
 - `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
 - `dctconsts` defines the 13-bit fixed-point DCT weights.
-- `input` splits grey, RGB, RGBA and CMYK pixels into padded rows, with optional RGB to YCbCr conversion or CMYK inversion. It has no decoder imports.
+- `input` splits grey, RGB, RGBA and CMYK pixels into padded rows. YCCK uses the
+  same RGB-to-YCbCr equations as YCbCr, on the complement of the CMY samples
+  after the storage polarity is applied. K keeps that polarity.
 - `downsampling` averages horizontal pairs or 2x2 boxes of padded chroma samples. It has no decoder imports.
-- `fdct` transforms level-shifted 8x8 blocks into natural-order coefficients scaled by eight. Imports `dctconsts`.
-- `quant` holds the Annex K quantisation tables, scales them to libjpeg quality, and uses precomputed reciprocals to quantise these coefficients in zigzag order, rounding ties away from zero. Imports `tables`.
+- `fdct` transforms level-shifted 8x8 blocks into natural-order coefficients.
+  YCCK below quality 96 uses libjpeg's fast integer DCT, which also scales each
+  frequency by its AAN factor. Other encodes use the accurate integer DCT.
+  Imports `dctconsts`.
+- `quant` holds the Annex K quantisation tables and scales them to libjpeg
+  quality. Its precomputed divisors account for DCT scaling. It quantises in
+  zigzag order, rounding ties away from zero. Imports `tables`.
 - `encoder` checks metadata, image geometry and input span, fills component rows, transforms
   visible blocks and writes baseline or progressive scans from the same coefficient
   store. Baseline counts symbols before writing unless standard tables are requested.
-  Progressive follows libjpeg's default script for the stored colour model, builds
+  Progressive follows libjpeg's default script for the stored colour model, using the
+  same four-component script for CMYK and YCCK. It builds
   tables before every Huffman-coded scan, and puts DRI before the first SOS after its
   DHT segments. Stored RGB and CMYK use full-size components, letter IDs
-  and table slot zero throughout. Complete streams use
-  JFIF with rounded density for grey and YCbCr and Adobe transform 0 for RGB and CMYK.
+  and table slot zero throughout. YCCK uses IDs 1–4 and slots 0, 1, 1, 0. Y and K
+  are full size, and subsampling applies to Cb and Cr. Complete streams use
+  JFIF with rounded density for grey and YCbCr, Adobe transform 0 for RGB and CMYK,
+  and Adobe transform 2 for YCCK.
   The caller's segments follow that marker before DQT. With shared tables the image
   requires default density and empty segments, omits APP markers and quantisation
-  tables, and carries only picture-specific Huffman tables. Automatic CMYK inversion
-  follows the Adobe marker.
+  tables, and carries only picture-specific Huffman tables. Automatic CMYK and
+  YCCK inversion follows the Adobe marker.
   Imports `bitwriter`, `downsampling`, `fdct`,
   `huffcode`, `input`, `progwriter`, `quant`, `scanwriter`, `segments` and `types`.
 - `segments` checks metadata options for both writers and writes baseline and progressive headers
@@ -161,6 +171,9 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegencprog.nim` checks 240 progressive libjpeg fingerprints and baseline
   pixel parity for the same models, plus encoder reuse, abbreviated streams,
   metadata readback and the output capacity check.
+- `tests/tjpegencycck.nim` checks 132 libjpeg-turbo YCCK fingerprints,
+  baseline and progressive pixel parity, storage polarity, abbreviated streams,
+  and the reserve for full-size Y and K.
 - `tests/tlayers.nim` checks imports between reader and writer modules.
 - `tests/tjpegexif.nim` checks JFIF and EXIF facts and their precedence, both TIFF
   byte orders, damaged and generated metadata, the first scan boundary and pixels
