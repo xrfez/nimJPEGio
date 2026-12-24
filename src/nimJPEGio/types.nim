@@ -30,7 +30,7 @@ type Huff* = object ## Index `vals` only below `nvals`, and only when `valid`.
 type
   JpegStatus* = enum ## Outcome of a JPEG or metadata operation.
     jsOk ## the operation succeeded
-    jsDamaged ## the scan data is invalid after `JpegResult.mcus` good MCUs
+    jsDamaged ## some of the scan data is invalid; `JpegResult.mcus` MCUs are good
     jsTruncated ## the stream ends too soon, for example inside a scan or segment
     jsNotJpeg ## the data does not start with an SOI marker
     jsBadMarker ## a marker, a segment length or an order of segments is invalid
@@ -199,11 +199,13 @@ type
     xmp*: bool ## A standard or extended XMP segment was seen before the first scan.
 
   JpegResult* = object ## The outcome of a peek or a decode.
-    status*: JpegStatus ## what stopped it, or no problem; `describe` words it
+    status*: JpegStatus ## the first fault, or no problem; `describe` words it
     info*: JpegInfo ## valid once the frame header has been read
     written*: int
       ## bytes of the buffer holding a picture (0: the buffer was not touched)
-    mcus*: int ## MCUs decoded without a fault
+    mcus*: int
+      ## MCUs decoded without a fault, wherever they are in the picture. After damage
+      ## they need not be the first ones, and the result does not say which they are.
     mcusTotal*: int ## MCUs in the picture
 
   JpegPicture* = object ## Decoded pixels and their source metadata.

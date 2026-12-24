@@ -221,7 +221,7 @@ proc readSegment(
     discard # APPn, COM, JPGn: skipped
 
 proc walk*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
-  ## Reads segments from `d.pos` through the next scan header (`d.sosA`..`d.sosB`)
+  ## Reads segments from `d.pos` through the next scan header (`d.sosA ..< d.sosB`)
   ## or until the end of the image (`d.eoi`) or a segment error.
   result = jsOk
   let beforeFirstScan = d.sosB == 0
