@@ -283,7 +283,8 @@ proc decodeJpeg*(
     dst: var openArray[byte],
     opts: JpegOptions = JpegOptions(),
 ): JpegResult =
-  ## Decodes a whole JPEG file or stream that carries its own tables, with the
+  ## Decodes a whole JPEG file or stream that carries its own tables (a sequential
+  ## frame may leave out the standard Huffman tables, as webcams do), with the
   ## memory of `dec`; see the overload with `tables`.
   let none = JpegTables()
   decodeImpl(dec, data, none, dst, opts)
@@ -302,7 +303,8 @@ proc decodeJpeg*(
 proc decodeJpeg*(
     data: openArray[byte], dst: var openArray[byte], opts: JpegOptions = JpegOptions()
 ): JpegResult =
-  ## Decodes a whole JPEG file or stream that carries its own tables; see the
+  ## Decodes a whole JPEG file or stream that carries its own tables (a sequential
+  ## frame may leave out the standard Huffman tables, as webcams do); see the
   ## overload with `tables`.
   let none = JpegTables()
   var dec: JpegDecoder

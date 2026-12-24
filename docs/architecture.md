@@ -22,7 +22,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   output size and pixel density helpers. Imports `decoderstate`, `layout`, `markers`, `output`,
   `progressive`, `segmentwalk`, `sequential`, and `types`.
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
-- `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
+- `tables` holds the shared T.81 Annex K Huffman specifications, builds Huffman
+  tables and reads quantisation tables. It builds the four standard decode tables
+  at compile time. Imports `types`.
 - `segmentwalk` finds markers and checks segment lengths for image headers and standalone tables.
   It classifies segments by marker and identifier for the header reader and the
   `jpegSegments` iterator, which yields byte ranges in the input. Imports `tables` and `types`.
@@ -52,8 +54,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   string. Imports `decoder`, `decoderstate` and `types`.
 - `writefile` provides `writeJpeg`, which encodes in memory before opening a file
   for unbuffered output. Imports `encodeoptions`, `encoder` and `types`.
-- `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
-  It also builds optimal specifications from symbol counts.
+- `huffcode` builds canonical codes indexed by symbol and optimal specifications
+  from symbol counts. It uses the Annex K specifications from `tables`.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
 - `scanwriter` counts or writes sequential entropy and provides scan geometry,
   MCU traversal and Huffman symbol output for both scan writers. Imports
@@ -101,8 +103,10 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `scanheader` reads the component and table selectors of a scan header, counts the scan's
   MCUs, and gives and marks the blocks each component has in an MCU, for interleaved and
   single-component scans. Imports `decoderstate` and `types`.
-- `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`,
-  `decoderstate`, `idct`, `reducedidct`, `scanheader`, and `types`.
+- `sequential` validates and decodes sequential scans. It fills missing Huffman
+  slots 0 and 1 from the standard tables in the current image's decoder tables.
+  Later DHT definitions replace those entries. Imports `bitreader`, `blocks`,
+  `decoderstate`, `idct`, `reducedidct`, `scanheader`, `tables`, and `types`.
 - `progressive` validates scan scripts, assembles coefficient planes, and transforms the completed
   blocks. Imports `bitreader`, `blocks`, `decoderstate`, `idct`, `reducedidct`,
   `scanheader`, `tables`, and `types`.
@@ -178,6 +182,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   Huffman tables with fixtures and checks point transforms, run boundaries and
   transactional refusals.
 - `tests/tjpeghuffopt.nim` checks Huffman tie order, length limiting, prefix codes and bit costs.
+- `tests/tjpegmjpeg.nim` checks omitted standard Huffman tables, explicit tables
+  from the stream or caller, and decoder reuse.
 - `tests/tjpegsegments.nim` checks quantisation steps, header bytes and metadata, and
   decoding abbreviated pictures with a separate tables stream.
 - `tests/tjpegwrite.nim` checks baseline round trips, refusals, strides, overlapping

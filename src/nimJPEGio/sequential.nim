@@ -1,8 +1,8 @@
 ## `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`,
-## `decoderstate`, `idct`, `reducedidct`, `scanheader`, and `types`.
+## `decoderstate`, `idct`, `reducedidct`, `scanheader`, `tables`, and `types`.
 
 import std/importutils
-import ./[bitreader, blocks, decoderstate, idct, reducedidct, scanheader, types]
+import ./[bitreader, blocks, decoderstate, idct, reducedidct, scanheader, tables, types]
 
 {.push raises: [].}
 
@@ -14,7 +14,7 @@ type SequentialScan = object
   qt: array[4, array[64, uint16]]
 
 proc parseSequentialScan(
-    d: JpegDecoder, data: openArray[byte], scan: var SequentialScan
+    d: var JpegDecoder, data: openArray[byte], scan: var SequentialScan
 ): JpegStatus =
   ## Validates the scan header and resolves its component and table selectors.
   result = readSelectors(d, data, scan.sel)
@@ -25,8 +25,8 @@ proc parseSequentialScan(
       return jsBadScan
   for i in 0 ..< scan.sel.ns:
     let c = d.comps[scan.sel.sc[i]]
-    if not d.tabs.hasQuant[c.tq] or not d.tabs.dc[scan.sel.dcSel[i]].valid or
-        not d.tabs.ac[scan.sel.acSel[i]].valid:
+    if not d.tabs.hasQuant[c.tq] or
+        not resolveSequentialHuff(d.tabs, scan.sel.dcSel[i], scan.sel.acSel[i]):
       return jsMissingTable
     scan.qt[i] = d.tabs.quant[c.tq]
 

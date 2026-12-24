@@ -242,8 +242,7 @@ proc main*() =
     doAssert status(patched(base, sos + 6, 0x40)) == jsBadScan # Huffman table 4
     doAssert status(patched(base, sos + 6, 0x20)) == jsMissingTable
       # table 2 never defined
-    # missing tables
-    doAssert status(dropSegment(base, 0xC4)) == jsMissingTable
+    # missing quantisation table
     doAssert status(dropSegment(base, 0xDB)) == jsMissingTable
     # colour model and output that do not fit
     doAssert status(base, JpegOptions(output: joStored, colour: jcCmyk)) == jsBadColour

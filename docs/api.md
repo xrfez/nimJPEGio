@@ -79,7 +79,7 @@ proc decodeJpeg(dec: var JpegDecoder; data: openArray[byte];
                 dst: var openArray[byte]; opts: JpegOptions = JpegOptions()): JpegResult
 ```
 
-Decodes a whole JPEG file or stream that carries its own tables, with the memory of `dec`; see the overload with `tables`.
+Decodes a whole JPEG file or stream that carries its own tables (a sequential frame may leave out the standard Huffman tables, as webcams do), with the memory of `dec`; see the overload with `tables`.
 
 Raises nothing.
 
@@ -101,7 +101,7 @@ proc decodeJpeg(data: openArray[byte]; dst: var openArray[byte];
                 opts: JpegOptions = JpegOptions()): JpegResult
 ```
 
-Decodes a whole JPEG file or stream that carries its own tables; see the overload with `tables`.
+Decodes a whole JPEG file or stream that carries its own tables (a sequential frame may leave out the standard Huffman tables, as webcams do); see the overload with `tables`.
 
 Raises nothing.
 
@@ -454,7 +454,7 @@ JpegStatus = enum
   jsBadMarker,              ## a marker, a segment length or an order of segments is invalid
   jsBadFrame,               ## the frame header is invalid (a zero width, duplicate ids, ...)
   jsBadTable,               ## a DQT or DHT segment is invalid (over-subscribed codes, a bad length)
-  jsMissingTable,           ## a scan names a quantisation or Huffman table that was never defined
+  jsMissingTable,           ## a required table is undefined after applying sequential Huffman defaults
   jsBadScan, ## a scan header names a missing or repeated component or too many blocks, or
               ## (progressive) breaks the scan script rules or is beyond the scan limit
   jsNoScan,                 ## the stream ends before any scan
@@ -693,7 +693,7 @@ Decoded pixels and their source metadata.
 JpegTables = object
 ```
 
-Quantisation and Huffman tables, read from a tables-only stream or carried over from earlier. A default value holds no table.
+Quantisation and Huffman tables, read from a tables-only stream or carried over from earlier. A default value holds no table. Image definitions override caller tables. Sequential scans use the T.81 Annex K luminance (slot 0) and chrominance (slot 1) DC and AC tables when those slots are undefined. Quantisation tables, Huffman slots 2 and 3, and Huffman tables used by progressive scans require explicit definitions.
 
 ### `describe`
 
