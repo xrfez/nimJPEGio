@@ -26,7 +26,10 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   TIFF bytes and XMP up to 65,502 packet bytes. ICC requires a nonempty profile and can
   split it into as many as 255 chunks of up to 65,519 profile bytes. `validateSegments`
   checks that the supplied bytes are consecutive complete APPn or COM segments and
-  uses `segmentwalk` to identify and reject JFIF and Adobe. Imports `segmentwalk` and `types`.
+  uses `segmentwalk` to identify and reject JFIF and Adobe. `setOrientation` updates the
+  first orientation entry in the first Exif segment when that entry is readable, or
+  appends a minimal Exif segment for values 2–8 when Exif is absent.
+  Imports `segmentwalk` and `types`.
 - `markers` interprets frame headers, metadata and standalone tables. It keeps JFIF
   density from the last complete JFIF header and EXIF facts from the first EXIF
   segment, along with ICC and XMP presence. These facts are final at the first scan.

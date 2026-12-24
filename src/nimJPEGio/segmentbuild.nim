@@ -102,3 +102,107 @@ proc validateSegments*(segments: openArray[byte]): JpegStatus =
     if segmentView(segments, span).kind in {jkJfif, jkAdobe}:
       result = jsBadMetadata
       break
+
+func tiffShift(i, size: int, little: bool): int =
+  if little:
+    8 * i
+  else:
+    8 * (size - 1 - i)
+
+func tiffWord(data: openArray[byte], offset: int64, size: int, little: bool): uint32 =
+  # The caller bounds the entire field against the end of its Exif segment.
+  for i in 0 ..< size:
+    result = result or (uint32(data[int(offset) + i]) shl tiffShift(i, size, little))
+
+proc patchOrientation(
+    segments: var seq[byte], start, finish: int64, orientation: int
+): JpegStatus =
+  # TIFF byte order followed by the magic SHORT (42), viewed as a little-endian word.
+  const
+    LittleHeader = 0x002A4949'u32
+    BigHeader = 0x2A004D4D'u32
+    TiffShort = 3'u32
+    TiffLong = 4'u32
+  result = if orientation == 1: jsOk else: jsBadMetadata
+  let length = finish - start
+  if length >= 8:
+    let header = tiffWord(segments, start, 4, true)
+    if header in [LittleHeader, BigHeader]:
+      let
+        little = header == LittleHeader
+        offset = int64(tiffWord(segments, start + 4, 4, little))
+      if offset in 8'i64 .. length - 2:
+        let
+          first = offset + 2
+          available = (length - first) div 12
+          count = int64(tiffWord(segments, start + offset, 2, little))
+        # Like readExif, scan only complete IFD0 entries and stop at the first tag.
+        for i in 0'i64 ..< min(count, available):
+          let entry = start + first + i * 12
+          if tiffWord(segments, entry, 2, little) == 0x0112:
+            let kind = tiffWord(segments, entry + 2, 2, little)
+            if kind in [TiffShort, TiffLong] and
+                tiffWord(segments, entry + 4, 4, little) == 1:
+              let size = if kind == TiffShort: 2 else: 4
+              for j in 0 ..< size:
+                segments[int(entry + 8) + j] =
+                  byte(uint32(orientation) shr tiffShift(j, size, little))
+              result = jsOk
+            break
+
+proc appendOrientation(segments: var seq[byte], orientation: int): JpegStatus =
+  let tiff = [
+    0x49'u8,
+    0x49,
+    42,
+    0,
+    8,
+    0,
+    0,
+    0, # Little-endian TIFF header, IFD0 at 8.
+    1,
+    0, # One IFD0 entry.
+    0x12,
+    0x01,
+    3,
+    0,
+    1,
+    0,
+    0,
+    0,
+    byte(orientation),
+    0,
+    0,
+    0, # Inline SHORT.
+    0,
+    0,
+    0,
+    0, # No next directory.
+  ]
+  result = segments.addExif(tiff)
+
+proc setOrientation*(segments: var seq[byte], orientation: int): JpegStatus =
+  ## Sets EXIF orientation (1..8) in copied JPEG metadata. Patches the first
+  ## orientation tag in IFD0 of the first Exif segment when the entry is complete
+  ## and holds a single SHORT or LONG. The first tag counts even when unreadable
+  ## or duplicated. Setting 1 succeeds without a write if that tag is missing
+  ## or unreadable.
+  ## Without an Exif segment, setting 2..8 appends a minimal Exif segment.
+  ## Returns `jsBadMetadata` for invalid segments, an out-of-range value, or
+  ## setting 2..8 in an existing Exif segment without a writable orientation
+  ## entry. Any failure preserves `segments`. The edit preserves EXIF pixel
+  ## dimensions and the thumbnail.
+  if orientation notin 1 .. 8 or segments.validateSegments() != jsOk:
+    result = jsBadMetadata
+  else:
+    result = jsOk
+    var pos = 0
+    while pos < segments.len:
+      var span: SegmentSpan
+      discard nextSegment(segments, pos, span) # Framing has already been validated.
+      let segment = segmentView(segments, span)
+      if segment.kind == jkExif:
+        return
+          patchOrientation(segments, int64(segment.body.a), int64(span.b), orientation)
+    if orientation != 1:
+      result = appendOrientation(segments, orientation)
