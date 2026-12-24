@@ -1,11 +1,11 @@
-# Read and copy JPEG metadata
+# Read, set and copy JPEG metadata
 
 Use `pixelsPerInch` for resolution in both axes. It uses JFIF first and
 EXIF if JFIF has no physical density. Zero means no physical density was
 found. Use `readIccProfile` with an empty byte sequence to collect the
-embedded profile. To add a standalone profile such as `profile.icc`, read
-its bytes and pass them to `addIccProfile` on the write options' `segments`.
-The profile should describe the pixels you write.
+embedded profile.
+
+## Copy metadata to a new file
 
 This example reads the resolution and profile, then copies the JPEG's
 metadata into `upright.jpg`. When EXIF orientation swaps the axes, swap the
@@ -59,5 +59,27 @@ The example writes RGB pixels. If you change their colour space, copy only
 metadata that still applies. For example, omit `jkIcc` from `copySegments`
 when converting a grey or CMYK source to RGB. Copied EXIF retains its source
 density, dimensions and thumbnail. A copied XMP orientation can make some
-viewers turn the result again. A missing profile gives `jsAbsent`, and damaged
-metadata can give `jsBadMetadata`. See [the status table](../limits.md#what-a-status-means).
+viewers turn the result again.
+
+## Set a resolution and a profile of your own
+
+This example sets the JFIF density and adds an ICC profile from a file. Use a
+profile that describes the colour space of the pixels you write. It writes
+`with-profile.jpg`.
+
+```nim
+import nimJPEGio
+
+let picture = readJpeg("picture.jpg")
+if not picture.ok: quit describe(picture.status)
+let profile = readFile("profile.icc")
+var opts = JpegEncodeOptions(quality: 85, progressive: true,
+  density: JpegDensity(x: 300, y: 300, unit: juInch))
+let added = addIccProfile(opts.segments, profile.toOpenArrayByte(0, profile.high))
+if added != jsOk: quit describe(added)
+let status = writeJpeg("with-profile.jpg", picture, opts)
+echo describe(status)  # no problem
+```
+
+A missing profile gives `jsAbsent` when you read it, and damaged metadata can give
+`jsBadMetadata`. See [the status table](../limits.md#what-a-status-means).

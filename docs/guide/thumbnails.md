@@ -2,11 +2,12 @@
 
 Use reduced decoding for previews. Choose `jscHalf`, `jscQuarter` or
 `jscEighth` to reduce each side. Dimensions round up. The decoder makes
-reduced pixel planes directly. Progressive files still need storage for
-the source coefficients.
+the small picture directly, without the full-size one. A progressive file still
+needs memory for its full size, 128 bytes per 8x8 block.
 
 This example writes `thumbnail.jpg`. For a sound 7 by 5 JPEG, it prints
-`1 x 1` and `no problem`.
+`1 x 1` and `no problem`. The thumbnail has no metadata: see
+[read and copy metadata](metadata.md) to keep a colour profile.
 
 ```nim
 import nimJPEGio

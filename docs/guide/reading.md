@@ -3,38 +3,55 @@
 Use `readJpeg` for a path and `decodeJpeg` for the bytes you already have. Both
 return a `JpegPicture` with RGB pixels by default and keep the stored orientation.
 
-For uploads, cap the input bytes as well as the decode. `readJpeg` takes
-`maxBytes`. If you receive bytes in memory, enforce that cap while receiving
-them, before you call `decodeJpeg`. The three options below bound output and
-workspace, source blocks for thumbnails, and progressive scan count. Choose
-values that fit your memory budget and the number of decodes running at once.
+## Read a file
 
-This example reads a file with a byte limit. It then decodes the same JPEG using
-`readFile` to stand in for trusted bytes already in memory. For a sound 7 by 5
-JPEG, it prints `7 x 5` and `no problem`.
+This example reads a file you do not trust, with a limit on its bytes and three on
+the decode. For a sound 7 by 5 JPEG it prints `7 x 5: no problem`. For a file that was
+cut or damaged and still gives pixels, it prints a line that begins `Partial picture`
+and ends with what went wrong.
 
 ```nim
 import nimJPEGio
 
-let opts = JpegOptions(maxSamples: 60_000_000, maxSourceBlocks: 1_000_000, maxScans: 50)
-let picture = readJpeg("picture.jpg", opts, maxBytes = 16 * 1024 * 1024)
-if not picture.ok: quit describe(picture.status)
-echo picture.width, " x ", picture.height
-
-let bytes = readFile("picture.jpg")
-let decoded = decodeJpeg(bytes, opts)
-case decoded.status
+let limits = JpegOptions(maxSamples: 60_000_000, maxSourceBlocks: 1_000_000, maxScans: 50)
+let picture = readJpeg("picture.jpg", limits, maxBytes = 16 * 1024 * 1024)
+case picture.status
 of jsOk:
-  echo describe(decoded.status)
+  echo picture.width, " x ", picture.height, ": ", describe(picture.status)
 of jsDamaged, jsTruncated:
-  echo describe(decoded.status)
-  if decoded.pixels.len > 0:
-    echo "Partial pixels are available"
+  if picture.pixels.len == 0: quit describe(picture.status)
+  echo "Partial picture, ", picture.width, " x ", picture.height, ": ", describe(picture.status)
 else:
-  quit describe(decoded.status)
+  quit describe(picture.status)
 ```
 
-Check `picture.ok` before accepting the result as complete. If you show a
-partial picture, label it as partial. `readJpeg` can raise `IOError` on a file
-error. JPEG errors come back as statuses. See [limits for uploads](../limits.md#limits-for-uploads)
-and [partial pictures](../limits.md#partial-pictures).
+These limits fit pictures of up to 20 megapixels read as RGB. A larger picture gives
+`jsTooLarge`, and so does a file over `maxBytes`. A CMYK file has four samples a
+pixel and reaches the limit at 15 megapixels. Choose values that fit your memory and
+the number of decodes running at once: see [limits for uploads](../limits.md#limits-for-uploads).
+
+A partial picture has its full size, and the parts that could not be decoded are
+black unless you set `fill`. Label it as partial if you show it. See
+[partial pictures](../limits.md#partial-pictures).
+
+`readJpeg` raises `IOError` when the file cannot be opened or read. Faults in the JPEG
+come back as [statuses](../limits.md#what-a-status-means).
+
+## Decode bytes in memory
+
+`decodeJpeg` takes a `seq[byte]`, an array, a view or a string. A string is the contents
+of a JPEG, not its path: `decodeJpeg("picture.jpg")` compiles and gives `jsNotJpeg`.
+Here `readFile` stands in for bytes from a socket or a database. For a sound 7 by 5
+JPEG the example prints `7 x 5`.
+
+```nim
+import nimJPEGio
+
+let bytes = readFile("picture.jpg")
+let picture = decodeJpeg(bytes)
+if not picture.ok: quit describe(picture.status)
+echo picture.width, " x ", picture.height
+```
+
+`decodeJpeg` takes the same options as `readJpeg`, but no `maxBytes`. For bytes you do
+not trust, pass the limits above and cap the length while you receive them.

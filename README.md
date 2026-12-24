@@ -1,14 +1,20 @@
 # nimJPEGio
 
-Use pure Nim to read and write JPEG (JPG), decode and encode baseline and progressive images, make thumbnails, and work with CMYK, EXIF and ICC profiles.
+Read and write JPEG (JPG) in pure Nim: baseline and progressive, grey, colour and CMYK, with thumbnails, EXIF orientation and ICC profiles.
 
 [MIT](LICENSE). [Nim 2.4.2+](nimJPEGio.nimble), no C library or package dependencies. [CI tests Linux, Windows and macOS](.github/workflows/ci.yml).
-For files from strangers, use [decode limits](docs/limits.md#limits-for-uploads) and check the returned status. The decoder has [fuzz tests](tests/tfuzzjpeg.nim) and runs under [AddressSanitizer in CI](.github/workflows/ci.yml).
+For files from strangers there are [limits you set](docs/limits.md#limits-for-uploads), a status to check, [fuzz tests](tests/tfuzzjpeg.nim) and a CI run under [AddressSanitizer](.github/workflows/ci.yml).
 
 ## Install
 
 ```sh
 nimble install https://github.com/xrfez/nimJPEGio
+```
+
+For a package, add this line to its `.nimble` file:
+
+```nim fragment
+requires "https://github.com/xrfez/nimJPEGio"
 ```
 
 ## Read and write
@@ -25,13 +31,14 @@ if not status.ok: quit describe(status)
 echo "Wrote upright.jpg"
 ```
 
-- Checks image dimensions and sample count against caller limits before allocating the pixel buffer. [Hostile input tests](tests/tjpegreadhostile.nim)
-- Recovers partial pixels from cut streams and can resume at restart markers or later scans after damage. [Partial pictures](docs/limits.md#partial-pictures)
-- Reads 8-bit grey, colour, CMYK and YCCK, plus sequential webcam and AVI frames with omitted standard Huffman tables. [Supported JPEGs](docs/limits.md#what-it-reads)
-- Decodes at 1/2, 1/4 or 1/8 size without full-size pixel planes. Progressive input still needs its source coefficient store. [Scale tests](tests/tjpegscale.nim)
-- Writes baseline and progressive JPEG. Tests compare the output length and fingerprint against 900 libjpeg-turbo files made at the same settings. [Reference cases](tests/data/enc)
-- Reads, writes and copies EXIF, ICC and XMP. JFIF density and EXIF orientation can be set on write. [Metadata tests](tests/tjpegmetawrite.nim)
-- Reads and writes shared tables for JPEG tiles or streams in TIFF and PDF. [Tables API](docs/api.md#writejpegtables)
+The new file has the pixels but not the metadata, such as the colour profile: [copy it](docs/guide/metadata.md) if you need it.
+
+- Safe on files from strangers: the size limits you set are checked before memory is taken for the pixels, and bad JPEG data gives a status, not an exception. [Hostile input tests](tests/tjpegreadhostile.nim)
+- The same files as libjpeg-turbo at the same settings, baseline and progressive. Tests compare 900 of them by length and checksum. [Reference cases](tests/data/enc)
+- The good part of a cut or damaged file, with a status that says the picture is not whole. [Partial pictures](docs/limits.md#partial-pictures)
+- Thumbnails at 1/2, 1/4 or 1/8 size without making the full-size picture. A progressive file still needs memory for its full size (128 bytes per 8x8 block). [Thumbnail guide](docs/guide/thumbnails.md)
+- Photos the right way up, with their metadata: reads EXIF orientation and resolution; gives, writes and copies EXIF, ICC and XMP blocks. [Metadata guide](docs/guide/metadata.md)
+- Files that other programs make: CMYK for print (also stored as YCCK), webcam and AVI frames, and JPEG tiles from TIFF and PDF. [Supported JPEGs](docs/limits.md#what-it-reads)
 
 ## Compare JPEG support
 
@@ -40,20 +47,20 @@ echo "Wrote upright.jpg"
 | Progressive decode | Yes | Yes | Yes | Yes |
 | CMYK and YCCK decode | Yes | — | Yes | Yes |
 | JPEG encode | Baseline and progressive | — | Baseline | Baseline |
-| Thumbnails without a full-size inverse transform | 1/2, 1/4, 1/8 | — | — | — |
-| EXIF orientation | Apply on request | Applied during decode | — | Reads the tag |
+| Decode at a smaller size | 1/2, 1/4, 1/8, without the full-size picture | — | 1/2, 1/4, 1/8, after a full transform | — |
+| EXIF orientation | Applied on request | Applied during decode | — | Reads the tag |
 | ICC and XMP | Read and write | — | — | — |
-| Caller-set decode limits | Yes | — | — | Fixed size checks |
+| Decode limits | Set by the caller | — | — | Fixed size checks |
 
-Pixie also draws graphics and reads and writes other image formats. See [Pixie](https://github.com/treeform/pixie).
+A dash means no. Pixie also draws graphics and reads and writes other image formats. See [Pixie](https://github.com/treeform/pixie).
 
-For JPEG 2000, JPEG XL, JPEG-LS, lossless or arithmetic JPEG, and ICC colour conversion, see [format limits](docs/limits.md#what-it-does-not-do).
+nimJPEGio does not read or write JPEG 2000, JPEG XL, JPEG-LS, or lossless or arithmetic JPEG, and does not convert colours through an ICC profile. See [format limits](docs/limits.md#what-it-does-not-do).
 
 ## Documentation and tests
 
 Start at the [documentation index](docs/index.md) for examples you can copy and run.
 
 From a checkout, run `nim test` for the suite, `nim docs` for HTML API documentation, or
-`nim test --flags:-d:jpegChecked` to keep compiler bounds and overflow checks in the codec kernels.
+`nim test --flags:-d:jpegChecked` to keep the compiler's bounds and overflow checks in the inner loops.
 
 Use the [devcontainer](contrib/devcontainer/README.md) for a checkout with Nim and build tools in Docker.

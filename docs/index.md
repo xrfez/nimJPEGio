@@ -4,9 +4,9 @@
 | --- | --- |
 | Install nimJPEGio and run a first example | [README](../README.md) |
 | Read a file, decode bytes or handle uploads and damaged JPEGs | [Read a JPEG](guide/reading.md) |
-| Make a preview without full-size pixel planes | [Decode a thumbnail](guide/thumbnails.md) |
-| Choose quality, subsampling or progressive output | [Write a JPEG](guide/writing.md) |
-| Read resolution and profiles, or copy metadata and turn pixels upright | [Read and copy metadata](guide/metadata.md) |
+| Make a preview without the full-size picture | [Decode a thumbnail](guide/thumbnails.md) |
+| Write a file or encode to memory, and choose quality, subsampling or progressive output | [Write a JPEG](guide/writing.md) |
+| Read, set or copy resolution and profiles, and turn pixels upright | [Read and copy metadata](guide/metadata.md) |
 | Store and read tiles with one set of JPEG tables | [Share tables across tiles](guide/shared-tables.md) |
 | Move pixels between JPEG and a Pixie image | [Use JPEG with Pixie](guide/pixie.md) |
 | Look up a symbol or see what it raises | [API reference](api.md) |

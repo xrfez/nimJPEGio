@@ -12,7 +12,8 @@
   `outputSize(info, JpegOptions(output: output))`, or pass the options you decode with.
 - A bare `var opts: JpegOptions` or `var opts: JpegEncodeOptions` no longer compiles. Use
   `var opts = JpegOptions()` or `var opts = JpegEncodeOptions()`. Construct an object that
-  holds options with `Holder()`, even if its options field has a default value.
+  holds options with `Holder()`: if its options field has a default value,
+  `var holder: Holder` still compiles, but every option is zero.
 - With `stride: 0` the pixels given to the encoder must be exactly
   width * height * channels long, else `jsBufferSize`. A longer buffer was accepted
   before; pass a view of it with `toOpenArray`.
