@@ -40,7 +40,12 @@ proc bufferPicture(data: seq[byte], opts: JpegOptions): JpegPicture =
     result.channels = outputChannels(decoded.info, opts.output)
 
 proc check(data: seq[byte], path: string, opts: JpegOptions, label: string) =
-  writeFile(path, cast[string](data)) # the openArray overload fails on no bytes
+  # Not `cast[string]`: it has no closing zero, and on Windows writing a string reads
+  # up to one, so bytes from behind the data reach the file.
+  if data.len > 0:
+    writeFile(path, data)
+  else:
+    writeFile(path, "") # the openArray overload fails on no bytes
   let picture = decodeJpeg(data, opts)
   checkSame(picture, bufferPicture(data, opts), label & " buffer call")
   checkSame(picture, readJpeg(path, opts), label & " readJpeg")
