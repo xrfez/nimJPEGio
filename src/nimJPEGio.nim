@@ -8,10 +8,11 @@
 ## 4:2:0, 4:2:2 or 4:4:4 sampling. The defaults are quality 75, 4:2:0 and
 ## optimised Huffman tables. Reuse a `JpegEncoder` across pictures.
 ## For abbreviated streams, set `sharedTables` and use `writeJpegTables` once
-## with the same options. A different quality gives wrong colours that no
-## status reports; layout and Huffman choice must agree too, stride and
-## restart interval may differ. Such streams omit JFIF and the shared tables.
-## CMYK, stored RGB and inverted ink are not written yet: jsBadColour.
+## with the same options. The tables depend only on quality, grey or colour,
+## and the Huffman choice; tiles written with the same three decode with them.
+## A different quality gives wrong colours that no status reports.
+## Such streams omit JFIF and the shared tables.
+## CMYK and stored RGB are not written yet: jsBadColour.
 ##
 ## What is decoded
 ## ===============

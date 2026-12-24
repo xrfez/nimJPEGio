@@ -92,14 +92,15 @@ if status != jsOk: quit describe(status)
 writeFile("thumbnail.jpg", jpeg)
 ```
 
-For tiles, reuse a `JpegEncoder` per thread. It retains two bytes per sample
-of the largest picture so far, padded to whole MCUs (chroma at its reduced
-size), one MCU row of component rows and tables. With `sharedTables: true`,
-call `writeJpegTables` once with the same options. A different quality gives
-wrong colours that no status reports; layout and Huffman choice must agree
-too, stride and restart interval may differ. This shares quantisation tables
-and, with `jhStandard`, Huffman tables. Optimised Huffman tables stay in each
-tile.
+For tiles, reuse a `JpegEncoder` per thread. It keeps about two bytes per stored
+sample of the largest picture so far (chroma at its reduced size). After growing
+for a larger picture it can hold up to twice that, and the old store too while
+it grows; a fresh `JpegEncoder()` holds no spare. With `sharedTables: true`,
+call `writeJpegTables` once with the same options. The tables depend only on
+quality, grey or colour, and the Huffman choice; tiles written with the same
+three decode with them. A different quality gives wrong colours that no status
+reports. This shares quantisation tables and, with `jhStandard`, Huffman tables.
+Optimised Huffman tables stay in each tile.
 
 ## What it reads
 

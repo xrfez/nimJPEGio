@@ -116,7 +116,7 @@ type
       ## MCUs between restart markers, clamped to 0..65535 (0: none)
     sharedTables*: bool = false ## omit tables supplied by `writeJpegTables`
     inverted*: JpegInverted = jiAuto
-      ## store 255 minus ink in CMYK (auto with Adobe); not written yet: jsBadColour
+      ## CMYK only: store 255 minus ink (auto: with Adobe); ignored for grey and RGB(A)
 
   JpegOutput* = enum
     joStored ## the components as stored: 1, 3 or 4 samples per pixel

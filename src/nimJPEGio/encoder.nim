@@ -7,10 +7,11 @@ import
 
 type
   JpegEncoder* = object
-    ## Reusable workspace for one thread. Holds two bytes per sample of the
-    ## largest picture so far, padded to whole MCUs (chroma at its reduced
-    ## size), one MCU row of component rows and coding tables. Reset with
-    ## `JpegEncoder()` to release storage.
+    ## Reusable workspace for one thread. It keeps about two bytes per stored
+    ## sample of the largest picture so far (chroma at its reduced size). After
+    ## growing for a larger picture it can hold up to twice that, and the old
+    ## store too while it grows; a fresh `JpegEncoder()` holds no spare.
+    ## Reset with `JpegEncoder()` to release storage.
     components: array[3, ScanComponent]
     rows: array[3, seq[byte]]
     steps: array[2, array[64, byte]]
@@ -245,9 +246,10 @@ proc encodeJpeg*(
   ## By default the Huffman tables come from this picture. Use `jhStandard`
   ## for the Annex K tables without a counting pass.
   ## With `sharedTables`, supply the decoder with the tables produced by
-  ## `writeJpegTables` from the same options. A different quality gives wrong
-  ## colours that no status reports; layout and Huffman choice must agree too,
-  ## stride and restart interval may differ. Restart markers stay in the image.
+  ## `writeJpegTables` from the same options. The tables depend only on quality,
+  ## grey or colour, and the Huffman choice; tiles written with the same three
+  ## decode with them. A different quality gives wrong colours that no status
+  ## reports. Restart markers stay in the image.
   ## All pixels are read before `dst` grows, so they may be a view of `dst`.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides
   ## or a nonzero stride shorter than a row, `jsBufferSize` for short input,

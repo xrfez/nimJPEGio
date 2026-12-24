@@ -407,29 +407,33 @@ block refusedTables:
     doAssert writeJpegTables(opts, dst) == jsBadColour and dst == @[3'u8],
       "tables colour"
 
-block encoderWorkspace:
-  # 4000x3000 RGB 4:2:0. pairs used to copy the luma block store on top of this.
-  const
-    width = 4000
-    height = 3000
-    margin = 4 * 1024 * 1024
-  let
-    pixels = newSeq[byte](width * height * 3)
-    before = getMaxMem()
-  var
-    dst: seq[byte] = @[]
-    enc: JpegEncoder
-  doAssert encodeJpeg(pixels, width, height, dst) == jsOk
-  dst.setLen(0)
-  doAssert encodeJpeg(enc, pixels, width, height, dst) == jsOk
-  let
-    cols = 16
-    lines = 16
-    across = (width + cols - 1) div cols
-    down = (height + lines - 1) div lines
-    blocks = across * down * (cols * lines div 64 + 3 - 1)
-    # Two bytes per coefficient, plus one MCU row of component rows.
-    workspace = blocks * 128 + across * cols * lines * 3 + sizeof(JpegEncoder)
-    taken = getMaxMem() - before
-  doAssert taken <= workspace + margin,
-    "encode used " & $taken & ", workspace " & $workspace & " plus " & $margin
+# The peak comes from Nim's allocator, which -d:useMalloc (the sanitizer build)
+# replaces. It is the whole run's: an earlier block using more than these pixels
+# would hide a copy.
+when declared(getMaxMem):
+  block encoderWorkspace:
+    # 4000x3000 RGB 4:2:0. pairs used to copy the luma block store on top of this.
+    const
+      width = 4000
+      height = 3000
+      margin = 4 * 1024 * 1024
+    let
+      pixels = newSeq[byte](width * height * 3)
+      before = getMaxMem()
+    var
+      dst: seq[byte] = @[]
+      enc: JpegEncoder
+    doAssert encodeJpeg(pixels, width, height, dst) == jsOk
+    dst.setLen(0)
+    doAssert encodeJpeg(enc, pixels, width, height, dst) == jsOk
+    let
+      cols = 16
+      lines = 16
+      across = (width + cols - 1) div cols
+      down = (height + lines - 1) div lines
+      blocks = across * down * (cols * lines div 64 + 3 - 1)
+      # Two bytes per coefficient, plus one MCU row of component rows.
+      workspace = blocks * 128 + across * cols * lines * 3 + sizeof(JpegEncoder)
+      taken = getMaxMem() - before
+    doAssert taken <= workspace + margin,
+      "encode used " & $taken & ", workspace " & $workspace & " plus " & $margin
