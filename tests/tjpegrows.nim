@@ -6,6 +6,9 @@
 ## Removed each length check separately with backing storage beyond short views.
 ## Changed the fixed-point Y offset, Y weights and Cr weights, and made a
 ## hostile row dimension behave like a valid small dimension.
+## In the RGB to YCbCr conversion, changed each weight and each rounding constant
+## by one, swapped a difference, converted one sample too few and one too many, read
+## alpha as blue, and left out the complement of CMY and the conversion of YCCK.
 
 import std/[algorithm, assertions, random]
 import nimJPEGio/[input, downsampling]
@@ -39,29 +42,58 @@ block libjpegRounding:
   doAssert cb == @[168'u8, 224, 190, 203, Guard], "libjpeg Cb rounding bytes"
   doAssert cr == @[118'u8, 75, 117, 91, Guard], "libjpeg Cr rounding bytes"
 
+func ycc(r, g, b: int): array[3, byte] =
+  ## libjpeg's equations as they stand on paper, for one pixel.
+  const Centre = 128 * 65536 + 32767
+  [
+    byte((19595 * r + 38470 * g + 7471 * b + 32768) div 65536),
+    byte((Centre - 11059 * r - 21709 * g + 32768 * b) div 65536),
+    byte((Centre + 32768 * r - 27439 * g - 5329 * b) div 65536),
+  ]
+
 block equations:
-  const step = when defined(release): 1 else: 7
+  # Every colour there is.
   var rgb: array[768, byte]
   var y, cb, cr = buffer(256)
-  for r in countup(0, 255, step):
-    for g in countup(0, 255, step):
+  for r in 0 .. 255:
+    for g in 0 .. 255:
       for b in 0 .. 255:
         rgb[3 * b] = byte(r)
         rgb[3 * b + 1] = byte(g)
         rgb[3 * b + 2] = byte(b)
       rgbRow(rgb, y, cb, cr, 256, 256, false, true)
       for b in 0 .. 255:
+        if [y[b], cb[b], cr[b]] != ycc(r, g, b):
+          doAssert false, "equations at " & $[r, g, b]
         # Exact thousandths of Y. Divide B-Y by 1.772 and R-Y by 1.402.
         let luma = 299 * r + 587 * g + 114 * b
-        doAssert abs(1000 * int(y[b]) - luma) <= 1000, "Y equation"
-        doAssert abs(1772 * (int(cb[b]) - 128) - (1000 * b - luma)) <= 1772,
-          "Cb equation"
-        doAssert abs(1402 * (int(cr[b]) - 128) - (1000 * r - luma)) <= 1402,
-          "Cr equation"
+        if abs(1000 * int(y[b]) - luma) > 1000 or
+            abs(1772 * (int(cb[b]) - 128) - (1000 * b - luma)) > 1772 or
+            abs(1402 * (int(cr[b]) - 128) - (1000 * r - luma)) > 1402:
+          doAssert false, "JFIF equations at " & $[r, g, b]
       doAssert y[^1] == Guard and cb[^1] == Guard and cr[^1] == Guard
 
-proc checkRows(w: int, rng: var Rand) =
-  let padded = (w + 15) div 16 * 16
+proc checkYcck(cmyk: openArray[byte], w, padded: int, invert: bool) =
+  # The colour is that of the RGB pixels 255 - C, 255 - M, 255 - Y, K stays.
+  var rgb = newSeq[byte](3 * w)
+  for x in 0 ..< w:
+    for j in 0 .. 2:
+      let ink = cmyk[4 * x + j]
+      rgb[3 * x + j] =
+        if invert:
+          ink
+        else:
+          255 - ink
+  var a, b, c, y, cb, cr, k = buffer(padded)
+  rgbRow(rgb, a, b, c, w, padded, false, true)
+  ycckRow(cmyk, y, cb, cr, k, w, padded, invert)
+  doAssert y == a and cb == b and cr == c, "YCCK colour"
+  for x in 0 ..< padded:
+    let key = cmyk[4 * min(x, w - 1) + 3]
+    doAssert k[x] == (if invert: 255 - key else: key), "YCCK key"
+  doAssert k[^1] == Guard
+
+proc checkRows(w, padded: int, rng: var Rand) =
   var grey = newSeq[byte](w)
   var rgb = newSeq[byte](3 * w)
   var rgba = newSeq[byte](4 * w)
@@ -86,7 +118,10 @@ proc checkRows(w: int, rng: var Rand) =
       if not ycc:
         doAssert [a[x], b[x], c[x]] == [rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2]],
           "stored RGB"
-      doAssert [a[x], b[x], c[x]] == [a[i], b[i], c[i]], "RGB edge"
+      else:
+        doAssert [a[x], b[x], c[x]] ==
+          ycc(int(rgb[3 * i]), int(rgb[3 * i + 1]), int(rgb[3 * i + 2])),
+          "converted RGB"
     doAssert a[^1] == Guard and b[^1] == Guard and c[^1] == Guard
   for invert in [false, true]:
     var c, m, y, k = buffer(padded)
@@ -97,11 +132,15 @@ proc checkRows(w: int, rng: var Rand) =
         doAssert v == (if invert: 255 - sample else: sample), "CMYK sample"
     for v in [c[^1], m[^1], y[^1], k[^1]]:
       doAssert v == Guard
+    checkYcck(rgba, w, padded, invert)
 
 block widths:
   var rng = initRand(765)
-  for w in [1, 2, 7, 8, 9, 17, 4096]:
-    checkRows(w, rng)
+  for w in 1 .. 40:
+    checkRows(w, w, rng)
+    checkRows(w, w + 1 + w mod 16, rng)
+  checkRows(4096, 4096, rng)
+  checkRows(4099, 4112, rng)
 
 block filters:
   var a, b = buffer(4)
