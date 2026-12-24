@@ -63,3 +63,65 @@ proc nextSegment*(
         span.b = pos
         if span.marker in {0x02 .. 0xBF, 0xC8}:
           result = jsBadMarker
+
+type SegmentIdentifier = object
+  marker: int
+  kind: JpegSegmentKind
+  text: string
+
+const SegmentIdentifiers = [
+  SegmentIdentifier(marker: 0xE0, kind: jkJfif, text: "JFIF\0"),
+  SegmentIdentifier(marker: 0xE1, kind: jkExif, text: "Exif\0\0"),
+  SegmentIdentifier(marker: 0xE1, kind: jkXmp, text: "http://ns.adobe.com/xap/1.0/\0"),
+  SegmentIdentifier(
+    marker: 0xE1, kind: jkXmpExtended, text: "http://ns.adobe.com/xmp/extension/\0"
+  ),
+  SegmentIdentifier(marker: 0xE2, kind: jkIcc, text: "ICC_PROFILE\0"),
+  SegmentIdentifier(marker: 0xEE, kind: jkAdobe, text: "Adobe"),
+]
+
+func hasIdentifier(data: openArray[byte], span: SegmentSpan, text: string): bool =
+  result = false
+  if text.len <= span.b - span.a:
+    for i, c in text:
+      if data[span.a + i] != byte(c):
+        return false
+    result = true
+
+func segmentView(data: openArray[byte], span: SegmentSpan): JpegSegment =
+  result = JpegSegment(
+    marker: span.marker, whole: span.start ..< span.b, body: span.a ..< span.b
+  )
+  if span.marker == 0xFE:
+    result.kind = jkComment
+  else:
+    for id in SegmentIdentifiers:
+      if span.marker == id.marker and hasIdentifier(data, span, id.text):
+        result.kind = id.kind
+        result.body.a += id.text.len
+        break
+
+iterator jpegSegments*(data: openArray[byte]): JpegSegment {.raises: [].} =
+  ## Yields complete segments after SOI through the first scan header (0xDA).
+  ## The headers ended early if the iteration yields nothing or its last
+  ## marker is different from 0xDA. EOI ends iteration. Fill and stray bytes
+  ## between markers are skipped. TEM and restart markers have empty bodies.
+  ##
+  ## Use `data.toOpenArray(s.body.a, s.body.b)` for a view of the body.
+  ## An empty body gives a zero-length view, including at the end of `data`.
+  runnableExamples:
+    let data = [0xFF'u8, 0xD8, 0xFF, 0xFE, 0, 3, 0x41]
+    for s in jpegSegments(data):
+      doAssert s.marker == 0xFE
+      doAssert data.toOpenArray(s.body.a, s.body.b)[0] == 0x41
+
+  if hasSoi(data):
+    var pos = 2
+    var span: SegmentSpan
+    while true:
+      let status = nextSegment(data, pos, span)
+      if status != jsOk or span.marker < 0 or span.marker == 0xD9:
+        break
+      yield segmentView(data, span)
+      if span.marker == 0xDA:
+        break

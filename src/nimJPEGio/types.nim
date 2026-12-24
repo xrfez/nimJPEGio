@@ -54,6 +54,24 @@ type
     jsBadColour ## the stated colour model or output does not fit the components
     jsBadSize ## a nonpositive dimension or an effective stride shorter than one row
 
+  JpegSegmentKind* = enum
+    ## Kind of marker segment, identified by its marker and payload prefix.
+    jkOther
+    jkJfif
+    jkExif
+    jkXmp
+    jkXmpExtended
+    jkIcc
+    jkAdobe
+    jkComment
+
+  JpegSegment* = object ## Where a marker segment lies in the caller's data.
+    marker*: int ## Marker code, such as 0xE1 for APP1 or 0xDA for a scan header.
+    kind*: JpegSegmentKind
+    whole*: Slice[int] ## From the marker's 0xFF through the last byte of the segment.
+    body*: Slice[int]
+      ## Payload after the identifier, starting at the chunk number for ICC.
+
   JpegColour* = enum
     jcDefault ## (an option only) use the default rule; never reported in `JpegInfo`
     jcGrey ## one component

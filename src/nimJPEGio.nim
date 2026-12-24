@@ -136,7 +136,7 @@ import
 export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,
   JpegResult, JpegTables, JpegDecoder, MaxProgressiveScans, outputChannels,
-  readJpegTables
+  readJpegTables, JpegSegmentKind, JpegSegment, jpegSegments
 
 {.push raises: [].}
 

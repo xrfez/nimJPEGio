@@ -24,6 +24,13 @@ echo header.info.width, " x ", header.info.height, ": ", describe(decoded.status
 A damaged or cut stream can still give a picture: `written` is then not 0, `status` says
 what went wrong and `mcus` counts the blocks (MCUs) decoded without a fault.
 
+## Reading marker segments
+
+Use `jpegSegments(data)` to inspect the headers through the first scan (marker `0xDA`).
+Each `JpegSegment` gives the marker code, its kind, and byte ranges in your original data.
+Use `data.toOpenArray(s.body.a, s.body.b)` to view the payload after its identifier.
+If the iterator yields nothing or ends on a marker other than `0xDA`, the headers ended early.
+
 ## Decoding small
 
 `JpegOptions.scale` defaults to `jscFull`. Use `jscHalf`, `jscQuarter` or `jscEighth` to

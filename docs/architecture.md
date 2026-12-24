@@ -10,7 +10,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `types` defines the API data types, encoder options and shared decoder state. It has no decoder imports.
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
 - `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
-- `segmentwalk` finds markers and checks segment lengths for image headers and standalone tables. Imports `tables` and `types`.
+- `segmentwalk` finds markers and checks segment lengths for image headers and standalone tables.
+  Its `jpegSegments` iterator classifies headers by marker and identifier and yields byte ranges
+  in the input. Imports `tables` and `types`.
 - `markers` interprets frame headers and standalone tables. Imports `layout`, `segmentwalk`, `tables` and `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
@@ -84,9 +86,12 @@ beside them. `-d:jpegChecked` turns the checks back on.
   and round trips through the inverse DCT with unit quantisation steps.
 - `tests/tjpegidct.nim`: the 32-bit inverse DCT against the 64-bit one at its limit.
 - `tests/tjpegreducedidct.nim` checks the reduced transforms against cosine sums, a two-pass integer reference and averages of full-size samples.
+- `tests/tjpegwalk.nim` checks marker framing at every byte of handcrafted headers, metadata
+  identifiers and slice offsets, and reconstruction of fixture streams.
 - `tests/tjpegparity.nim` compares 1,500 streams with `tests/data/jpeg/parity.txt`
   to catch changes in decode status, image metadata or output bytes.
 - `tests/tfuzzjpeg.nim` checks that decoder internals stay private. It runs generated
   and damaged streams and every prefix of four fixtures through the probe in
-  `tests/utils/jpegprobe.nim`, which the libFuzzer target `tests/fuzz/fjpeg.nim` shares.
+  `tests/utils/jpegprobe.nim`. The probe checks segment ranges and is shared by the libFuzzer
+  target `tests/fuzz/fjpeg.nim`.
 - `tests/treadme.nim`: compiles and runs the README's example.

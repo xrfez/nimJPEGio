@@ -53,6 +53,15 @@ proc checkAgainstFull(
     doAssert reduced.mcus == full.mcus, "mcus differs from full size"
     doAssert reduced.mcusTotal == full.mcusTotal, "mcusTotal differs from full size"
 
+proc checkSegments(data: openArray[byte]) {.raises: [].} =
+  var last = 1
+  for s in jpegSegments(data):
+    doAssert s.whole.a > last, "JPEG segments overlap or are out of order"
+    doAssert s.whole.b in s.whole.a .. data.high, "whole segment is outside the stream"
+    doAssert s.body.a in s.whole.a + 2 .. s.whole.b + 1 and s.body.b == s.whole.b,
+      "body is outside its segment"
+    last = s.whole.b
+
 proc probe*(
     dec: var JpegDecoder,
     data: openArray[byte],
@@ -62,6 +71,7 @@ proc probe*(
 ): JpegStatus {.raises: [].} =
   ## Check one decode with the reused `dec` against the peek, a fresh decoder
   ## and, at a reduced scale, the full-size decode.
+  checkSegments(data)
   let (header, needed) = peekSize(data, opts)
   let size = max(0, needed - shortBy)
   let reused = decodeGuarded(dec, data, tables, opts, size)

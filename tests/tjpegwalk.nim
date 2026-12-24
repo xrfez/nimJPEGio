@@ -2,7 +2,10 @@
 ## length. Accepting a length of 0 or 1 or a cut body changed the reader status.
 ## Reading past SOS or dropping the tables reader's marker refusal also changed statuses.
 
-import std/assertions
+## Skipping the identifier checks changed the kinds and body offsets. Reading
+## beyond the first scan or skipping a segment broke the prefix or fixture checks.
+
+import std/[assertions, os]
 import nimJPEGio
 
 const
@@ -98,6 +101,13 @@ block afterFrame:
     doAssert header.info.adobe == (n >= 49), "Adobe after frame at " & $n
   checkReaders(data, jsOk, jsMissingTable, jsBadMarker, "markers behind frame")
   checkReaders(data & Soi, jsOk, jsMissingTable, jsBadMarker, "stop at first scan")
+  checkReaders(
+    Soi & Frame & @[0xFF'u8, 0xDD, 0, 2] & Scan,
+    jsOk,
+    jsBadMarker,
+    jsBadMarker,
+    "stop at bad DRI",
+  )
 
 block betweenScans:
   var tables = @[0xFF'u8, 0xDB, 0, 67, 0]
@@ -122,3 +132,115 @@ block betweenScans:
     doAssert not decoded.info.jfif and not decoded.info.adobe, "metadata between scans"
   checkReaders(data, jsOk, jsOk, jsBadMarker, "complete two-scan image")
   doAssert dst == [128'u8], "one grey sample"
+
+proc checkPrefixes(data: openArray[byte], expected: openArray[JpegSegment]) =
+  for n in 0 .. data.len:
+    var count = 0
+    for s in jpegSegments(data.toOpenArray(0, n - 1)):
+      doAssert count < expected.len, "unexpected segment at prefix " & $n
+      doAssert s == expected[count], "segment " & $count & " at prefix " & $n
+      doAssert data.toOpenArray(0, n - 1).toOpenArray(s.body.a, s.body.b).len ==
+        s.body.b + 1 - s.body.a, "body view at prefix " & $n
+      inc count
+    var complete = 0
+    for s in expected:
+      if s.whole.b < n:
+        inc complete
+    doAssert count == complete, "missing segment at prefix " & $n
+
+proc bytesOf(text: string): seq[byte] =
+  result = newSeq[byte](text.len)
+  for i, c in text:
+    result[i] = byte(c)
+
+block kindsAndSlices:
+  let data =
+    Soi & Frame & Jfif & Adobe &
+    @[0xFF'u8, 0xE1, 0, 9, 0x45, 0x78, 0x69, 0x66, 0, 0, 0xA9] & @[0xFF'u8, 0xE1, 0, 32] &
+    bytesOf("http://ns.adobe.com/xap/1.0/\0\xAB") & @[0xFF'u8, 0xE1, 0, 37] &
+    bytesOf("http://ns.adobe.com/xmp/extension/\0") & @[0xFF'u8, 0xE2, 0, 17] &
+    bytesOf("ICC_PROFILE\0\1\2\xAC") & @[0xFF'u8, 0xFE, 0, 3, 0xFF] & Scan & @[0x3F'u8] &
+    Adobe & Scan
+  checkPrefixes(
+    data,
+    [
+      JpegSegment(marker: 0xC0, kind: jkOther, whole: 2 .. 14, body: 6 .. 14),
+      JpegSegment(marker: 0xE0, kind: jkJfif, whole: 15 .. 32, body: 24 .. 32),
+      JpegSegment(marker: 0xEE, kind: jkAdobe, whole: 33 .. 48, body: 42 .. 48),
+      JpegSegment(marker: 0xE1, kind: jkExif, whole: 49 .. 59, body: 59 .. 59),
+      JpegSegment(marker: 0xE1, kind: jkXmp, whole: 60 .. 93, body: 93 .. 93),
+      JpegSegment(marker: 0xE1, kind: jkXmpExtended, whole: 94 .. 132, body: 133 .. 132),
+      JpegSegment(marker: 0xE2, kind: jkIcc, whole: 133 .. 151, body: 149 .. 151),
+      JpegSegment(marker: 0xFE, kind: jkComment, whole: 152 .. 156, body: 156 .. 156),
+      JpegSegment(marker: 0xDA, kind: jkOther, whole: 157 .. 166, body: 161 .. 166),
+    ],
+  )
+
+block markerSearch:
+  let data =
+    Soi & @[0'u8, 0xFF, 0, 0xFF, 0xFF, 0x01, 0xFF, 0xD2, 0xFF, 0xFE, 0, 2] & Scan
+  checkPrefixes(
+    data,
+    [
+      JpegSegment(marker: 0x01, kind: jkOther, whole: 6 .. 7, body: 8 .. 7),
+      JpegSegment(marker: 0xD2, kind: jkOther, whole: 8 .. 9, body: 10 .. 9),
+      JpegSegment(marker: 0xFE, kind: jkComment, whole: 10 .. 13, body: 14 .. 13),
+      JpegSegment(marker: 0xDA, kind: jkOther, whole: 14 .. 23, body: 18 .. 23),
+    ],
+  )
+
+block earlyEnd:
+  let empty = @[0xFF'u8, 0xFE, 0, 2]
+  for tail in [
+    @[0xFF'u8, 0xFE, 0, 0] & Scan,
+    @[0xFF'u8, 0xFE, 0, 1] & Scan,
+    @[0xFF'u8, 0xFE, 0, 99] & Scan,
+    @[0xFF'u8, 0xD9] & Scan,
+    @[0xFF'u8, 0xC8, 0, 2] & Scan,
+    Soi & Scan,
+  ]:
+    checkPrefixes(
+      Soi & empty & tail,
+      [JpegSegment(marker: 0xFE, kind: jkComment, whole: 2 .. 5, body: 6 .. 5)],
+    )
+  checkPrefixes(@[0xFF'u8, 0xD9] & empty & Scan, [])
+
+block unknownIdentifiers:
+  let data =
+    Soi & @[0xFF'u8, 0xE1, 0, 7, 0x45, 0x78, 0x69, 0x66, 0] &
+    @[0xFF'u8, 0xE1, 0, 8, 0x45, 0x78, 0x69, 0x66, 0, 1] &
+    @[0xFF'u8, 0xE3, 0, 8, 0x45, 0x78, 0x69, 0x66, 0, 0] & @[0xFF'u8, 0xE1, 0, 2]
+  checkPrefixes(
+    data,
+    [
+      JpegSegment(marker: 0xE1, kind: jkOther, whole: 2 .. 10, body: 6 .. 10),
+      JpegSegment(marker: 0xE1, kind: jkOther, whole: 11 .. 20, body: 15 .. 20),
+      JpegSegment(marker: 0xE3, kind: jkOther, whole: 21 .. 30, body: 25 .. 30),
+      JpegSegment(marker: 0xE1, kind: jkOther, whole: 31 .. 34, body: 35 .. 34),
+    ],
+  )
+
+proc checkFixture(data: openArray[byte], name: string) =
+  var rebuilt = Soi
+  var
+    after = Soi.len
+    sawScan, jfif, adobe: bool
+  for s in jpegSegments(data):
+    rebuilt.add data.toOpenArray(s.whole.a, s.whole.b)
+    after = s.whole.b + 1
+    sawScan = s.marker == 0xDA
+    jfif = jfif or s.kind == jkJfif
+    adobe = adobe or s.kind == jkAdobe
+  doAssert sawScan, name & " first SOS"
+  # Fixture headers have contiguous segments.
+  rebuilt.add data.toOpenArray(after, data.high)
+  doAssert rebuilt == @data, name & " reconstructed stream"
+  let header = peekJpeg(data)
+  doAssert jfif == header.info.jfif, name & " JFIF"
+  doAssert adobe == header.info.adobe, name & " Adobe"
+
+block fixtures:
+  let dir = currentSourcePath().parentDir / "data" / "jpeg"
+  for path in walkFiles(dir / "*.jpg"):
+    let data = readFile(path)
+    checkFixture(data.toOpenArrayByte(0, data.high), path.extractFilename)
