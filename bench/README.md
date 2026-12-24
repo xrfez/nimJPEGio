@@ -4,8 +4,8 @@ Times decoding and encoding. From the repository's root:
 
     nim r -d:release bench/bench.nim
 
-All cases take under a minute. To run some of them, give texts their names hold
-(a case runs if its name holds any of them), either as arguments or with `-d:only`:
+The benchmark runs all cases by default. To select cases by substring, pass one
+or more arguments or set `-d:only`:
 
     nim r -d:release bench/bench.nim prog-420 tiles
     nim r -d:release -d:only:encode bench/bench.nim
@@ -22,9 +22,7 @@ test encoder in `tests/utils/jpegwrite.nim`, the rest from `encodeJpeg`.
 | `encode-<444 or 420>-<optimised or standard>` | encodes 2048 x 2048 RGB pixels with either choice of Huffman tables, with a reused encoder |
 | `tiles-decode-420`, `tiles-encode-420` | decodes or encodes 64 tiles of 256 x 256 RGB pixels, one after the other, with one decoder or encoder |
 
-## A line
-
-    decode-seq-420-half         2.690 ns/sample     371.8 Msample/s  spread   3.3%
+## Reading the timings
 
 A sample is one component of one pixel of the full-size picture: a 2048 x 2048 RGB
 picture has 12,582,912. A reduced decode counts the same samples, so the scales of a
@@ -36,7 +34,27 @@ megasamples a second, and the spread: the slowest round less the fastest, as a
 percentage of the median. A large spread means the machine was disturbed; run the case
 again.
 
-## Comparing
+## Comparing with libjpeg-turbo
+
+    nim r -d:release bench/bench.nim --libjpeg
+    nim r -d:release --passC:-march=x86-64-v3 bench/bench.nim --libjpeg
+
+Use the second command on an x86-64-v3 processor (which includes AVX2). The flag
+changes the build of nimJPEGio. The installed libjpeg-turbo selects its assembly
+at run time.
+
+The comparison loads the LP64 `libjpeg.so.62` memory API at run time. Set `LIBJPEG`
+to select a compatible library by path. If the library or its memory API is
+unavailable, the benchmark reports that and prints the usual median timings.
+
+Each comparison first checks that both sides produce identical decoded bytes or
+encoded files for every picture in the case. A differing case prints its name and
+is skipped. The two sides run serially, taking turns with the same call count in
+each round and reusing their respective workspaces. The line shows the fastest
+round for each side in nanoseconds per full-size sample. The ratio divides
+nimJPEGio's time by libjpeg's, so a value above one means libjpeg was faster.
+
+## Comparing two builds
 
 Numbers from two machines cannot be compared. Neither can numbers from different Nim
 or C compilers or build flags.

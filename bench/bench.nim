@@ -3,6 +3,7 @@
 
 import std/[algorithm, monotimes, os, sequtils, strformat, strutils, times]
 import nimJPEGio
+import ./libjpeg
 import ../tests/utils/jpegwrite
 
 const
@@ -118,22 +119,83 @@ proc measure(name: string, samples: int, work: proc()) =
   echo &"{name:<24}{median:9.3f} ns/sample{1000 / median:10.1f} Msample/s" &
     &"  spread {spread:5.1f}%"
 
+proc measurePair(name: string, samples: int, work, rivalWork: proc()) =
+  let workBySide = [work, rivalWork]
+  var calls = 0
+  let warmUp = getMonoTime()
+  while true:
+    work()
+    rivalWork()
+    inc calls
+    if elapsedNs(warmUp) >= RoundNs:
+      break
+
+  var fastest = [high(int64), high(int64)]
+  for round in 0 ..< Rounds:
+    let first = round mod 2
+    for side in [first, 1 - first]:
+      let run = workBySide[side]
+      let start = getMonoTime()
+      for _ in 1 .. calls:
+        run()
+      fastest[side] = min(fastest[side], elapsedNs(start))
+  let
+    divisor = float(calls) * float(samples)
+    ours = float(fastest[0]) / divisor
+    theirs = float(fastest[1]) / divisor
+  echo &"{name:<24} nimJPEGio={ours:.3f} libjpeg={theirs:.3f} ns/sample  " &
+    &"nimJPEGio/libjpeg={ours / theirs:.3f}x"
+
 proc benchDecode(
-    name: string, jpeg: seq[byte], shape: Shape, scale: JpegScale, samples: int
+    name: string,
+    pictures: seq[seq[byte]],
+    shape: Shape,
+    scale: JpegScale,
+    samples: int,
+    lib: LibJpeg,
 ) =
-  let opts = JpegOptions(output: if shape.comps == 1: joGrey else: joRgb, scale: scale)
-  let header = peekJpeg(jpeg, opts)
+  let
+    grey = shape.comps == 1
+    opts = JpegOptions(output: if grey: joGrey else: joRgb, scale: scale)
+    header = peekJpeg(pictures[0], opts)
   doAssert header.ok, name & ": " & describe(header.status)
   var
     decoder: JpegDecoder
     pixels = newSeq[byte](outputSize(header.info, opts))
-  proc work() =
+  proc decodeOne(jpeg: seq[byte]) =
     let decoded = decodeJpeg(decoder, jpeg, pixels, opts)
     doAssert decoded.status == jsOk, name & ": " & describe(decoded.status)
 
-  measure(name, samples, work)
+  proc work() =
+    for jpeg in pictures:
+      decodeOne(jpeg)
 
-proc benchDecodes(wanted: seq[string], ran: var int) =
+  if lib == nil:
+    measure(name, samples, work)
+  else:
+    var
+      rival: libjpeg.Decoder
+      rivalPixels: seq[byte]
+    lib.open(rival)
+    defer:
+      lib.close(rival)
+    let denominator = 1'u32 shl ord(scale)
+    proc rivalWork() =
+      for jpeg in pictures:
+        lib.decode(rival, jpeg, grey, denominator, rivalPixels)
+
+    let matched = pictures.allIt(
+      block:
+        decodeOne(it)
+        lib.decode(rival, it, grey, denominator, rivalPixels)
+        pixels == rivalPixels
+    )
+    if matched:
+      measurePair(name, samples, work, rivalWork)
+    else:
+      echo name, " skipped (decoded samples differ)"
+
+proc benchDecodes(wanted: seq[string], lib: LibJpeg, ran: var int) =
   for progressive in [false, true]:
     let mode = if progressive: "prog" else: "seq"
     for shape in Shapes:
@@ -149,88 +211,100 @@ proc benchDecodes(wanted: seq[string], ran: var int) =
               sequentialJpeg(pixels, Side, shape)
         for (scale, scaleName) in Scales:
           if selected(prefix & scaleName, wanted):
-            benchDecode(prefix & scaleName, jpeg, shape, scale, pixels.len)
+            benchDecode(prefix & scaleName, @[jpeg], shape, scale, pixels.len, lib)
             inc ran
 
-proc benchEncode(name: string, shape: Shape, huffman: JpegHuffman) =
+proc benchEncode(
+    name: string,
+    pictures: seq[seq[byte]],
+    side: int,
+    shape: Shape,
+    huffman: JpegHuffman,
+    lib: LibJpeg,
+) =
   let
-    pixels = makePixels(Side, shape.comps, 0)
     opts = encodeOptions(shape, huffman)
+    samples = pictures.len * pictures[0].len
   var
     encoder: JpegEncoder
     jpeg: seq[byte]
-  proc work() =
+  proc encodeOne(pixels: seq[byte]) =
     jpeg.setLen(0)
-    let status = encodeJpeg(encoder, pixels, Side, Side, jpeg, opts)
+    let status = encodeJpeg(encoder, pixels, side, side, jpeg, opts)
     doAssert status == jsOk, name & ": " & describe(status)
 
-  measure(name, pixels.len, work)
+  proc work() =
+    for pixels in pictures:
+      encodeOne(pixels)
 
-proc benchEncodes(wanted: seq[string], ran: var int) =
+  if lib == nil:
+    measure(name, samples, work)
+  else:
+    var rival: libjpeg.Encoder
+    lib.open(rival, pictures[0].len)
+    defer:
+      lib.close(rival)
+    let sampling = if shape.subsampling == jss420: 2.cint else: 1.cint
+    proc rivalWork() =
+      for pixels in pictures:
+        lib.encode(rival, pixels, side, Quality, sampling, huffman == jhOptimised)
+
+    let matched = pictures.allIt(
+      block:
+        encodeOne(it)
+        lib.encode(rival, it, side, Quality, sampling, huffman == jhOptimised)
+        rival.matches(jpeg)
+    )
+    if matched:
+      measurePair(name, samples, work, rivalWork)
+    else:
+      echo name, " skipped (encoded files differ)"
+
+proc benchEncodes(wanted: seq[string], lib: LibJpeg, ran: var int) =
   for shape in Shapes:
     for choice in Choices:
       let name = &"encode-{shape.name}-{choice.name}"
       if shape.comps == 3 and selected(name, wanted):
-        benchEncode(name, shape, choice.huffman)
+        let pixels = makePixels(Side, shape.comps, 0)
+        benchEncode(name, @[pixels], Side, shape, choice.huffman, lib)
         inc ran
 
-proc benchTileDecode(name: string, shape: Shape) =
-  var
-    tiles: seq[seq[byte]]
-    samples = 0
-  for i in 0 ..< TileCount:
-    let pixels = makePixels(TileSide, shape.comps, i)
-    tiles.add sequentialJpeg(pixels, TileSide, shape)
-    samples += pixels.len
-  var
-    decoder: JpegDecoder
-    pixels = newSeq[byte](TileSide * TileSide * shape.comps)
-  let opts = JpegOptions(output: joRgb)
-  proc work() =
-    for tile in tiles:
-      let decoded = decodeJpeg(decoder, tile, pixels, opts)
-      doAssert decoded.status == jsOk, name & ": " & describe(decoded.status)
-
-  measure(name, samples, work)
-
-proc benchTileEncode(name: string, shape: Shape) =
-  var
-    tiles: seq[seq[byte]]
-    samples = 0
-  for i in 0 ..< TileCount:
-    tiles.add makePixels(TileSide, shape.comps, i)
-    samples += tiles[i].len
-  let opts = encodeOptions(shape)
-  var
-    encoder: JpegEncoder
-    jpeg: seq[byte]
-  proc work() =
-    for tile in tiles:
-      jpeg.setLen(0)
-      let status = encodeJpeg(encoder, tile, TileSide, TileSide, jpeg, opts)
-      doAssert status == jsOk, name & ": " & describe(status)
-
-  measure(name, samples, work)
-
-proc benchTiles(wanted: seq[string], ran: var int) =
+proc benchTiles(wanted: seq[string], lib: LibJpeg, ran: var int) =
   let shape = Shapes[1] # 4:2:0, what photographs usually are
   if selected("tiles-decode-420", wanted):
-    benchTileDecode("tiles-decode-420", shape)
+    var tiles: seq[seq[byte]]
+    for i in 0 ..< TileCount:
+      let pixels = makePixels(TileSide, shape.comps, i)
+      tiles.add sequentialJpeg(pixels, TileSide, shape)
+    let samples = TileCount * TileSide * TileSide * shape.comps
+    benchDecode("tiles-decode-420", tiles, shape, jscFull, samples, lib)
     inc ran
   if selected("tiles-encode-420", wanted):
-    benchTileEncode("tiles-encode-420", shape)
+    var tiles: seq[seq[byte]]
+    for i in 0 ..< TileCount:
+      tiles.add makePixels(TileSide, shape.comps, i)
+    benchEncode("tiles-encode-420", tiles, TileSide, shape, jhOptimised, lib)
     inc ran
 
 proc main() =
-  var wanted = commandLineParams()
+  let args = commandLineParams()
+  var
+    lib: LibJpeg = nil
+    wanted = args.filterIt(it != "--libjpeg")
+  if "--libjpeg" in args:
+    lib = libjpeg.load()
+    if lib == nil:
+      echo "No libjpeg v62 with the memory API found"
+  defer:
+    libjpeg.close(lib)
   if wanted.len == 0 and only.len > 0:
     wanted = @[only]
-  echo &"nimJPEGio benchmark: {BuildMode} build, Nim {NimVersion}, " &
-    &"median of {Rounds} rounds"
+  let statistic = if lib == nil: "median of" else: "fastest of"
+  echo &"nimJPEGio benchmark: {BuildMode} build, Nim {NimVersion}, {statistic} {Rounds} rounds"
   var ran = 0
-  benchDecodes(wanted, ran)
-  benchEncodes(wanted, ran)
-  benchTiles(wanted, ran)
+  benchDecodes(wanted, lib, ran)
+  benchEncodes(wanted, lib, ran)
+  benchTiles(wanted, lib, ran)
   if ran == 0:
     quit "no case has a name holding " & wanted.join(" or ")
 

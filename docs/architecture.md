@@ -141,4 +141,5 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/treadme.nim`: compiles and runs the README's example.
 
 ## Benchmark
-`bench/bench.nim` times decoding and encoding on pictures it makes in memory; `bench/README.md` says how to read it.
+`bench/bench.nim` times decoding and encoding on pictures it makes in memory, with an optional
+libjpeg-turbo comparison described in `bench/README.md`.
