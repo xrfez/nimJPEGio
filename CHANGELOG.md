@@ -24,6 +24,10 @@
   there, by libjpeg's rule for damaged and missing markers. The scans behind a damaged one
   are read too, with or without restart markers. The filled MCUs can lie anywhere, and
   `JpegResult.mcus` counts the good ones.
+- A sequential scan that names a Huffman table nobody defined (slots 0 and 1) is read
+  with the standard tables of T.81 Annex K, where it gave `jsMissingTable`. A tile whose
+  own tables stand elsewhere, as in TIFF, can so give wrong pixels with `jsOk`: pass its
+  `JpegTables` to the first decode, do not wait for `jsMissingTable`.
 
 ### Reading
 
@@ -34,11 +38,11 @@
 - `JpegPicture.output` is the layout of its pixels; `ok` answers for a picture and for a
   `JpegStatus`.
 - `upright` turns a picture by its EXIF orientation and resets that to 1; `orientPixels`
-  does it for your own buffer. A decode never turns the pixels.
+  does it for your own buffer. A decode never turns the pixels: 1 is upright, 2..8 are
+  the EXIF turns and mirrors, and 5..8 swap width and height (and the density axes).
 - `peekJpeg` and `decodeJpeg` report JFIF and EXIF density, EXIF orientation, and whether
   ICC and XMP are there before the first scan. `pixelsPerInch` gives density in inches.
 - Sequential frames from webcams and AVI that omit the standard Huffman tables are read.
-  The decoder fills undefined DC and AC slots 0 and 1 from T.81 Annex K.
 
 ### Writing
 
@@ -51,8 +55,9 @@
   scan script and Huffman tables made for each scan. Progressive images can share
   quantisation tables through `writeJpegTables`.
 - CMYK, stored RGB, and YCCK with `colour: jcYcck`, baseline or progressive, also as
-  abbreviated streams with shared tables. `JpegEncodeOptions.inverted` chooses how the inks
-  are stored.
+  abbreviated streams with shared tables. Complete streams of stored RGB and CMYK say so
+  with an Adobe marker, transform 0. `JpegEncodeOptions.inverted` chooses how the inks are
+  stored.
 - `JpegEncodeOptions.density` sets the JFIF resolution. `JpegEncodeOptions.segments` holds
   APP and comment segments, built with the metadata append routines, or copied from another
   JPEG with `copySegments`; `setOrientation` sets their EXIF orientation. The encoder
