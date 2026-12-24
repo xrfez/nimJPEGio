@@ -12,6 +12,7 @@
   including RGBA input, row strides, chroma sampling and restart intervals.
   Huffman tables are optimised by default, with standard tables as an option.
 - Added `writeJpegTables` and `sharedTables` for abbreviated image streams.
+- Added `jsBadSize` for a nonpositive side or a stride shorter than a row.
 
 ## 0.2.0 (2026-12-24)
 

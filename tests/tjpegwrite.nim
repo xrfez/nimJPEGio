@@ -9,8 +9,10 @@
 ## default and wrote chroma tables for grey.
 ## Averaged repeated pixel rows below the picture in 4:2:0 and removed the limit
 ## on source rows per MCU. Truncated the libjpeg reference to 351 cases.
+## Copied each component's block store in planScan's pairs loop.
+## Removing the workspace capacity check fails the i386 compile of this file.
 
-import std/[assertions, random, strutils]
+import std/[assertions, os, osproc, random, strutils]
 import nimJPEGio
 
 const
@@ -114,6 +116,14 @@ when sizeof(int) == 4:
   static:
     var dst: seq[byte] = @[]
     doAssert encodeJpeg([], 65535, 65535, dst) == jsTooLarge, "workspace exceeds int"
+else:
+  block check32BitWorkspace:
+    # `nim check` evaluates the 32-bit assertion without a 32-bit C toolchain.
+    let command =
+      quoteShell(getCurrentCompilerExe()) &
+      " check --cpu:i386 --hints:off --warnings:off " & quoteShell(currentSourcePath())
+    let (output, code) = execCmdEx(command)
+    doAssert code == 0, "32-bit workspace check failed\n" & output
 
 block defaults:
   let
@@ -396,3 +406,30 @@ block refusedTables:
     var dst = @[3'u8]
     doAssert writeJpegTables(opts, dst) == jsBadColour and dst == @[3'u8],
       "tables colour"
+
+block encoderWorkspace:
+  # 4000x3000 RGB 4:2:0. pairs used to copy the luma block store on top of this.
+  const
+    width = 4000
+    height = 3000
+    margin = 4 * 1024 * 1024
+  let
+    pixels = newSeq[byte](width * height * 3)
+    before = getMaxMem()
+  var
+    dst: seq[byte] = @[]
+    enc: JpegEncoder
+  doAssert encodeJpeg(pixels, width, height, dst) == jsOk
+  dst.setLen(0)
+  doAssert encodeJpeg(enc, pixels, width, height, dst) == jsOk
+  let
+    cols = 16
+    lines = 16
+    across = (width + cols - 1) div cols
+    down = (height + lines - 1) div lines
+    blocks = across * down * (cols * lines div 64 + 3 - 1)
+    # Two bytes per coefficient, plus one MCU row of component rows.
+    workspace = blocks * 128 + across * cols * lines * 3 + sizeof(JpegEncoder)
+    taken = getMaxMem() - before
+  doAssert taken <= workspace + margin,
+    "encode used " & $taken & ", workspace " & $workspace & " plus " & $margin

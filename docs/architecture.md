@@ -66,9 +66,10 @@ The library starts no thread and holds no global mutable state. A `JpegDecoder` 
 workspace and reuses it between decodes: use one per thread. It keeps no reference to the
 input or the output.
 
-A `JpegEncoder` keeps two bytes per sample padded to whole MCUs, with chroma at
-its reduced size, plus one MCU row of component rows and coding tables. Each thread
-uses its own encoder. The coefficient store lets the encoder finish reading the
+A `JpegEncoder` keeps two bytes per sample of the largest picture so far, padded
+to whole MCUs, with chroma at its reduced size, plus one MCU row of component
+rows and coding tables. Each thread uses its own encoder. The coefficient
+store lets the encoder finish reading the
 input before appending anything, even when the pixels are part of the destination.
 
 ## Safety and speed

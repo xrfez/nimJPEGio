@@ -91,7 +91,8 @@ type
     jlGrey ## one grey sample
     jlRgb ## red, green, blue
     jlRgba ## red, green, blue, alpha (alpha is discarded)
-    jlCmyk ## cyan, magenta, yellow, black ink amounts (0: no ink)
+    jlCmyk
+      ## cyan, magenta, yellow, black ink amounts (0: no ink); not written yet: jsBadColour
 
   JpegSubsampling* = enum ## Chroma sampling for YCbCr and YCCK.
     jss420 ## half width and half height
@@ -107,13 +108,15 @@ type
     stride*: int = 0 ## bytes from one row to the next (0: tightly packed)
     quality*: int = 75 ## libjpeg quality, clamped to 1..100
     colour*: JpegColour = jcDefault
-      ## stored model (default: grey, YCbCr for RGB(A), or CMYK)
+      ## stored model (default: grey, YCbCr for RGB(A), or CMYK).
+      ## jcRgb and CMYK are not written yet: jsBadColour
     subsampling*: JpegSubsampling = jss420 ## used for YCbCr and YCCK
     huffman*: JpegHuffman = jhOptimised ## how to choose the Huffman tables
     restartInterval*: int = 0
       ## MCUs between restart markers, clamped to 0..65535 (0: none)
     sharedTables*: bool = false ## omit tables supplied by `writeJpegTables`
-    inverted*: JpegInverted = jiAuto ## store 255 minus ink in CMYK (auto with Adobe)
+    inverted*: JpegInverted = jiAuto
+      ## store 255 minus ink in CMYK (auto with Adobe); not written yet: jsBadColour
 
   JpegOutput* = enum
     joStored ## the components as stored: 1, 3 or 4 samples per pixel

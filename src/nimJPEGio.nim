@@ -8,7 +8,10 @@
 ## 4:2:0, 4:2:2 or 4:4:4 sampling. The defaults are quality 75, 4:2:0 and
 ## optimised Huffman tables. Reuse a `JpegEncoder` across pictures.
 ## For abbreviated streams, set `sharedTables` and use `writeJpegTables` once
-## with the same options. Such streams omit JFIF and the shared tables.
+## with the same options. A different quality gives wrong colours that no
+## status reports; layout and Huffman choice must agree too, stride and
+## restart interval may differ. Such streams omit JFIF and the shared tables.
+## CMYK, stored RGB and inverted ink are not written yet: jsBadColour.
 ##
 ## What is decoded
 ## ===============
@@ -140,10 +143,10 @@
 
 import std/importutils
 import
-  ./nimJPEGio/
-    [
-      encoder, layout, markers, metadata, output, progressive, segmentwalk, sequential, types
-    ]
+  ./nimJPEGio/[
+    encoder, layout, markers, metadata, output, progressive, segmentwalk, sequential,
+    types,
+  ]
 
 export
   JpegLayout, JpegSubsampling, JpegHuffman, JpegEncodeOptions, JpegEncoder, encodeJpeg

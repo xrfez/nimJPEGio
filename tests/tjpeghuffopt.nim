@@ -1,7 +1,8 @@
 ## Returned an empty table, inserted an unused symbol, reversed ties and changed
 ## the representative of a merge. Removed the count cap, skipped merges, bypassed
 ## the depth filter, K.3 and its donor search, and kept the reserved code.
-## Stopped shortening at depth 60. Swapped the first and last symbols and reversed the order in larger tables.
+## Stopped shortening at depth 60. Swapped the first and last symbols and
+## reversed the order in larger tables.
 
 import std/[algorithm, assertions, random]
 import nimJPEGio/huffcode

@@ -93,10 +93,13 @@ writeFile("thumbnail.jpg", jpeg)
 ```
 
 For tiles, reuse a `JpegEncoder` per thread. It retains two bytes per sample
-padded to whole MCUs (chroma at its reduced size), one MCU row of component
-rows and tables. With `sharedTables: true`, call `writeJpegTables` once with the
-same options. This shares quantisation tables and, with `jhStandard`, Huffman
-tables. Optimised Huffman tables stay in each tile.
+of the largest picture so far, padded to whole MCUs (chroma at its reduced
+size), one MCU row of component rows and tables. With `sharedTables: true`,
+call `writeJpegTables` once with the same options. A different quality gives
+wrong colours that no status reports; layout and Huffman choice must agree
+too, stride and restart interval may differ. This shares quantisation tables
+and, with `jhStandard`, Huffman tables. Optimised Huffman tables stay in each
+tile.
 
 ## What it reads
 

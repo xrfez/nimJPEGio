@@ -60,7 +60,11 @@ func planScan(
       return false
     let frameCols = ceilDiv(width, 8 * hMax)
     let frameRows = ceilDiv(height, 8 * vMax)
-    for i, c in components:
+    for i in 0 ..< components.len:
+      # pairs yields by value and copies the block seq.
+      template c(): untyped =
+        components[i]
+
       # Both padded component axes are at most 8195 blocks, including rounding.
       let stride = frameCols * c.hSamp
       if c.blocks.len < stride * frameRows * c.vSamp:
