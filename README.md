@@ -79,8 +79,9 @@ echo width, " x ", height, ": ", describe(decoded.status)
 
 ## Writing
 
-`encodeJpeg` appends a baseline JFIF image to a byte sequence using standard Huffman
-tables. It stores grey or YCbCr and discards alpha. A refusal leaves the sequence intact.
+`encodeJpeg` appends a baseline JFIF image to a byte sequence using optimised Huffman
+tables by default. Select `jhStandard` for the Annex K tables.
+It stores grey or YCbCr and discards alpha. A refusal leaves the sequence intact.
 
 ## What it reads
 

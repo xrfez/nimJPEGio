@@ -5,7 +5,8 @@
 ## =======
 ## `encodeJpeg` appends a baseline JFIF image to a byte sequence. Supply
 ## interleaved grey, RGB or RGBA pixels. Colour is stored as YCbCr with
-## 4:2:0, 4:2:2 or 4:4:4 sampling. Reuse a `JpegEncoder` across pictures.
+## 4:2:0, 4:2:2 or 4:4:4 sampling. The defaults are quality 75, 4:2:0 and
+## optimised Huffman tables. Reuse a `JpegEncoder` across pictures.
 ##
 ## What is decoded
 ## ===============

@@ -1,6 +1,7 @@
 ## Removed size, stride, buffer, workspace and colour checks. Dropped JFIF and
 ## restarts, read packed rows instead of the stride, repeated the first row at
 ## the bottom edge, cleared the destination, and reused stale quantisation steps.
+## Forced standard tables for optimised output and changed the count pass restart interval.
 ## Shifted the input by 126 and treated RGBA as RGB.
 
 import std/[assertions, random]
@@ -108,6 +109,19 @@ when sizeof(int) == 4:
     var dst: seq[byte] = @[]
     doAssert encodeJpeg([], 65535, 65535, dst) == jsTooLarge, "workspace exceeds int"
 
+block defaults:
+  let
+    pixels = raster(35, 19, jlRgb)
+    standard = encoded(pixels, 35, 19, JpegEncodeOptions(huffman: jhStandard))
+    optimised = encoded(pixels, 35, 19, JpegEncodeOptions(huffman: jhOptimised))
+  var
+    enc: JpegEncoder
+    dst: seq[byte] = @[]
+  doAssert optimised.len < standard.len, "expected smaller optimised tables"
+  doAssert encodeJpeg(pixels, 35, 19, dst) == jsOk and dst == optimised
+  dst.setLen(0)
+  doAssert encodeJpeg(enc, pixels, 35, 19, dst) == jsOk and dst == optimised
+
 block roundTrips:
   # Maximum mean absolute error per retained sample on the ramps, by quality.
   for (quality, limit) in [(1, 40), (30, 12), (75, 6), (95, 3), (100, 2)]:
@@ -126,16 +140,23 @@ block roundTrips:
             data = encoded(pixels, w, h, opts)
             decoded = picture(data, w, h, opts)
           checkError(pixels, decoded, layout, limit)
+          var opt = opts
+          opt.huffman = jhOptimised
+          let compact = encoded(pixels, w, h, opt)
+          doAssert compact.len <= data.len, "optimised stream grew"
+          doAssert picture(compact, w, h, opt) == decoded,
+            "Huffman choice changed pixels"
 
 block flat:
   const colour = [70'u8, 135, 202]
   var pixels: seq[byte] = @[]
   for i in 0 ..< 17 * 9:
     pixels.add colour
-  let opts = JpegEncodeOptions(quality: 100, huffman: jhStandard)
-  let decoded = picture(encoded(pixels, 17, 9, opts), 17, 9, opts)
-  for i, v in decoded:
-    doAssert abs(int(v) - int(pixels[i])) <= 1, "flat colour"
+  for mode in JpegHuffman:
+    let opts = JpegEncodeOptions(quality: 100, huffman: mode)
+    let decoded = picture(encoded(pixels, 17, 9, opts), 17, 9, opts)
+    for i, v in decoded:
+      doAssert abs(int(v) - int(pixels[i])) <= 1, "flat colour"
 
 block tile:
   for layout in Layouts:
@@ -171,7 +192,7 @@ block reuse:
         layout: layout,
         quality: rng.rand(1 .. 100),
         subsampling: rng.sample([jss420, jss422, jss444]),
-        huffman: jhStandard,
+        huffman: rng.sample([jhStandard, jhOptimised]),
         restartInterval: rng.sample([low(int), 1, 5, high(int)]),
       )
       pixels = raster(w, h, layout)
@@ -215,3 +236,23 @@ block alphaAndClamps:
       )
     doAssert encoded(rgb, 17, 9, packed) == encoded(rgba, 17, 9, opts),
       "alpha or quality"
+
+block optimisedBars:
+  const
+    bars = [
+      [255'u8, 255, 255],
+      [255'u8, 255, 0],
+      [0'u8, 255, 255],
+      [0'u8, 255, 0],
+      [255'u8, 0, 255],
+      [255'u8, 0, 0],
+      [0'u8, 0, 255],
+      [0'u8, 0, 0],
+    ]
+    expected = staticRead("data/jpeg/ycc420_64x48_opt.jpg")
+  var pixels: seq[byte] = @[]
+  for y in 0 ..< 48:
+    for x in 0 ..< 64:
+      pixels.add bars[x div 8]
+  let data = encoded(pixels, 64, 48, JpegEncodeOptions(quality: 85))
+  doAssert data == expected.toOpenArrayByte(0, expected.high), "optimised libjpeg bars"

@@ -15,6 +15,7 @@ type
     steps: array[2, array[64, byte]]
     quantisers: array[2, Quantiser]
     specs: array[HuffClass, array[2, HuffSpec]]
+    counts: ScanCounts
     codes: ScanCodes
 
   EncodePlan = object
@@ -175,20 +176,38 @@ proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) 
               enc.components[i].blocks[index],
             )
 
-proc emit(enc: var JpegEncoder, p: EncodePlan, dst: var seq[byte]) =
-  enc.specs[hcDc] = [AnnexKLumaDc, AnnexKChromaDc]
-  enc.specs[hcAc] = [AnnexKLumaAc, AnnexKChromaAc]
-  let slots = if p.frame.count == 1: 1 else: 2
-  for slot in 0 ..< slots:
+func tableSlots(p: EncodePlan): int {.inline.} =
+  if p.frame.count == 1: 1 else: 2
+
+proc huffmanTables(enc: var JpegEncoder, p: EncodePlan, mode: JpegHuffman) =
+  case mode
+  of jhStandard:
+    enc.specs[hcDc] = [AnnexKLumaDc, AnnexKChromaDc]
+    enc.specs[hcAc] = [AnnexKLumaAc, AnnexKChromaAc]
+  of jhOptimised:
+    let counted = countScan(
+      enc.components.toOpenArray(0, p.frame.count - 1),
+      p.width,
+      p.height,
+      p.restart,
+      enc.counts,
+    )
+    assert counted
+    for slot in 0 ..< p.tableSlots:
+      for kind in HuffClass:
+        enc.specs[kind][slot] = optimalSpec(enc.counts[kind][slot])
+  for slot in 0 ..< p.tableSlots:
     for kind in HuffClass:
       let valid = buildCodes(enc.specs[kind][slot], enc.codes[kind][slot])
       assert valid
+
+proc emit(enc: JpegEncoder, p: EncodePlan, dst: var seq[byte]) =
   dst.writeSoi()
   dst.writeApp0()
-  for slot in 0 ..< slots:
+  for slot in 0 ..< p.tableSlots:
     dst.writeDqt(TableSlot(slot), enc.steps[slot])
   dst.writeSof0(uint16(p.width), uint16(p.height), p.frame)
-  for slot in 0 ..< slots:
+  for slot in 0 ..< p.tableSlots:
     for kind in HuffClass:
       dst.writeDht(kind, TableSlot(slot), enc.specs[kind][slot])
   if p.restart != 0:
@@ -215,6 +234,8 @@ proc encodeJpeg*(
     opts: JpegEncodeOptions = JpegEncodeOptions(),
 ): JpegStatus =
   ## Appends a baseline JPEG from grey, RGB or RGBA rows. Alpha is discarded.
+  ## By default the Huffman tables come from this picture. Use `jhStandard`
+  ## for the Annex K tables without a counting pass.
   ## All pixels are read before `dst` grows, so they may be a view of `dst`.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides
   ## or a nonzero stride shorter than a row, `jsBufferSize` for short input,
@@ -225,6 +246,7 @@ proc encodeJpeg*(
   if result == jsOk:
     enc.prepare(p, opts.quality)
     enc.coefficients(pixels, p)
+    enc.huffmanTables(p, opts.huffman)
     enc.emit(p, dst)
 
 proc encodeJpeg*(

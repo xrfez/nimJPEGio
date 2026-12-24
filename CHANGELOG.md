@@ -10,6 +10,7 @@
   needs them. `describe(jsTooLarge)` now speaks of metadata too.
 - Added `encodeJpeg` and a reusable `JpegEncoder` for baseline grey and YCbCr images,
   including RGBA input, row strides, chroma sampling and restart intervals.
+  Huffman tables are optimised by default, with standard tables as an option.
 
 ## 0.2.0 (2026-12-24)
 

@@ -27,7 +27,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `fdct` transforms level-shifted 8x8 blocks into natural-order coefficients scaled by eight. Imports `dctconsts`.
 - `quant` holds the Annex K quantisation tables, scales them to libjpeg quality, and uses precomputed reciprocals to quantise these coefficients in zigzag order, rounding ties away from zero. Imports `tables`.
 - `encoder` checks the image geometry and input span, fills component rows, transforms
-  visible blocks and writes a baseline scan. Imports `bitwriter`, `downsampling`, `fdct`,
+  visible blocks and writes a baseline scan. The default path counts symbols
+  before writing. Standard tables skip this pass. Imports `bitwriter`, `downsampling`, `fdct`,
   `huffcode`, `input`, `quant`, `scanwriter`, `segments` and `types`.
 - `segments` writes baseline JPEG headers and tables-only streams. Imports `huffcode`, `quant`, `scanwriter`, `tables`, and `types`.
 - `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
