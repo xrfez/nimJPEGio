@@ -1,7 +1,7 @@
 ## Reads sequential and progressive JPEG and writes both with 8-bit
 ## samples. Use `readJpeg` to read a file, or use `peekJpeg` and `outputSize`
-## to size a caller-owned buffer for `decodeJpeg`. File access is confined to
-## the bounded reader in `files.nim`.
+## to size a caller-owned buffer for `decodeJpeg`. Use `writeJpeg` to write
+## a file, or `encodeJpeg` to append a JPEG to a buffer.
 ##
 ## Writing
 ## =======
@@ -21,7 +21,7 @@
 ## A different quality gives wrong colours that no status reports.
 ## Such streams omit APP markers and quantisation tables. Baseline can share
 ## standard Huffman tables. Progressive carries its own Huffman tables.
-## `jcYcck` returns `jsBadColour` from both writer calls.
+## `encodeJpeg`, `writeJpeg` and `writeJpegTables` return `jsBadColour` for `jcYcck`.
 ## Set `opts.density` for grey and YCbCr JFIF density and build metadata directly
 ## in `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile` or
 ## `addComment`. The encoder writes those segments in order after JFIF or Adobe.
@@ -172,7 +172,8 @@
 
 import
   ./nimJPEGio/[
-    decoder, encoder, files, markers, metadata, orient, segmentbuild, segmentwalk, types
+    decoder, encoder, files, markers, metadata, orient, segmentbuild, segmentwalk,
+    types, writefile,
   ]
 
 export
@@ -188,4 +189,4 @@ export
 
 export
   JpegLayout, JpegSubsampling, JpegHuffman, JpegEncodeOptions, JpegEncoder, encodeJpeg,
-  writeJpegTables
+  writeJpeg, writeJpegTables
