@@ -1,6 +1,8 @@
-## The README's decode, ICC profile and metadata writing examples compile and run.
+## The README's decode, ICC profile, metadata writing and copying examples compile
+## and run.
 ##
-## Seen to fail: `describe` misspelt in an example ("undeclared identifier").
+## Seen to fail: `describe` misspelt in an example ("undeclared identifier"), and
+## without the density swap in the copying example.
 
 import std/[assertions, os, osproc, strutils, tempfiles]
 
@@ -26,6 +28,7 @@ proc run(code, printed: string) =
   writeFile(dir / "example.nim", code)
   copyFile(Root / "tests" / "data" / "jpeg" / "grey_7x5_q75.jpg", dir / "picture.jpg")
   copyFile(Root / "tests" / "data" / "meta" / "camera.icc", dir / "profile.icc")
+  copyFile(Root / "tests" / "data" / "meta" / "camera.jpg", dir / "camera.jpg")
   let (output, exitCode) = execCmdEx(
     quoteShell(getCurrentCompilerExe()) & " c -r --hints:off --warnings:off --path:" &
       quoteShell(Root / "src") & " --nimcache:" & quoteShell(dir / "cache") &
@@ -37,11 +40,12 @@ proc run(code, printed: string) =
 
 proc main*() =
   let code = examples(readFile(Root / "README.md"))
-  doAssert code.len == 4, "the README should have four Nim examples"
+  doAssert code.len == 5, "the README should have five Nim examples"
   run(code[0], "7 x 5: no problem")
   run(code[1], "the stream does not hold what was asked for")
   run(code[2], "1 x 1: no problem")
   run(code[3], "no problem")
+  run(code[4], "16 x 24 at 240.0 x 300.0: no problem")
 
 when isMainModule:
   main()

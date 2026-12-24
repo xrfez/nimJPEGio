@@ -2,8 +2,10 @@
 ## Seen to fail when metadata was ignored, when the marker order changed, and
 ## with each density, segment, shared-table and output-size check bypassed.
 ## Appending the grown destination as metadata corrupted the aliased output.
+## The copy round trip was seen to fail with the two names unexported, with the
+## orientation left unset on turned pixels and with copying XMP or ICC left out.
 
-import std/[assertions, importutils, math]
+import std/[assertions, importutils, math, os]
 import nimJPEGio
 import nimJPEGio/bitwriter
 import nimJPEGio/encoder {.all.}
@@ -293,3 +295,106 @@ block outputSize:
     "metadata exceeds remaining output capacity"
   doAssert planEncoding(opts, Side, Side, Side * Side, high(int), p) == jsTooLarge,
     "full destination cannot fit metadata"
+
+proc fixture(name: string): seq[byte] =
+  let text = readFile(currentSourcePath().parentDir / "data" / "meta" / name)
+  result = @(text.toOpenArrayByte(0, text.high))
+
+proc exifBody(data: seq[byte]): int =
+  ## Where the TIFF block of the first Exif segment starts, or -1.
+  result = -1
+  for s in jpegSegments(data):
+    if s.kind == jkExif:
+      result = s.body.a
+      break
+
+proc kept(data: seq[byte]): seq[seq[byte]] =
+  ## The whole metadata segments, in file order.
+  for s in jpegSegments(data):
+    if s.kind in {jkExif, jkXmp, jkXmpExtended, jkIcc, jkComment}:
+      result.add data[s.whole]
+
+proc picture(data: seq[byte]): JpegPicture =
+  let header = peekJpeg(data)
+  doAssert header.status == jsOk, "peek"
+  let opts = JpegOptions(output: joRgb)
+  var pixels = newSeq[byte](outputSize(header.info, opts))
+  doAssert decodeJpeg(data, pixels, opts).status == jsOk, "decode"
+  result = JpegPicture(
+    info: header.info,
+    width: header.info.width,
+    height: header.info.height,
+    channels: 3,
+    orientation: header.info.orientation,
+    pixels: pixels,
+  )
+
+proc rewritten(source: JpegPicture, data: seq[byte], turn: bool): seq[byte] =
+  ## Writes `source` again with the metadata of `data`, as a caller does.
+  let pixels =
+    if turn:
+      upright(source)
+    else:
+      source
+  var opts = JpegEncodeOptions(quality: 90)
+  doAssert copySegments(data, opts.segments) == jsOk, "copy"
+  if turn:
+    doAssert setOrientation(opts.segments, 1) == jsOk, "set upright"
+  doAssert encodeJpeg(pixels.pixels, pixels.width, pixels.height, result, opts) == jsOk,
+    "write copy"
+
+proc checkRoundTrip(data: seq[byte], label: string) =
+  let source = picture(data)
+  for turn in [false, true]:
+    let
+      name = label & " turned=" & $turn
+      written = rewritten(source, data, turn)
+      pixels =
+        if turn:
+          upright(source)
+        else:
+          source
+    var expected = kept(data)
+    if turn and exifBody(data) >= 0:
+      # The orientation is the only value that may change.
+      let
+        little = data[exifBody(data)] == byte('I')
+        at = exifBody(written) + 18 + (if little: 0 else: 1)
+      doAssert written[at] == 1, name & " orientation value"
+      var restored = written
+      restored[at] = data[exifBody(data) + 18 + (if little: 0 else: 1)]
+      doAssert kept(restored) == expected, name & " metadata bytes"
+    else:
+      doAssert kept(written) == expected, name & " metadata bytes"
+    var bare: seq[byte]
+    let opts = JpegEncodeOptions(quality: 90)
+    doAssert encodeJpeg(pixels.pixels, pixels.width, pixels.height, bare, opts) == jsOk,
+      name & " plain write"
+    let
+      shown = upright(picture(written))
+      wanted = upright(picture(bare))
+    if turn:
+      doAssert (shown.width, shown.height) == (wanted.width, wanted.height),
+        name & " size"
+      doAssert shown.pixels == wanted.pixels, name & " shown once"
+    else:
+      var stored = wanted
+      stored.orientation = source.orientation
+      let once = upright(stored)
+      doAssert (shown.width, shown.height) == (once.width, once.height), name & " size"
+      doAssert shown.pixels == once.pixels, name & " shown once"
+
+block copiedMetadata:
+  let camera = fixture("camera.jpg")
+  checkRoundTrip(camera, "camera")
+  checkRoundTrip(fixture("motorola.jpg"), "motorola")
+  # The camera fixture is little-endian, with its orientation first in IFD0.
+  for orientation in 1 .. 8:
+    var data = camera
+    data[exifBody(data) + 18] = byte(orientation)
+    doAssert peekJpeg(data).info.orientation == orientation, "patched orientation"
+    checkRoundTrip(data, "orientation " & $orientation)
+  var plain: seq[byte]
+  doAssert encodeJpeg(samples(24 * 16 * 3), 24, 16, plain) == jsOk, "plain source"
+  doAssert kept(plain).len == 0, "plain source has no metadata"
+  checkRoundTrip(plain, "no metadata")

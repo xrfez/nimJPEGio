@@ -25,6 +25,9 @@
 ## Set `opts.density` for grey and YCbCr JFIF density and build metadata directly
 ## in `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile` or
 ## `addComment`. The encoder writes those segments in order after JFIF or Adobe.
+## `copySegments` appends the metadata segments of another JPEG to
+## `opts.segments`, and `setOrientation` sets the EXIF orientation there: 1 for
+## pixels that were turned upright.
 ## With `sharedTables`, use the default density and leave `opts.segments` empty.
 ##
 ## What is decoded
@@ -181,7 +184,7 @@ export
 export
   JpegSegmentKind, JpegSegment, jpegSegments, readIccProfile, JpegDensityUnit,
   JpegDensity, JpegExifState, pixelsPerInch, orientPixels, upright, addSegment, addExif,
-  addXmp, addIccProfile, addComment
+  addXmp, addIccProfile, addComment, copySegments, setOrientation
 
 export
   JpegLayout, JpegSubsampling, JpegHuffman, JpegEncodeOptions, JpegEncoder, encodeJpeg,

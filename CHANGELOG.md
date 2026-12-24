@@ -5,6 +5,8 @@
 - Set `JpegEncodeOptions.progressive` to write 8-bit progressive JPEG with
   libjpeg's default scan script and picture-specific Huffman tables per scan.
   Progressive images can share quantisation tables through `writeJpegTables`.
+- Copy metadata from one JPEG to another with `copySegments` into
+  `JpegEncodeOptions.segments`, and set its EXIF orientation with `setOrientation`.
 - Set `JpegEncodeOptions.density` for JFIF resolution and build APP and comment
   segments in `JpegEncodeOptions.segments` with the metadata append routines.
   The encoder checks both fields before reading pixels or appending bytes.

@@ -165,6 +165,45 @@ echo describe(status)  # no problem
 if status == jsOk: writeFile("with-profile.jpg", jpeg)
 ```
 
+To keep a picture's metadata when you write it again, copy it with
+`copySegments`. It takes the EXIF, XMP, ICC profile and comment segments as they
+are. This example turns a picture upright and writes it at a lower quality, so it
+sets the copied EXIF orientation to 1. `opts.density` is taken from JFIF, when the
+source has usable values there, and its axes swap for orientations 5–8. The
+densities, pixel size and thumbnail inside EXIF stay as they were.
+
+The example writes RGB. A profile from a grey or CMYK source does not describe
+those pixels: leave `jkIcc` out of the `kinds` argument of `copySegments` then.
+
+```nim
+import nimJPEGio
+
+let picture = readJpeg("camera.jpg")
+if picture.status != jsOk: quit describe(picture.status)
+let turned = upright(picture)
+
+var opts = JpegEncodeOptions(quality: 60)
+var density = picture.info.density
+if picture.info.orientation >= 5: swap(density.x, density.y)
+if density.x >= 1 and density.y >= 1 and density.unit != juUnknown:
+  opts.density = density
+
+let file = readFile("camera.jpg")
+var status = copySegments(file.toOpenArrayByte(0, file.high), opts.segments)
+if status != jsOk: quit describe(status)
+status = setOrientation(opts.segments, 1)  # the pixels are upright now
+if status != jsOk: quit describe(status)
+
+var jpeg: seq[byte]
+status = encodeJpeg(turned.pixels, turned.width, turned.height, jpeg, opts)
+if status != jsOk: quit describe(status)
+writeFile("upright.jpg", jpeg)
+# For a 24 by 16 camera picture turned a quarter this prints:
+# 16 x 24 at 240.0 x 300.0: no problem
+echo turned.width, " x ", turned.height, " at ", opts.density.x, " x ",
+  opts.density.y, ": ", describe(status)
+```
+
 For tiles, reuse a `JpegEncoder` per thread. It keeps about two bytes per stored
 sample of the largest picture so far (chroma at its reduced size). After growing
 for a larger picture it can hold up to twice that, and the old store too while
