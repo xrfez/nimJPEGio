@@ -11,30 +11,31 @@
 import std/[os, strutils]
 
 proc installed(text: string): seq[string] =
-  ## Lists packages from `apt-get` and `apt` install lines, including continuations.
+  ## The packages of every `apt-get install` and `apt install` in `text`, with options before or
+  ## after `install`, continuation lines included and comments left out.
   for line in text.replace("\\\n", " ").splitLines:
     if "# container: not needed" in line:
       continue
-    let uncommented = line.split('#', maxsplit = 1)[0]
-    for command in uncommented.split("&&"):
-      var apt = false
-      var installing = false
+    for command in line.multiReplace(("&&", ";"), ("|", ";")).split(';'):
+      var manager, install = false
       for word in command.splitWhitespace:
-        if not word.startsWith("-"):
-          if installing:
-            result.add word
-          elif apt:
-            if word != "install":
-              break
-            installing = true
-          else:
-            apt = word in ["apt-get", "apt"]
+        if word.startsWith("#"):
+          break
+        elif install and not word.startsWith("-"):
+          result.add word
+        elif word in ["apt", "apt-get"]:
+          manager = true
+        elif manager and word == "install":
+          install = true
 
 block aptPackages:
   let cases = [
     ("sudo apt-get -y install libjpeg-dev", @["libjpeg-dev"]),
     ("sudo apt install -y libjpeg-dev", @["libjpeg-dev"]),
-    ("sudo apt-get install -y clang # for asan && apt-get install git", @["clang"]),
+    (
+      "sudo apt-get install -y clang # for asan && apt-get install git",
+      @["clang", "git"],
+    ),
     ("sudo apt-get install clang # container: not needed", newSeq[string]()),
     (
       "RUN apt-get show clang && apt install --no-install-recommends \\\n  git",
