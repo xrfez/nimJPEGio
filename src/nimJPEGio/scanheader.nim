@@ -21,7 +21,7 @@ type
 proc readSelectors*(
     d: JpegDecoder, data: openArray[byte], sel: var ScanSelectors
 ): JpegStatus =
-  ## Reads the selectors of the scan header at `d.sosA`..`d.sosB` and checks its length.
+  ## Reads the selectors of the scan header at `d.sosA ..< d.sosB` and checks its length.
   ## Whether the selected tables exist, and the three bytes after the selectors, are
   ## for the caller to check.
   let a = d.sosA

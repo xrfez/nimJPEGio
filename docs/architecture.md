@@ -163,6 +163,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegreadrefusals.nim` checks refusals, size caps and markers read after the frame.
 - `tests/tjpegreadhostile.nim` checks damaged and partial pictures, restart markers,
   cuts, splices and other hostile input.
+- `tests/tjpegresync.nim` checks that a sequential scan goes on after damage at the
+  next restart marker, interval by interval at every scale.
 - `tests/tjpegreadprogressive.nim` checks progressive scans.
 - `tests/utils/jpegread.nim` reads those fixtures, decodes into a guarded buffer and
   splits header segments.

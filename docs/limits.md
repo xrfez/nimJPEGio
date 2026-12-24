@@ -26,7 +26,7 @@
 | Status | What happened | What to do |
 | --- | --- | --- |
 | `jsOk` | The operation succeeded. | For a progressive decode, inspect `info.incomplete` if you need every coefficient refined to its last bit. |
-| `jsDamaged` | The coded scan data is invalid. | Fetch a clean copy. Use the partial pixels only if your application accepts them. |
+| `jsDamaged` | Some of the coded scan data is invalid. | Fetch a clean copy. Use the partial pixels only if your application accepts them: see [partial pictures](#partial-pictures). |
 | `jsTruncated` | The stream ended too soon, for example inside a scan or a segment in an image or tables-only stream. | Read the remaining bytes or fetch a complete copy. |
 | `jsNotJpeg` | The start-of-image marker is missing. | Check the format and the start offset. |
 | `jsBadMarker` | A marker, segment length or segment order is invalid. | Check the stream boundaries or replace the damaged source. Give `readJpegTables` a tables-only stream, not an image. Give `addSegment` an APPn (0xE0..0xEF) or COM (0xFE) marker. |
@@ -55,6 +55,34 @@ exhaustive `case` on `JpegStatus` still needs branches for them.
 A refused progressive scan can still leave pixels from earlier scans.
 After the last scan of a complete picture, the decoder returns `jsOk` without
 reading any following DNL, DAC, DHP or EXP marker.
+
+## Partial pictures
+
+A picture with status `jsDamaged` or `jsTruncated` and `written` above 0 is whole
+in size, but only `mcus` of its `mcusTotal` MCUs were decoded. The others hold
+`JpegOptions.fill`.
+
+- A sequential scan with a restart interval goes on after damage at the next
+  restart marker. The filled MCUs can then lie anywhere, with good ones after them.
+- A marker's number, 0 to 7, says how many intervals were lost, and is believed for one
+  or two. A marker one or two behind is passed over. Any other number counts as damaged,
+  and the marker as the one that was due.
+- The scan ends at any other marker, at the end of the data, and at a number that means
+  an interval past the end of the scan.
+- Without a restart interval, and in a progressive scan, nothing after the damage
+  is decoded.
+- The decode ends with the damaged scan. If the components come in separate scans,
+  damage before the last one leaves no good MCU.
+
+Nothing in the result lists the good MCUs. There is only the count and the fill
+value, which good samples can equal. With `joRgba` you can tell filled pixels by
+their alpha: `fillAlpha`, 0 by default, where good pixels have 255.
+
+An MCU counts as good when it decoded without a fault. Damage that still makes
+valid codes gives wrong samples, and restart markers can put good data in the wrong
+place. Both count as good. One damaged number misplaces at most one interval, and the
+next markers put the rest right. Three missing markers in a row, a stray one, or several
+damaged numbers close together can move everything after them.
 
 ## Limits you can set
 

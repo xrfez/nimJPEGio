@@ -151,11 +151,12 @@ proc main*() =
       if d[i] == 0xFF and d[i + 1] >= 0xD0 and d[i + 1] <= 0xD7:
         marks.add i + 1
     doAssert marks.len == 2, $marks.len
-    # out of order: the second marker where the first belongs
+    # out of order: the second marker where the first belongs, so the second interval
+    # is lost and its data stand for the third
     var o = d
     o[marks[0]] = 0xD1
     var r = decodeFull(o, Stored)[0]
-    doAssert r.status == jsDamaged and r.mcus == 2, $r.status & " " & $r.mcus
+    doAssert r.status == jsDamaged and r.mcus == 4, $r.status & " " & $r.mcus
     o = d
     o[marks[1]] = 0xD0
     r = decodeFull(o, Stored)[0]
@@ -168,7 +169,8 @@ proc main*() =
     o = d
     o = o[0 ..< marks[0] - 1] & o[marks[0] + 1 ..< o.len]
     r = decodeFull(o, Stored)[0]
-    doAssert r.status != jsOk and r.written > 0
+    # the fill byte left in front makes another marker of the data behind it
+    doAssert r.status == jsDamaged and r.mcus == 2, $r.status & " " & $r.mcus
     # an interval of 3 set by a changed DRI: the markers come at the wrong places
     var dri = d
     for (m, s, e) in segments(d):

@@ -127,24 +127,27 @@ type RestartStep* = enum
   rsEnded
   rsBad
 
+proc nextMarker(data: openArray[byte], pos: var int): int =
+  ## The code of the next marker at or after `pos`, and `pos` moved past it, or -1 when
+  ## the data ends first. A stuffed zero is no marker, and fill bytes belong to the one
+  ## they precede.
+  result = -1
+  while pos < data.len and result < 0:
+    if data[pos] == 0xFF:
+      inc pos
+      while pos < data.len and data[pos] == 0xFF:
+        inc pos
+      if pos < data.len:
+        if data[pos] != 0:
+          result = int(data[pos])
+        inc pos
+    else:
+      inc pos
+
 proc syncRestart*(r: var BitReader, data: openArray[byte], expect: int): RestartStep =
   ## Moves to the restart marker that must come next and past it.
   var p = r.pos
-  var m = -1
-  while p < data.len and m < 0:
-    if data[p] == 0xFF:
-      var q = p + 1
-      while q < data.len and data[q] == 0xFF:
-        inc q
-      if q >= data.len:
-        p = data.len
-      elif data[q] == 0:
-        p = q + 1
-      else:
-        m = int(data[q])
-        p = q + 1
-    else:
-      inc p
+  let m = nextMarker(data, p)
   if m < 0 or m == 0xD9:
     result = rsEnded
   elif m == 0xD0 + expect:
@@ -152,3 +155,51 @@ proc syncRestart*(r: var BitReader, data: openArray[byte], expect: int): Restart
     r = BitReader(pos: p)
   else:
     result = rsBad
+
+proc nextInterval*(
+    r: var BitReader, data: openArray[byte], due, count: int, status: var JpegStatus
+): int =
+  ## Moves past the next restart marker and returns the interval that begins there. `due`
+  ## is the one that must come next, whether the last one decoded or not. The scan is
+  ## over when the result is `count`, its number of intervals, or more. The first fault
+  ## of a scan stays in `status`. When the scan is over, the reader stays where it was.
+  ##
+  ## A marker says its interval modulo 8. By how far that number is ahead of `due`:
+  ## * 0: `due` begins here;
+  ## * 1, 2: so many intervals were lost, and the one it names begins here;
+  ## * 6, 7: 2 or 1 behind, an earlier marker again: it is passed over;
+  ## * 3, 4, 5: the number itself is damaged, and `due` begins here.
+  ##
+  ## So one damaged number puts one interval at most in the wrong place: the markers
+  ## after it are then seen as earlier ones until the place is right again. Being three
+  ## places off does not heal. libjpeg follows the same rule. Any other marker ends the
+  ## scan.
+  ##
+  ## The time stays linear in the length of the data: the reader stops before a marker,
+  ## the search starts there, and no marker is looked at again once it is passed. An
+  ## interval without data costs one MCU, so damage adds at most one for each marker.
+  var p = r.pos
+  result = -1
+  while result < 0:
+    let m = nextMarker(data, p)
+    var fault = jsDamaged
+    if m >= 0xD0 and m <= 0xD7:
+      let ahead = (m - 0xD0 + 1 - due) and 7
+      case ahead
+      of 0:
+        fault = jsOk
+        result = due
+      of 1, 2:
+        result = due + ahead
+      of 6, 7:
+        discard
+      else:
+        result = due
+    else:
+      result = count
+      if m < 0 or m == 0xD9:
+        fault = jsTruncated
+    if status == jsOk:
+      status = fault
+  if result < count:
+    r = BitReader(pos: p)
