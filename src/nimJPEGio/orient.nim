@@ -4,43 +4,83 @@ import ./types
 
 {.push raises: [].}
 
+type SourceOrder = object
+  start, xStep, yStep: int
+
 func pixelBytes(width, height, channels, orientation: int): int =
   result = 0
   if width > 0 and height > 0 and channels in [1, 3, 4] and orientation in 0 .. 8:
     if width <= high(int) div height div channels:
       result = width * height * channels
 
+func copyTurn[channels: static int](
+    src: openArray[byte],
+    dst: var openArray[byte],
+    width, height, blockWidth: int,
+    order: SourceOrder,
+) =
+  let dstStride = width * channels
+  # Columns in the output are source rows for turns that swap the axes.
+  # Completing each group before moving on keeps those source rows in cache.
+  var firstColumn = 0
+  while firstColumn < width:
+    let endColumn = firstColumn + min(blockWidth, width - firstColumn)
+    for y in 0 ..< height:
+      let fromRow = order.start + y * order.yStep
+      let toRow = y * dstStride
+      # Both buffers hold the full picture. Each stride walks one axis of that
+      # validated rectangle, so the byte offsets and their steps fit in int.
+      when not defined(jpegChecked):
+        {.push boundChecks: off, overflowChecks: off.}
+      for x in firstColumn ..< endColumn:
+        let fromByte = fromRow + x * order.xStep
+        let toByte = toRow + x * channels
+        for c in 0 ..< channels:
+          dst[toByte + c] = src[fromByte + c]
+      when not defined(jpegChecked):
+        {.pop.}
+    firstColumn = endColumn
+
 func turnPixels(
     src: openArray[byte],
-    width, height, channels, orientation: int,
+    width, height, channels, orientation, size: int,
     dst: var openArray[byte],
 ) =
-  let dstWidth = if orientation >= 5: height else: width
-  for y in 0 ..< height:
-    for x in 0 ..< width:
-      let (dstX, dstY) =
-        case orientation
-        of 2:
-          (width - 1 - x, y)
-        of 3:
-          (width - 1 - x, height - 1 - y)
-        of 4:
-          (x, height - 1 - y)
-        of 5:
-          (y, x)
-        of 6:
-          (height - 1 - y, x)
-        of 7:
-          (height - 1 - y, width - 1 - x)
-        of 8:
-          (y, width - 1 - x)
-        else:
-          (x, y)
-      let
-        firstSrc = (y * width + x) * channels
-        firstDst = (dstY * dstWidth + dstX) * channels
-      for c in 0 ..< channels:
-        dst[firstDst + c] = src[firstSrc + c]
+  if orientation in 0 .. 1:
+    copyMem(addr dst[0], addr src[0], size)
+  else:
+    let row = width * channels
+    # Read from the stored corner that becomes the top left, in display order.
+    let order =
+      case orientation
+      of 2:
+        SourceOrder(start: row - channels, xStep: -channels, yStep: row)
+      of 3:
+        SourceOrder(start: size - channels, xStep: -channels, yStep: -row)
+      of 4:
+        SourceOrder(start: size - row, xStep: channels, yStep: -row)
+      of 5:
+        SourceOrder(start: 0, xStep: row, yStep: channels)
+      of 6:
+        SourceOrder(start: size - row, xStep: -row, yStep: channels)
+      of 7:
+        SourceOrder(start: size - channels, xStep: -row, yStep: -channels)
+      else:
+        SourceOrder(start: row - channels, xStep: row, yStep: -channels) # 8
+    let swapsAxes = orientation >= 5
+    let (w, h) =
+      if swapsAxes:
+        (height, width)
+      else:
+        (width, height)
+    let blockWidth = if swapsAxes: 32 else: w
+    case channels
+    of 1:
+      copyTurn[1](src, dst, w, h, blockWidth, order)
+    of 3:
+      copyTurn[3](src, dst, w, h, blockWidth, order)
+    else:
+      copyTurn[4](src, dst, w, h, blockWidth, order)
 
 proc orientPixels*(
     src: openArray[byte],
@@ -58,7 +98,7 @@ proc orientPixels*(
   elif src.len < size or dst.len < size:
     result = jsBufferSize
   else:
-    turnPixels(src, width, height, channels, orientation, dst)
+    turnPixels(src, width, height, channels, orientation, size, dst)
     result = jsOk
 
 func upright*(picture: JpegPicture): JpegPicture =
@@ -86,7 +126,7 @@ func upright*(picture: JpegPicture): JpegPicture =
     )
     turnPixels(
       picture.pixels, picture.width, picture.height, picture.channels,
-      picture.orientation, result.pixels,
+      picture.orientation, size, result.pixels,
     )
     if picture.orientation >= 5:
       swap(result.width, result.height)
