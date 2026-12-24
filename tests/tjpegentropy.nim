@@ -5,6 +5,10 @@
 ## Grew the spare by the caller's whole buffer, accepted 11 blocks in an
 ## interleaved MCU, removed writeRestart's four-byte reserve, and counted
 ## padded blocks in a non-interleaved scan.
+## Included DC in the AC mask, skipped coefficient 63 and emitted EOB after a full block.
+## Skipped each byte-output room check, batched short tails and FF bytes, delayed
+## a full word, flushed an empty tail and kept a bit from a zero-length input.
+## Left the reserve one byte short and omitted queued bytes from block and restart room.
 
 import std/[assertions, importutils, random]
 import nimJPEGio except addSegment
@@ -446,13 +450,162 @@ block sequentialScans:
               f.components[p.component].blocks[p.index] = blk
         discard checkScan(f, width, height, restart, codes)
 
+type ReferenceWriter = object
+  data: seq[byte]
+  current: byte
+  pending: int
+
+proc writeBits(w: var ReferenceWriter, value: uint32, n: int) =
+  for i in countdown(n - 1, 0):
+    w.current = (w.current shl 1) or byte((value shr i) and 1)
+    inc w.pending
+    if w.pending == 8:
+      w.data.add w.current
+      if w.current == 0xFF:
+        w.data.add 0
+      w.current = 0
+      w.pending = 0
+
+proc padOnes(w: var ReferenceWriter) =
+  if w.pending != 0:
+    w.writeBits(0x7F, 8 - w.pending)
+
+block wordPacking:
+  for ffAt in -1 .. 3:
+    var word = 0x12345678'u32
+    if ffAt >= 0:
+      word = word or (0xFF'u32 shl (8 * ffAt))
+    var dst = @[0x91'u8]
+    var writer = initBitWriter(dst)
+    writer.reserveBlock(dst)
+    writer.putBits(dst, word shr 27, 5)
+    writer.putBits(dst, word, 27)
+    var reference = ReferenceWriter(data: @[0x91'u8])
+    reference.writeBits(word, 32)
+    doAssert dst[0 ..< reference.data.len] == reference.data,
+      "four-byte group differs before finish at FF position " & $ffAt
+    writer.finish(dst)
+    doAssert dst == reference.data, "four-byte group changed at finish"
+
+block bitSequences:
+  var rng = initRand(18271)
+  for trial in 0 ..< 2048:
+    var dst = @[0xA7'u8, 0x39]
+    var writer = initBitWriter(dst)
+    var reference = ReferenceWriter(data: @[0xA7'u8, 0x39])
+    writer.reserveBlock(dst)
+    for i in 0 ..< 24:
+      let
+        n = rng.rand(1 .. 16)
+        m = rng.rand(0 .. 11)
+        value =
+          case rng.rand(3)
+          of 0:
+            high(uint32)
+          of 1:
+            high(uint32) xor (1'u32 shl rng.rand(31))
+          else:
+            rng.next().uint32
+      writer.putBits(dst, value, n + m)
+      writer.putBits(dst, high(uint32), 0)
+      reference.writeBits(value shr m, n)
+      reference.writeBits(value, m)
+      if i mod 7 == 6:
+        let index = trial + i div 7
+        writer.writeRestart(dst, index)
+        reference.padOnes()
+        reference.data.add [0xFF'u8, byte(0xD0 + index mod 8)]
+    writer.finish(dst)
+    reference.padOnes()
+    doAssert dst == reference.data,
+      "packing, padding or restart differs in sequence " & $trial
+
+block oneByteShort:
+  for (word, needed) in [(0x12345678'u32, 4), (0x1234FF78'u32, 5)]:
+    var bytes: array[8, byte]
+    var writer = initBitWriter([])
+    writer.putBits(bytes, word shr 27, 5)
+    # Keep real storage past the end of the view for the unchecked mutation.
+    doAssertRaises AssertionDefect:
+      writer.putBits(bytes.toOpenArray(0, needed - 2), word, 27)
+    doAssert bytes == default(typeof(bytes)), "short write reached the destination"
+
+  var dst = @[0xA7'u8]
+  let writer = initBitWriter(dst)
+  dst.setLen(BlockReserve)
+  writer.reserveBlock(dst)
+  doAssert dst.len == 1 + BlockReserve, "reserve must grow with one byte short"
+
+block bufferedReserve:
+  var dst = @[0xA7'u8]
+  var writer = initBitWriter(dst)
+  writer.reserveBlock(dst)
+  writer.putBits(dst, 0xFF_FFFF, 24)
+  writer.reserveBlock(dst)
+  doAssert dst.len == 1 + BlockReserve + 6, "block reserve missed buffered bytes"
+
+block bufferedRestart:
+  var dst = @[0xA7'u8]
+  var writer = initBitWriter(dst)
+  writer.reserveBlock(dst)
+  writer.putBits(dst, 0x7FF_FFFF, 27)
+  writer.putBits(dst, 0xF, 4)
+  dst.setLen(10) # Prefix, eight stuffed bytes and room for one marker byte.
+  writer.writeRestart(dst, 8)
+  writer.finish(dst)
+  doAssert dst == @[0xA7'u8, 0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0xD0],
+    "restart with a full stuffed tail and one byte short"
+
+proc writeCoefficient(w: var ReferenceWriter, table: HuffCodes, value, run: int) =
+  var magnitude = abs(value)
+  var size = 0
+  while magnitude != 0:
+    magnitude = magnitude div 2
+    inc size
+  let code = table[byte(run * 16 + size)]
+  w.writeBits(uint32(code.bits), int(code.length))
+  let amplitude =
+    if value < 0:
+      (1 shl size) - 1 + value
+    else:
+      value
+  w.writeBits(uint32(amplitude), size)
+
+proc writeReferenceBlock(w: var ReferenceWriter, blk: QuantizedBlock, previous: int16) =
+  w.writeCoefficient(codes[hcDc][0], int(blk[0]) - int(previous), 0)
+  let ac = codes[hcAc][0]
+  var zeros = 0
+  for k in 1 .. 63:
+    if blk[k] == 0:
+      inc zeros
+    else:
+      while zeros >= 16:
+        w.writeCoefficient(ac, 0, 15)
+        zeros -= 16
+      w.writeCoefficient(ac, int(blk[k]), zeros)
+      zeros = 0
+  if zeros != 0:
+    w.writeCoefficient(ac, 0, 0)
+
 block zeroRuns:
-  var f = fixture(48, 8, 1, 1, 1)
-  for i, run in [15, 16, 17, 32, 62]:
-    f.components[0].blocks[i][run + 1] = int16(-1 - i)
-  let counts = checkScan(f, 48, 8, 0, codes)
-  doAssert counts[hcAc][0][0xF0] == 7, "wrong number of ZRL symbols"
-  doAssert counts[hcAc][0][0] == 5, "wrong number of EOB symbols"
+  const width = 64 * 8
+  var f = fixture(width, 8, 1, 1, 1)
+  for k in 1 .. 63:
+    f.components[0].blocks[k][k] = (if k mod 2 == 0: 1023'i16 else: -1023'i16)
+  f.components[0].blocks[1][0] = -1024
+  f.components[0].blocks[2][0] = 1023
+  var reference: ReferenceWriter
+  var previous: int16
+  for blk in f.components[0].blocks:
+    reference.writeReferenceBlock(blk, previous)
+    previous = blk[0]
+  reference.padOnes()
+  var data: seq[byte]
+  doAssert writeScan(data, f.components, width, 8, 0, codes), "emit pass refused"
+  doAssert data == reference.data, "zero-run scan differs from bit-by-bit writer"
+  let counts = checkScan(f, width, 8, 0, codes)
+  doAssert counts[hcAc][0][0xF0] == 93, "wrong number of ZRL symbols"
+  doAssert counts[hcAc][0][0] == 63, "wrong number of EOB symbols"
 
 proc checkRefusal(
     components: openArray[ScanComponent],

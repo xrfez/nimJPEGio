@@ -1,6 +1,6 @@
 ## Sequential JPEG entropy coding and shared scan geometry and symbol output.
 
-import std/bitops
+import std/[bitops, endians]
 import ./[bitwriter, huffcode]
 
 {.push raises: [].}
@@ -164,6 +164,24 @@ proc putSymbol*(
     pass.writer.putBits(dst, bits, int(code.length) + size)
     result = true
 
+func nonzeroMask(blk: QuantizedBlock): uint64 {.inline.} =
+  var flags: array[64, byte]
+  for k, value in blk:
+    flags[k] = byte(value != 0)
+  for k in 0 .. 7:
+    var group: uint64
+    littleEndian64(addr group, addr flags[8 * k])
+    # Gather bit 0 of each byte into the high byte in coefficient order.
+    let packed = (group * 0x0102040810204080'u64) shr 56
+    result = result or (packed shl (8 * k))
+
+iterator nonzeroPositions*(mask: uint64): int =
+  ## Yields the set bit positions in ascending order, starting at bit zero.
+  var rest = mask
+  while rest != 0:
+    yield countTrailingZeroBits(rest)
+    rest = rest and (rest - 1)
+
 # The block has exactly 64 coefficients. The difference of two int16 DCs fits
 # in int32 and the run is at most 63. The 8-bit DC range is -1024..1016,
 # so a difference is at most 2040. An AC basis has zero mean and unit L2 norm,
@@ -185,23 +203,21 @@ proc codeBlock[emit: static bool](
   let dcSize = category(diff)
   if dcSize <= 11 and pass.putSymbol(dst, hcDc, slot, byte(dcSize), diff, dcSize):
     pred = blk[0]
-    var run = 0
-    for k in 1 .. 63:
+    var next = 1
+    for k in nonzeroPositions(nonzeroMask(blk) and not 1'u64):
       let value = int(blk[k])
-      if value == 0:
-        inc run
-      else:
-        let size = category(value)
-        if size > 10:
+      let size = category(value)
+      if size > 10:
+        return false
+      var run = k - next
+      while run >= 16:
+        if not pass.putSymbol(dst, hcAc, slot, 0xF0):
           return false
-        while run >= 16:
-          if not pass.putSymbol(dst, hcAc, slot, 0xF0):
-            return false
-          run -= 16
-        if not pass.putSymbol(dst, hcAc, slot, byte((run shl 4) or size), value, size):
-          return false
-        run = 0
-    result = run == 0 or pass.putSymbol(dst, hcAc, slot, 0)
+        run -= 16
+      if not pass.putSymbol(dst, hcAc, slot, byte((run shl 4) or size), value, size):
+        return false
+      next = k + 1
+    result = next == 64 or pass.putSymbol(dst, hcAc, slot, 0)
 
 when not defined(jpegChecked):
   {.pop.}

@@ -43,6 +43,9 @@ A program that takes uploads should set [lower limits](docs/limits.md#limits-for
 
 There are no dependencies.
 
+Use `-d:jpegChecked` to keep compiler bounds and overflow checks in the codec
+kernels, including the encoder's entropy byte stores.
+
 For x86-64-v3 targets, a program that uses nimJPEGio can pass
 `--passC:-march=x86-64-v3` to its own Nim build.
 

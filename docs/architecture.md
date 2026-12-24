@@ -56,7 +56,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   for unbuffered output. Imports `encodeoptions`, `encoder` and `types`.
 - `huffcode` builds canonical codes indexed by symbol and optimal specifications
   from symbol counts. It uses the Annex K specifications from `tables`.
-- `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
+- `bitwriter` buffers entropy bits and stores four bytes together when none needs stuffing.
+  Block reservations cover buffered bytes and stuffing. Restart markers and scan ends
+  flush the remaining bits with one-bits for padding.
 - `scanwriter` counts or writes sequential entropy and provides scan geometry,
   MCU traversal and Huffman symbol output for both scan writers. Imports
   `bitwriter` and `huffcode`.
