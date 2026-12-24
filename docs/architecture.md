@@ -13,6 +13,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `markers` walks segments and reads frame headers and standalone tables. Imports `tables` and `types`.
 - `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
 - `dctconsts` defines the 13-bit fixed-point DCT weights.
+- `input` splits grey, RGB, RGBA and CMYK pixels into padded rows, with optional RGB to YCbCr conversion or CMYK inversion. It has no decoder imports.
+- `downsampling` averages horizontal pairs or 2x2 boxes of padded chroma samples. It has no decoder imports.
 - `fdct` transforms level-shifted 8x8 blocks into natural-order coefficients scaled by eight. Imports `dctconsts`.
 - `quant` uses precomputed reciprocals to quantise these coefficients in zigzag order, rounding ties away from zero. Imports `tables`.
 - `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
@@ -43,6 +45,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegread.nim`: fixtures against libjpeg's samples, refusals, damaged streams.
   `tests/data/jpeg/make.py` writes the fixtures.
 - `tests/tjpeglayout.nim` checks scaled geometry, full-size fixture parity, and buffer budgets.
+- `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
+  chroma rounding and untouched outputs on short buffers.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,
   coefficient ranges on all separable sign patterns, quantisation against exact division,
   and round trips through the inverse DCT with unit quantisation steps.
