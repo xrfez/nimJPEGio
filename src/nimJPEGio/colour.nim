@@ -6,36 +6,49 @@ func div255(x: int): int {.inline.} =
   let t = x + 128
   (t + (t shr 8)) shr 8
 
-template sat8(v: int32): int32 =
+# With Cb and Cr less 128, `yccToRgb` is the JFIF equations in 16-bit fixed point, rounded
+# as libjpeg's tables are (the green terms added before the shift):
+#   R = Y + (91881 Cr + 32768) shr 16
+#   G = Y + (-22554 Cb - 46802 Cr + 32768) shr 16
+#   B = Y + (116130 Cb + 32768) shr 16
+# Three of the constants do not fit a signed 16-bit factor. Each is a multiple of 65536 and
+# a rest that does fit:
+#   91881 = 65536 + 26345,  -46802 = -65536 + 18734,  116130 = 2 * 65536 - 14942
+# A multiple of 65536 has no bits below the shift, so it leaves as whole samples (Cr, -Cr
+# and 2 Cb) and neither the floor nor the rounding of the rest changes: the split is exact.
+# So the compiler can use 16-bit lanes, multiplying 16 by 16 bits.
+#
+# The ranges, for every Y in 0..255 and every Cb and Cr in -128..127:
+#   the sums before the shift are within 32768 +- 128 * (22554 + 18734), below 2^23
+#   the shifted rests are within -51..51 (R), -80..80 (G) and -29..29 (B)
+#   adding the extremes of the terms, R is within -179..433, G within -207..463 and B
+#   within -285..538, and so is every partial sum
+# So the products fit in 32 bits and all else in 16. The limit to 0..255 makes the
+# conversion to a byte exact, and there `xor 255` is 255 minus the sample.
+# `-d:jpegChecked` builds the loop with the checks on.
+
+template sat8(v: int16): int16 =
   ## `v` limited to 0..255 (min and max, which the vectoriser turns into packed ones).
-  min(max(v, 0'i32), 255'i32)
+  min(max(v, 0'i16), 255'i16)
 
 proc yccToRgb*(r0, r1, r2: var openArray[byte], w: int, invert: bool) =
-  ## YCbCr rows to RGB in place (`invert`: to 255 - RGB, the CMY of YCCK).
-  ## The arithmetic is the JFIF equations in 16-bit fixed point on 32-bit values
-  ## (the products are below 2^24, so nothing overflows), written as one loop over
-  ## the row for the compiler's vectoriser. The rounding is that of libjpeg's tables
-  ## (`(k * c + 32768) shr 16`, the green terms added before the shift).
+  ## YCbCr rows to RGB in place (`invert`: to 255 - RGB, the CMY of YCCK). A row shorter
+  ## than `w` leaves all three as they are.
   if w > r0.len or w > r1.len or w > r2.len:
     return
+  let flip = if invert: 255'i16 else: 0'i16
   when not defined(jpegChecked):
-    {.push boundChecks: off, overflowChecks: off.}
-  if invert:
-    for x in 0 ..< w:
-      let y = int32(r0[x])
-      let cb = int32(r1[x]) - 128
-      let cr = int32(r2[x]) - 128
-      r0[x] = byte(255 - sat8(y + ((91881'i32 * cr + 32768) shr 16)))
-      r1[x] = byte(255 - sat8(y + ((-22554'i32 * cb + 32768 - 46802'i32 * cr) shr 16)))
-      r2[x] = byte(255 - sat8(y + ((116130'i32 * cb + 32768) shr 16)))
-  else:
-    for x in 0 ..< w:
-      let y = int32(r0[x])
-      let cb = int32(r1[x]) - 128
-      let cr = int32(r2[x]) - 128
-      r0[x] = byte(sat8(y + ((91881'i32 * cr + 32768) shr 16)))
-      r1[x] = byte(sat8(y + ((-22554'i32 * cb + 32768 - 46802'i32 * cr) shr 16)))
-      r2[x] = byte(sat8(y + ((116130'i32 * cb + 32768) shr 16)))
+    {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
+  for x in 0 ..< w:
+    let y = int16(r0[x])
+    let cb = int16(r1[x]) - 128
+    let cr = int16(r2[x]) - 128
+    let r = y + cr + int16((26345 * int32(cr) + 32768) shr 16)
+    let g = y - cr + int16((-22554 * int32(cb) + 18734 * int32(cr) + 32768) shr 16)
+    let b = y + 2 * cb + int16((-14942 * int32(cb) + 32768) shr 16)
+    r0[x] = byte(sat8(r) xor flip)
+    r1[x] = byte(sat8(g) xor flip)
+    r2[x] = byte(sat8(b) xor flip)
   when not defined(jpegChecked):
     {.pop.}
 
