@@ -7,21 +7,25 @@ import nimJPEGio
 # Two parents: this file is tests/utils, the fixtures are tests/data/jpeg.
 const
   Dir* = currentSourcePath().parentDir.parentDir / "data" / "jpeg"
+    ## Directory of the JPEG fixtures (`tests/data/jpeg`).
   Guard = 64
 
 proc readBytes*(path: string): seq[byte] =
+  ## Reads the file at `path` as bytes.
   let s = readFile(path)
   result = newSeq[byte](s.len)
   for i, c in s:
     result[i] = byte(c)
 
 proc fixture*(name: string): seq[byte] =
+  ## Reads fixture `name` (the `.jpg` in `Dir`).
   readBytes(Dir / name & ".jpg")
 
-type Lcg* = object
-  s*: uint64
+type Lcg* = object ## A linear congruential generator.
+  s*: uint64 ## Its state.
 
 proc next*(r: var Lcg): int =
+  ## Returns the next value from `r` and advances its state.
   r.s = r.s * 6364136223846793005'u64 + 1442695040888963407'u64
   result = int(r.s shr 33)
 
@@ -33,6 +37,7 @@ proc decode*(
     useTables = false,
 ): (JpegResult, seq[byte]) =
   ## Decodes into a buffer of `size` bytes with a guard behind it.
+  ## Returns the `JpegResult` and those `size` picture bytes.
   var mem = newSeq[byte](size + Guard)
   for i in size ..< mem.len:
     mem[i] = 0xA5
@@ -48,22 +53,26 @@ proc decode*(
   result = (res, mem)
 
 proc decodeFull*(data: openArray[byte], opts: JpegOptions): (JpegResult, seq[byte]) =
+  ## Decodes a stream whose peek is `jsOk`, into a buffer sized for `opts`.
+  ## Returns the `JpegResult` and the picture bytes.
   let pk = peekJpeg(data)
   doAssert pk.status == jsOk, $pk.status
   result = decode(data, opts, outputSize(pk.info, opts.output))
 
 proc maxDiff*(a, b: openArray[byte]): int =
+  ## Returns the largest absolute sample difference. `a` and `b` must be the same length.
   doAssert a.len == b.len, "lengths " & $a.len & " and " & $b.len
   for i in 0 ..< a.len:
     result = max(result, abs(int(a[i]) - int(b[i])))
 
-type Fix* = object
-  name*: string
-  w*, h*, comps*: int
-  colour*: string
-  hasRgb*: bool
+type Fix* = object ## One fixture row from `index.txt`.
+  name*: string ## Name without `.jpg`.
+  w*, h*, comps*: int ## Width and height in pixels, and the stored component count.
+  colour*: string ## `grey`, `ycbcr`, `rgb`, `cmyk` or `ycck`.
+  hasRgb*: bool ## Whether an RGB reference file is listed.
 
 proc fixtures*(): seq[Fix] =
+  ## Reads every fixture row from `index.txt`, in file order.
   for line in lines(Dir / "index.txt"):
     let f = line.split(' ')
     result.add Fix(
@@ -76,6 +85,7 @@ proc fixtures*(): seq[Fix] =
     )
 
 proc colourOf*(s: string): JpegColour =
+  ## Returns the `JpegColour` named by `s`. Any other name is `jcYcck`.
   case s
   of "grey": jcGrey
   of "ycbcr": jcYCbCr
@@ -84,6 +94,7 @@ proc colourOf*(s: string): JpegColour =
   else: jcYcck
 
 proc be16*(d: openArray[byte], p: int): int =
+  ## Returns the unsigned 16-bit integer at `p`, big-endian.
   (int(d[p]) shl 8) or int(d[p + 1])
 
 proc segments*(d: openArray[byte]): seq[(int, int, int)] =
@@ -113,6 +124,7 @@ proc splitTables*(d: openArray[byte]): (seq[byte], seq[byte]) =
   result = (tabs, img)
 
 proc dropSegment*(d: openArray[byte], marker: int): seq[byte] =
+  ## Returns `d` without header segments of `marker`. The scan data is kept.
   result = @[0xFF'u8, 0xD8]
   var last = 2
   for (m, s, e) in segments(d):
@@ -122,27 +134,32 @@ proc dropSegment*(d: openArray[byte], marker: int): seq[byte] =
   result.add d[last ..< d.len]
 
 proc headerSegment*(d: openArray[byte], marker: int): seq[byte] =
+  ## Returns the first header segment of `marker`, marker bytes included.
+  ## Asserts when `d` has none.
   for (m, s, e) in segments(d):
     if m == marker:
       return @d[s ..< e]
   doAssert false, "missing header segment " & toHex(marker, 2)
 
 proc sofAt*(d: openArray[byte]): int =
+  ## Returns the index of the first SOF0, SOF1 or SOF2 marker, or -1 when there is none.
   for (m, s, _) in segments(d):
     if m >= 0xC0 and m <= 0xC2:
       return s
   result = -1
 
 proc sosAt*(d: openArray[byte]): int =
+  ## Returns the index of the first SOS marker, or -1 when there is none.
   for (m, s, _) in segments(d):
     if m == 0xDA:
       return s
   result = -1
 
 proc isProgressive*(name: string): bool =
+  ## Returns whether `name` starts with `progressive` or `enc_prog`.
   name.startsWith("progressive") or name.startsWith("enc_prog")
 
-type Scan* = object
+type Scan* = object ## One scan, as indexes into the stream.
   start*, hdrEnd*, stop*: int
     ## the SOS marker, the first entropy-coded byte, the next marker
 
@@ -180,6 +197,7 @@ proc replaceScanHeader*(d: openArray[byte], n: int, body: openArray[byte]): seq[
   result.add d[sp[n].hdrEnd ..< d.len]
 
 proc scanBody*(d: openArray[byte], n: int): seq[byte] =
+  ## Returns the header body of scan `n`, from the component count on.
   let sp = scanSpans(d)
   @d[sp[n].start + 4 ..< sp[n].hdrEnd]
 
@@ -190,5 +208,6 @@ proc upToScan*(d: openArray[byte], n: int): seq[byte] =
   result.add [0xFF'u8, 0xD9]
 
 proc patched*(d: openArray[byte], at: int, v: byte): seq[byte] =
+  ## Returns `d` with the byte at `at` replaced by `v`.
   result = @d
   result[at] = v

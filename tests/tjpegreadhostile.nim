@@ -1,13 +1,11 @@
 ## Runs alone: timed refusals of a huge frame and of a repeated scan fail if the machine is busy.
-## (an unusual sampling is below), 2x1 and 1x2 chroma under 2x2 luma, 4x1, 1x4.
 ## Streams cut at every byte, every single-byte change of small files, random
 ## splices, restart markers out of order, a partial picture
 ## whose decoded MCUs equal the full decode and whose rest is the fill value.
 ## Seen to fail (each by breaking the decoder, running this file, restoring it): the
 ## restart check accepting any restart marker ("restart out of order" returned
 ## jsOk); the check for reading past the data removed (a cut stream returned
-## jsOk); the width test of the triangle filter taken out (the fixtures of width 1 to 4
-## differ); the guarded upsampling taken out (good MCUs next to cut ones differ);
+## jsOk); the guarded upsampling taken out (good MCUs next to cut ones differ);
 ## the check for a scanned component taken out (500 rescans were decoded, 0.8 s);
 ## the all-ones check of a Huffman table taken out; the output sample limit taken out.
 ## Under AddressSanitizer, assigning `(r, _) = decodeFull(...)` in the restart
@@ -21,6 +19,7 @@ import nimJPEGio
 import utils/jpegread
 
 proc main*() =
+  ## Runs the cut, damage, restart, limit and table checks.
   # ---------------------------------------------------------------- damage and partial pictures
 
   block partial_picture:

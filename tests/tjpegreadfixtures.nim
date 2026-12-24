@@ -11,11 +11,20 @@
 ## compliant decoders may differ by one in the last IDCT rounding.
 ## Also: tables read from a separate stream (split in the test from each fixture)
 ## give a result identical to the whole file.
+## Progressive streams (55 of the fixtures: Pillow's libjpeg default script in many
+## samplings, sizes 1 to 5 wide and tall, restart intervals, grey, 4 components; and
+## streams of the encoder in make.py, which writes any scan script: libjpeg's default,
+## spectral selection only, DC first then one AC scan per component, successive
+## approximation in 2 and 3 bits, band-split scripts, flat pictures with long end-of-band
+## runs, tables defined per scan, chroma tables of their own, Huffman codes of 2 to 15
+## bits) decode to exactly what libjpeg gives.
 ## Seen to fail (each by breaking the decoder, running this file, restoring it): the
 ## +128 level shift of one IDCT output changed to +127 ("rgb differs by 3");
 ## 2:1 chroma upsampling replaced by an empty row ("stored differs"); the
 ## Adobe inversion left out of the CMYK to RGB conversion ("rgb differs
-## by 208").
+## by 208"); the width test of the triangle filter taken out (the fixtures of width 1 to 4
+## differ); the zero-run symbol made 15 long ("stored differs by 26"); the quantisation
+## table taken from the wrong slot ("stored differs by 120").
 ## Removing `requiresInit` from `JpegOptions` let a plain declaration compile.
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
@@ -43,6 +52,7 @@ block optionDefaults:
   doAssert JpegOptions(output: joRgb) == opts, "RGB output keeps the other defaults"
 
 proc main*() =
+  ## Checks every fixture against the stored libjpeg samples, then tables and colour.
   # ---------------------------------------------------------------- the fixtures
 
   var exact = 0
