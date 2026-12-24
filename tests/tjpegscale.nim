@@ -6,7 +6,9 @@
 ## Filtering chroma at 1/8 fails the libjpeg reference and, on whole and damaged
 ## streams, the comparisons with `fancy` off; a shortened `scaled.txt` fails too.
 ## Shortening the full-size row view or bypassing its row, width, plane or
-## destination bounds fails the full-size row checks.
+## destination bounds fails the full-size row checks. Each bound of the kinds that
+## enlarge a row, of the plane's geometry and of the guarded rows left out, one at a
+## time, fails the checks of enlarged rows.
 ## A default `maxSamples` of 2^26 or 2^29, a default `maxSourceBlocks` of 2^20 and
 ## each of the three limits for uploads left out fail the checks of claimed sizes.
 
@@ -45,8 +47,9 @@ block fullSizeRows:
   for y in [0, Rows - 1]:
     for w in [1, 7, 8, 9, Stride]:
       var dst = guarded(w)
-      doAssert upsampleRow(c, plane, [], Side, w, y, KindCopy, dst),
-        "valid full-size row"
+      doAssert upsampleRow(
+        c, plane, [], Side, w, y, KindCopy, dst.toOpenArray(0, w - 1)
+      ), "valid full-size row"
       doAssert dst[0 ..< w] == plane[y * Stride ..< y * Stride + w],
         "full-size row samples"
       checkGuard(dst, w)
@@ -65,14 +68,110 @@ block fullSizeRows:
   checkRefusal("width past the stride", w = Stride + 1)
   checkRefusal("zero width", w = 0)
   checkRefusal("short plane", plane = plane[0 ..< ^1])
-  checkRefusal("short padded destination", dstLen = 9 + Side - 1)
-  var hostile = Comp(stride: high(int), rows: 2, cw: Stride, ch: 2, side: Side)
+  checkRefusal("width past the destination", dstLen = 8)
+  let hostile = Comp(stride: high(int), rows: 2, cw: Stride, ch: 2, side: Side)
   checkRefusal("oversized plane geometry", c = hostile)
-  hostile = c
-  hostile.side = high(int)
-  checkRefusal("oversized row padding", c = hostile)
-  hostile.side = -1
-  checkRefusal("width past the destination", c = hostile, dstLen = 8)
+
+block enlargedRowBounds:
+  const
+    Stride = 16
+    Rows = 16
+    Side = 8
+    Enlarging = [KindH2V1, KindH2V2, KindH1V2, KindRepeat]
+  let c = Comp(
+    h: 1,
+    v: 1,
+    stride: Stride,
+    rows: Rows,
+    cw: 12,
+    ch: 12,
+    side: Side,
+    gridW: 2,
+    gridH: 2,
+  )
+  let plane = newSeqWith(Stride * Rows, 7'u8)
+  let xmap = newSeqWith(Stride, 3'i32)
+  let done = newSeqWith(c.gridW * c.gridH, true)
+
+  proc checkRow(
+      name: string,
+      kind: int,
+      accepted: bool,
+      c = c,
+      plane = plane,
+      xmap = xmap,
+      w = 12,
+      y = 0,
+      dstLen = 24,
+  ) =
+    var dst = guarded(dstLen)
+    doAssert upsampleRow(
+      c, plane, xmap, 2 * Side, w, y, kind, dst.toOpenArray(0, dstLen - 1)
+    ) == accepted, name & (if accepted: " refused" else: " accepted")
+    checkGuard(dst, if accepted: dstLen else: 0)
+
+  proc checkGuardedRow(
+      name: string,
+      kind: int,
+      accepted: bool,
+      plane = plane,
+      done = done,
+      y = 0,
+      dstLen = 24,
+  ) =
+    var dst = guarded(dstLen)
+    doAssert upsampleGuarded(c, plane, done, y, kind, dst.toOpenArray(0, dstLen - 1)) ==
+      accepted, "guarded " & name & (if accepted: " refused" else: " accepted")
+    checkGuard(dst, if accepted: dstLen else: 0)
+
+  for kind in Enlarging:
+    checkRow("row past the last", kind, accepted = true, y = 2 * Rows)
+    checkRow("negative row", kind, accepted = false, y = -1)
+    checkRow("short plane", kind, accepted = false, plane = plane[0 ..< ^1])
+
+  # The geometry: one number out of place at a time.
+  template refused(name: string, field: untyped, value: int) =
+    block:
+      var bad = c
+      bad.field = value
+      checkRow(name, KindCopy, accepted = false, c = bad)
+
+  refused("no stride", stride, 0)
+  refused("no visible column", cw, 0)
+  refused("visible columns past the stride", cw, Stride + 1)
+  refused("no visible row", ch, 0)
+  refused("visible rows past the plane", ch, Rows + 1)
+  for side in [-8, 0, high(int)]:
+    for kind in [KindCopy, KindRepeat]:
+      var bad = c
+      bad.side = side
+      checkRow("block side " & $side, kind, accepted = false, c = bad, y = 5)
+
+  for kind in [KindH2V1, KindH2V2]:
+    var narrow = c
+    narrow.cw = 2
+    checkRow("component of 2 columns", kind, accepted = false, c = narrow)
+    checkRow("exact destination", kind, accepted = true)
+    checkRow("short destination", kind, accepted = false, dstLen = 23)
+    checkGuardedRow("exact destination", kind, accepted = true)
+    checkGuardedRow("short destination", kind, accepted = false, dstLen = 23)
+  checkRow("exact destination", KindH1V2, accepted = true, dstLen = 12)
+  checkRow("width past the stride", KindH1V2, accepted = false, w = Stride + 1)
+  checkGuardedRow("exact destination", KindH1V2, accepted = true, dstLen = 12)
+  checkGuardedRow("short destination", KindH1V2, accepted = false, dstLen = 11)
+  checkGuardedRow("negative row", KindH2V1, accepted = false, y = -1)
+  checkGuardedRow("short plane", KindH2V1, accepted = false, plane = plane[0 ..< ^1])
+  checkGuardedRow(
+    "short map of blocks", KindH2V1, accepted = false, done = done[0 .. 2]
+  )
+
+  checkRow("short map of columns", KindRepeat, accepted = false, xmap = xmap[0 .. 10])
+  # A column outside the plane's row leaves its sample alone.
+  var dst = guarded(4)
+  doAssert upsampleRow(
+    c, plane, [0'i32, -1, Stride, Stride - 1], 2 * Side, 4, 0, KindRepeat, dst
+  )
+  doAssert dst[0 .. 3] == [7'u8, Sentinel, Sentinel, 7], "column outside the row"
 
 proc decode(data: openArray[byte], info: JpegInfo, opts: JpegOptions): Picture =
   let size = outputSize(info, opts)
