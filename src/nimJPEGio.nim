@@ -213,9 +213,23 @@ proc allDone(d: JpegDecoder): bool =
 
 # ------------------------------------------------------------------ public procs
 
+func planesFit(d: JpegDecoder): bool =
+  ## Whether the full-size planes, padded to whole MCUs, are within their cap.
+  ## Reduced decodes check theirs when the layout is planned.
+  var padded = 0'i64
+  for i in 0 ..< d.ncomp:
+    padded += int64(d.comps[i].stride) * int64(d.comps[i].rows)
+  # twice the limit plus slack for the rounding up to whole MCUs, saturated
+  let room =
+    if int64(d.opts.maxSamples) > (high(int64) - (1 shl 22)) div 2:
+      high(int64)
+    else:
+      int64(d.opts.maxSamples) * 2 + (1 shl 22)
+  result = padded <= room and padded <= int64(high(int)) div 2
+
 proc checkOutput(d: JpegDecoder): JpegStatus =
-  ## Whether the colour model and the output fit the stream and the output is
-  ## within the sample limit; peek and decode agree through this one test.
+  ## Whether the colour model and the output fit the stream and the output and
+  ## the planes are within their limits; peek and decode agree through this one test.
   let model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
   let need =
     case model
@@ -227,6 +241,8 @@ proc checkOutput(d: JpegDecoder): JpegStatus =
     result = jsBadColour
   elif size > d.opts.maxSamples:
     result = jsTooLarge # the output counts against the sample limit too
+  elif d.opts.scale == jscFull and not planesFit(d):
+    result = jsTooLarge
   else:
     result = jsOk
 
@@ -239,7 +255,7 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
   ## A progressive stream gives `jsOk` (and `info.progressive`); the kinds that
   ## are not supported give their own status.
   ## Checks the frame, limits, output and colour model of `opts` as `decodeJpeg`
-  ## does, including the reduced source-block and progressive memory limits.
+  ## does, including the plane, source-block and progressive memory limits.
   ## A frame refused for its size still reports its claimed width, height and
   ## component count.
   var d = JpegDecoder(opts: opts, peeking: true)
@@ -266,18 +282,6 @@ proc prepare(d: var JpegDecoder, dstLen: int): JpegStatus =
   let size = outputSize(d)
   if dstLen < size:
     return jsBufferSize
-  if d.opts.scale == jscFull:
-    var padded = 0'i64
-    for i in 0 ..< d.ncomp:
-      padded += int64(d.comps[i].stride) * int64(d.comps[i].rows)
-    # twice the limit plus slack for the rounding up to whole MCUs, saturated
-    let room =
-      if int64(d.opts.maxSamples) > (high(int64) - (1 shl 22)) div 2:
-        high(int64)
-      else:
-        int64(d.opts.maxSamples) * 2 + (1 shl 22)
-    if padded > room or padded > int64(high(int)) div 2:
-      return jsTooLarge
   d.inverted =
     case d.opts.inverted
     of jiAuto: d.info.inverted

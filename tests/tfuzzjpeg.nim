@@ -196,6 +196,12 @@ proc main*() =
           1 shl 16
         else:
           1 shl 20,
+      scale: JpegScale(r.next(4)),
+      maxSourceBlocks:
+        if r.next(10) == 0:
+          8
+        else:
+          1 shl 22,
     )
     if i mod 8 == 0:
       dec = JpegDecoder()
