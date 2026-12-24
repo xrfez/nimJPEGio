@@ -12,40 +12,100 @@ const
   KindH1V2* = 3 ## triangle filter, 2:1 down
   KindRepeat* = 4 ## replication through a map
 
-# The middle of the triangle filters, as kernels over `openArray` rows (see the interleavers
-# in output.nim: a loop that indexes the decoder's `seq` rows stays scalar). 16-bit arithmetic
-# (the sums are at most 4088) gives 16 lanes of a 256-bit vector. The ends of a row are
-# the callers'.
+# The rows. Everything below that reads a plane finds its rows through these three, with the
+# compiler's checks on.
+
+func fits(c: Comp, size: int): bool {.inline.} =
+  ## Whether a plane of `size` samples holds the component, visible part and padding.
+  ## A quotient, because the product of a hostile geometry could overflow.
+  c.stride >= 1 and c.rows <= size div c.stride and c.cw in 1 .. c.stride and
+    c.ch in 1 .. c.rows
+
+func sourceRows(c: Comp, y: int, halved: bool): tuple[near, far: int] {.inline.} =
+  ## The rows of the component that output row `y` (0 or more) is made of. With `halved`
+  ## rows two output rows share the row `near`, and `far` is its neighbour: above for the
+  ## first of the two, below for the second. At the picture's edge a row is its own
+  ## neighbour. Without `halved` both are the same row.
+  let last = c.ch - 1
+  if halved:
+    let near = min(y shr 1, last)
+    let far =
+      if (y and 1) == 0:
+        max(near - 1, 0)
+      else:
+        min(near + 1, last)
+    result = (near, far)
+  else:
+    let near = min(y, last)
+    result = (near, near)
+
+func rowStart(c: Comp, row: int): int {.inline.} =
+  ## Where row `row` of the component starts in its plane.
+  row * c.stride
+
+func h1v2Bias(y: int): int {.inline.} =
+  ## What `KindH1V2` adds before it divides by 4: 1 and 2 on alternate rows, as libjpeg does,
+  ## so that the rounding favours neither direction.
+  1 + (y and 1)
+
+# One kernel for each kind, over `openArray` rows (see the interleavers in output.nim: a loop
+# that indexes the decoder's `seq` rows stays scalar). 16-bit arithmetic (the sums are at
+# most 4088) gives 16 lanes of a 256-bit vector. They run without the compiler's checks:
+# each states the lengths it relies on, and `upsampleRow` has tested them.
 when not defined(jpegChecked):
   {.push boundChecks: off, overflowChecks: off.}
 
-proc h2v1Mid(s: openArray[byte], dst: var openArray[byte], cw: int) =
-  ## Output samples 2 to `2 * cw - 3` of a row of `cw` samples (`cw >= 3`).
-  for x in 1 ..< cw - 1:
-    let cur = 3'u16 * uint16(s[x])
-    dst[2 * x] = byte((cur + uint16(s[x - 1]) + 1) shr 2)
-    dst[2 * x + 1] = byte((cur + uint16(s[x + 1]) + 2) shr 2)
-
-proc h2v2Mid(s0, s1: openArray[byte], dst: var openArray[byte], cw: int) =
-  ## The same for the filter over two rows, `s0` the near one, weights 3 and 1.
-  for x in 1 ..< cw - 1:
-    let last = 3'u16 * uint16(s0[x - 1]) + uint16(s1[x - 1])
-    let cur = 3'u16 * uint16(s0[x]) + uint16(s1[x])
-    let nxt = 3'u16 * uint16(s0[x + 1]) + uint16(s1[x + 1])
-    dst[2 * x] = byte((3'u16 * cur + last + 8) shr 4)
-    dst[2 * x + 1] = byte((3'u16 * cur + nxt + 7) shr 4)
-
-proc h1v2Row(s0, s1: openArray[byte], dst: var openArray[byte], w: int, bias: uint16) =
-  for x in 0 ..< w:
-    dst[x] = byte((3'u16 * uint16(s0[x]) + uint16(s1[x]) + bias) shr 2)
-
 proc copyRow(s: openArray[byte], dst: var openArray[byte]) =
-  ## `s` into the start of `dst`. The caller has proven `s.len <= dst.len`.
+  ## `s` as it is. Relies on `s.len <= dst.len`.
   for x in 0 ..< s.len:
     dst[x] = s[x]
 
+proc h2v1Row(s: openArray[byte], dst: var openArray[byte]) =
+  ## Two samples from each of `s`: three parts of it and one of its left, then of its right
+  ## neighbour. The outer sample at each end has no neighbour and is a copy.
+  ## Relies on `s.len >= 2` and `2 * s.len <= dst.len`.
+  let e = s.len - 1
+  dst[0] = s[0]
+  dst[1] = byte((3'u16 * uint16(s[0]) + uint16(s[1]) + 2) shr 2)
+  for x in 1 ..< e:
+    let cur = 3'u16 * uint16(s[x])
+    dst[2 * x] = byte((cur + uint16(s[x - 1]) + 1) shr 2)
+    dst[2 * x + 1] = byte((cur + uint16(s[x + 1]) + 2) shr 2)
+  dst[2 * e] = byte((3'u16 * uint16(s[e]) + uint16(s[e - 1]) + 1) shr 2)
+  dst[2 * e + 1] = s[e]
+
+proc h2v2Row(near, far: openArray[byte], dst: var openArray[byte]) =
+  ## The same across, over columns of three parts `near` and one part `far`: 16 parts in all.
+  ## Relies on `near.len >= 2`, `far.len == near.len` and `2 * near.len <= dst.len`.
+  template column(x: int): uint16 =
+    3'u16 * uint16(near[x]) + uint16(far[x])
+
+  let e = near.len - 1
+  dst[0] = byte((4'u16 * column(0) + 8) shr 4)
+  dst[1] = byte((3'u16 * column(0) + column(1) + 7) shr 4)
+  for x in 1 ..< e:
+    let cur = 3'u16 * column(x)
+    dst[2 * x] = byte((cur + column(x - 1) + 8) shr 4)
+    dst[2 * x + 1] = byte((cur + column(x + 1) + 7) shr 4)
+  dst[2 * e] = byte((3'u16 * column(e) + column(e - 1) + 8) shr 4)
+  dst[2 * e + 1] = byte((4'u16 * column(e) + 7) shr 4)
+
+proc h1v2Row(near, far: openArray[byte], dst: var openArray[byte], bias: uint16) =
+  ## One sample from each column: three parts `near`, one part `far`.
+  ## Relies on `far.len == near.len` and `near.len <= dst.len`.
+  for x in 0 ..< near.len:
+    dst[x] = byte((3'u16 * uint16(near[x]) + uint16(far[x]) + bias) shr 2)
+
 when not defined(jpegChecked):
   {.pop.}
+
+proc repeatRow(s: openArray[byte], xmap: openArray[int32], dst: var openArray[byte]) =
+  ## Each output sample is the one of `s` that `xmap` names. Checked, because the indices
+  ## are data: one outside `s` leaves its output sample as it is.
+  for x in 0 ..< xmap.len:
+    let sx = int(xmap[x])
+    if sx >= 0 and sx < s.len:
+      dst[x] = s[sx]
 
 proc upsampleRow*(
     c: Comp,
@@ -55,98 +115,44 @@ proc upsampleRow*(
     kind: int,
     dst: var openArray[byte],
 ): bool =
-  ## Row `y` at output width into `dst` (at least `w + c.side` long).
-  ## `mcuH` is the height of a whole MCU in output pixels. Returns
+  ## Row `y` at output width into `dst`: `w` samples, or `2 * c.cw` for the kinds that
+  ## double the width. `mcuH` is the height of a whole MCU in output pixels. Returns
   ## false when nothing was written (the caller then clears the row).
-  ## Everything the loops index is tested here first, in a way that cannot overflow;
-  ## all but the loop over `xmap` then run without the compiler's checks. The triangle
-  ## kinds are for components at least 3 samples wide (the caller chooses), as in libjpeg.
-  let st = c.stride
-  let cw = c.cw
-  if st < 1 or c.rows < 1 or c.rows > plane.len div st or c.side < 1 or
-      w > dst.len - c.side or y < 0 or cw < 1 or c.ch < 1 or cw > st or c.ch > c.rows or
-      w < 1:
+  ## Everything the kernels index is tested here first, in a way that cannot overflow. The
+  ## kinds that double the width are for components at least 3 samples wide (the caller
+  ## chooses), as in libjpeg.
+  if not c.fits(plane.len) or y < 0 or w < 1 or w > dst.len:
     return false
+  # The first `n` samples of a row. In the plane for `row < c.rows` and `n <= c.stride`:
+  # it ends at or before (row + 1) * stride <= rows * stride <= plane.len.
+  template samples(row, n: int): untyped =
+    plane.toOpenArray(c.rowStart(row), c.rowStart(row) + n - 1)
+
   case kind
   of KindCopy:
-    if y < c.rows and w <= st:
-      result = true
-      let o = y * st
-      # Tested above: o + w <= (y + 1) * st <= c.rows * st <= plane.len, and w < dst.len.
-      copyRow(plane.toOpenArray(o, o + w - 1), dst)
+    result = y < c.rows and w <= c.stride
+    if result:
+      copyRow(samples(y, w), dst)
   of KindH2V1:
-    if cw >= 3 and 2 * cw <= dst.len:
-      result = true
-      let o = min(y, c.ch - 1) * st
-      when not defined(jpegChecked):
-        {.push overflowChecks: off, boundChecks: off.}
-      dst[0] = plane[o]
-      dst[1] = byte((3 * int(plane[o]) + int(plane[o + 1]) + 2) shr 2)
-      h2v1Mid(plane.toOpenArray(o, o + cw - 1), dst, cw)
-      let e = cw - 1
-      dst[2 * e] = byte((3 * int(plane[o + e]) + int(plane[o + e - 1]) + 1) shr 2)
-      dst[2 * e + 1] = plane[o + e]
-      when not defined(jpegChecked):
-        {.pop.}
+    result = c.cw >= 3 and 2 * c.cw <= dst.len
+    if result:
+      let (row, _) = c.sourceRows(y, halved = false)
+      h2v1Row(samples(row, c.cw), dst)
   of KindH2V2:
-    if cw >= 3 and 2 * cw <= dst.len:
-      result = true
-      let sy = min(y shr 1, c.ch - 1)
-      let ny =
-        if (y and 1) == 0:
-          max(sy - 1, 0)
-        else:
-          min(sy + 1, c.ch - 1)
-      let o0 = sy * st
-      let o1 = ny * st
-      when not defined(jpegChecked):
-        {.push overflowChecks: off, boundChecks: off.}
-      let cur = 3 * int(plane[o0]) + int(plane[o1])
-      let nxt = 3 * int(plane[o0 + 1]) + int(plane[o1 + 1])
-      dst[0] = byte((4 * cur + 8) shr 4)
-      dst[1] = byte((3 * cur + nxt + 7) shr 4)
-      h2v2Mid(
-        plane.toOpenArray(o0, o0 + cw - 1), plane.toOpenArray(o1, o1 + cw - 1), dst, cw
-      )
-      let e = cw - 1
-      let pe = 3 * int(plane[o0 + e]) + int(plane[o1 + e])
-      let pp = 3 * int(plane[o0 + e - 1]) + int(plane[o1 + e - 1])
-      dst[2 * e] = byte((3 * pe + pp + 8) shr 4)
-      dst[2 * e + 1] = byte((4 * pe + 7) shr 4)
-      when not defined(jpegChecked):
-        {.pop.}
+    result = c.cw >= 3 and 2 * c.cw <= dst.len
+    if result:
+      let (near, far) = c.sourceRows(y, halved = true)
+      h2v2Row(samples(near, c.cw), samples(far, c.cw), dst)
   of KindH1V2:
-    if w <= st:
-      result = true
-      let sy = min(y shr 1, c.ch - 1)
-      let ny =
-        if (y and 1) == 0:
-          max(sy - 1, 0)
-        else:
-          min(sy + 1, c.ch - 1)
-      let bias = if (y and 1) == 0: 1 else: 2
-      let o0 = sy * st
-      let o1 = ny * st
-      when not defined(jpegChecked):
-        {.push overflowChecks: off, boundChecks: off.}
-      h1v2Row(
-        plane.toOpenArray(o0, o0 + w - 1),
-        plane.toOpenArray(o1, o1 + w - 1),
-        dst,
-        w,
-        uint16(bias),
-      )
-      when not defined(jpegChecked):
-        {.pop.}
+    result = w <= c.stride
+    if result:
+      let (near, far) = c.sourceRows(y, halved = true)
+      h1v2Row(samples(near, w), samples(far, w), dst, uint16(h1v2Bias(y)))
   else:
-    let sy = min((y * c.v * c.side) div mcuH, c.ch - 1)
-    if xmap.len >= w:
-      result = true
-      let o = sy * st
-      for x in 0 ..< w:
-        let sx = int(xmap[x])
-        if sx >= 0 and sx < st:
-          dst[x] = plane[o + sx]
+    result = xmap.len >= w
+    if result:
+      let row = min((y * c.v * c.side) div mcuH, c.ch - 1)
+      repeatRow(samples(row, c.stride), xmap.toOpenArray(0, w - 1), dst)
 
 proc upsampleGuarded*(
     c: Comp,
@@ -161,75 +167,41 @@ proc upsampleGuarded*(
   ## by the sample itself, as at the edge of the picture, so the garbage of an
   ## empty plane never reaches a good MCU. Plain checked code: damaged pictures
   ## are rare.
-  let st = c.stride
-  if st < 1 or c.rows < 1 or int64(st) * int64(c.rows) > int64(plane.len) or
-      dst.len < (if kind == KindH1V2: c.cw else: 2 * c.cw) or y < 0 or c.cw < 1 or
-      c.ch < 1 or c.cw > st or c.ch > c.rows or done.len < c.gridW * c.gridH:
+  if not c.fits(plane.len) or y < 0 or
+      dst.len < (if kind == KindH1V2: c.cw else: 2 * c.cw) or
+      done.len < c.gridW * c.gridH:
     return false
   result = true
+  let (near, far) = c.sourceRows(y, halved = kind != KindH2V1)
   # The transform side is a power of two. Compute the shift once per row.
   let shift = fastLog2(c.side)
-  template ok(x, yy: int): bool =
-    x >= 0 and x < c.cw and yy >= 0 and yy < c.ch and
-      done[(yy shr shift) * c.gridW + (x shr shift)]
+  template ok(x, row: int): bool =
+    x >= 0 and x < c.cw and done[(row shr shift) * c.gridW + (x shr shift)]
 
-  template at(x, yy: int): int =
-    int(plane[yy * st + x])
+  template at(x, row: int): int =
+    int(plane[c.rowStart(row) + x])
+
+  template atOr(x, row, own: int): int =
+    (if ok(x, row): at(x, row) else: own)
 
   case kind
   of KindH2V1:
-    let sy = min(y, c.ch - 1)
     for x in 0 ..< c.cw:
-      let cur = at(x, sy)
-      let prev =
-        if ok(x - 1, sy):
-          at(x - 1, sy)
-        else:
-          cur
-      let nxt =
-        if ok(x + 1, sy):
-          at(x + 1, sy)
-        else:
-          cur
-      dst[2 * x] = byte((3 * cur + prev + 1) shr 2)
-      dst[2 * x + 1] = byte((3 * cur + nxt + 2) shr 2)
+      let cur = at(x, near)
+      dst[2 * x] = byte((3 * cur + atOr(x - 1, near, cur) + 1) shr 2)
+      dst[2 * x + 1] = byte((3 * cur + atOr(x + 1, near, cur) + 2) shr 2)
   of KindH2V2:
-    let sy = min(y shr 1, c.ch - 1)
-    let ny =
-      if (y and 1) == 0:
-        max(sy - 1, 0)
-      else:
-        min(sy + 1, c.ch - 1)
-    template colsum(x: int): int =
-      3 * at(x, sy) + (if ok(x, ny): at(x, ny) else: at(x, sy))
+    template column(x: int): int =
+      3 * at(x, near) + atOr(x, far, at(x, near))
+
+    template columnOr(x, own: int): int =
+      (if ok(x, near): column(x) else: own)
 
     for x in 0 ..< c.cw:
-      let cur = colsum(x)
-      let last =
-        if ok(x - 1, sy):
-          colsum(x - 1)
-        else:
-          cur
-      let nxt =
-        if ok(x + 1, sy):
-          colsum(x + 1)
-        else:
-          cur
-      dst[2 * x] = byte((3 * cur + last + 8) shr 4)
-      dst[2 * x + 1] = byte((3 * cur + nxt + 7) shr 4)
+      let cur = column(x)
+      dst[2 * x] = byte((3 * cur + columnOr(x - 1, cur) + 8) shr 4)
+      dst[2 * x + 1] = byte((3 * cur + columnOr(x + 1, cur) + 7) shr 4)
   else:
-    let sy = min(y shr 1, c.ch - 1)
-    let ny =
-      if (y and 1) == 0:
-        max(sy - 1, 0)
-      else:
-        min(sy + 1, c.ch - 1)
-    let bias = if (y and 1) == 0: 1 else: 2
-    for x in 0 ..< min(c.cw, dst.len):
-      let a = at(x, sy)
-      let b =
-        if ok(x, ny):
-          at(x, ny)
-        else:
-          a
-      dst[x] = byte((3 * a + b + bias) shr 2)
+    for x in 0 ..< c.cw:
+      let cur = at(x, near)
+      dst[x] = byte((3 * cur + atOr(x, far, cur) + h1v2Bias(y)) shr 2)
