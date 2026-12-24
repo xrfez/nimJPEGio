@@ -39,6 +39,11 @@ proc h1v2Row(s0, s1: openArray[byte], dst: var openArray[byte], w: int, bias: ui
   for x in 0 ..< w:
     dst[x] = byte((3'u16 * uint16(s0[x]) + uint16(s1[x]) + bias) shr 2)
 
+proc copyRow(s: openArray[byte], dst: var openArray[byte]) =
+  ## `s` into the start of `dst`. The caller has proven `s.len <= dst.len`.
+  for x in 0 ..< s.len:
+    dst[x] = s[x]
+
 when not defined(jpegChecked):
   {.pop.}
 
@@ -53,13 +58,13 @@ proc upsampleRow*(
   ## Row `y` at output width into `dst` (at least `w + c.side` long).
   ## `mcuH` is the height of a whole MCU in output pixels. Returns
   ## false when nothing was written (the caller then clears the row).
-  ## Everything the loops index is tested here first; the loops then run
-  ## without the compiler's checks. The triangle kinds are for components at
-  ## least 3 samples wide (the caller chooses), as in libjpeg.
+  ## Everything the loops index is tested here first, in a way that cannot overflow;
+  ## all but the loop over `xmap` then run without the compiler's checks. The triangle
+  ## kinds are for components at least 3 samples wide (the caller chooses), as in libjpeg.
   let st = c.stride
   let cw = c.cw
-  if st < 1 or c.rows < 1 or int64(st) * int64(c.rows) > int64(plane.len) or
-      dst.len < w + c.side or y < 0 or cw < 1 or c.ch < 1 or cw > st or c.ch > c.rows or
+  if st < 1 or c.rows < 1 or c.rows > plane.len div st or c.side < 1 or
+      w > dst.len - c.side or y < 0 or cw < 1 or c.ch < 1 or cw > st or c.ch > c.rows or
       w < 1:
     return false
   case kind
@@ -67,8 +72,8 @@ proc upsampleRow*(
     if y < c.rows and w <= st:
       result = true
       let o = y * st
-      for x in 0 ..< w:
-        dst[x] = plane[o + x]
+      # Tested above: o + w <= (y + 1) * st <= c.rows * st <= plane.len, and w < dst.len.
+      copyRow(plane.toOpenArray(o, o + w - 1), dst)
   of KindH2V1:
     if cw >= 3 and 2 * cw <= dst.len:
       result = true

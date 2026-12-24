@@ -5,9 +5,12 @@
 ## damage filling, guarded interpolation or coefficient clearing also fails.
 ## Filtering chroma at 1/8 fails the libjpeg reference and, on whole and damaged
 ## streams, the comparisons with `fancy` off; a shortened `scaled.txt` fails too.
+## Shortening the full-size row view or bypassing its row, width, plane or
+## destination bounds fails the full-size row checks.
 
 import std/[algorithm, assertions, importutils, os, sequtils, strutils]
 import nimJPEGio
+import nimJPEGio/[decoderstate, upsampling]
 import utils/jpegwrite
 
 privateAccess(JpegDecoder)
@@ -29,6 +32,45 @@ proc guarded(size: int): seq[byte] =
 proc checkGuard(buf: openArray[byte], size: int) =
   for i in size ..< buf.len:
     doAssert buf[i] == Sentinel, "bytes beyond the picture were written"
+
+block fullSizeRows:
+  const
+    Stride = 32
+    Rows = 3
+    Side = 8
+  let c = Comp(stride: Stride, rows: Rows, cw: Stride, ch: Rows, side: Side)
+  let plane = toSeq(1'u8 .. byte(Stride * Rows))
+  for y in [0, Rows - 1]:
+    for w in [1, 7, 8, 9, Stride]:
+      var dst = guarded(w)
+      doAssert upsampleRow(c, plane, [], Side, w, y, KindCopy, dst),
+        "valid full-size row"
+      doAssert dst[0 ..< w] == plane[y * Stride ..< y * Stride + w],
+        "full-size row samples"
+      checkGuard(dst, w)
+
+  proc checkRefusal(
+      reason: string, c = c, plane = plane, w = 9, y = 0, dstLen = Stride + 2 * Side
+  ) =
+    var dst = guarded(dstLen)
+    doAssert not upsampleRow(
+      c, plane, [], Side, w, y, KindCopy, dst.toOpenArray(0, dstLen - 1)
+    ), reason & " accepted"
+    checkGuard(dst, 0)
+
+  checkRefusal("row past the plane", y = Rows)
+  checkRefusal("negative row", y = -1)
+  checkRefusal("width past the stride", w = Stride + 1)
+  checkRefusal("zero width", w = 0)
+  checkRefusal("short plane", plane = plane[0 ..< ^1])
+  checkRefusal("short padded destination", dstLen = 9 + Side - 1)
+  var hostile = Comp(stride: high(int), rows: 2, cw: Stride, ch: 2, side: Side)
+  checkRefusal("oversized plane geometry", c = hostile)
+  hostile = c
+  hostile.side = high(int)
+  checkRefusal("oversized row padding", c = hostile)
+  hostile.side = -1
+  checkRefusal("width past the destination", c = hostile, dstLen = 8)
 
 proc decode(data: openArray[byte], info: JpegInfo, opts: JpegOptions): Picture =
   let size = outputSize(info, opts)
