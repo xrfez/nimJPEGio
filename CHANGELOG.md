@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Build and test without installing Nim: a container in `contrib/devcontainer`.
 - Inspect JPEG header segments with `jpegSegments`, which yields byte ranges in the
   input through the first scan header and identifies JFIF, Exif, XMP, extended XMP,
   ICC, Adobe and comment segments.

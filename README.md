@@ -165,3 +165,6 @@ For untrusted input, lower `maxSourceBlocks` and `maxScans` as well as `maxSampl
     nim test --flags:-d:jpegChecked   # the tests with the decoder's kernels checked
 
 There are no dependencies.
+
+Without Nim on your machine: [contrib/devcontainer](contrib/devcontainer/README.md) is a small container that has
+what is needed, for your editor or for Docker alone.
