@@ -1,8 +1,9 @@
 ## `progressive` validates scan scripts, assembles coefficient planes, and transforms
-## the completed blocks. Imports `bitreader`, `blocks`, `idct`, `reducedidct`, `tables`, and `types`.
+## the completed blocks. Imports `bitreader`, `blocks`, `decoderstate`, `idct`,
+## `reducedidct`, `scanheader`, `tables`, and `types`.
 
 import std/importutils
-import ./[bitreader, blocks, decoderstate, idct, reducedidct, tables, types]
+import ./[bitreader, blocks, decoderstate, idct, reducedidct, scanheader, tables, types]
 
 {.push raises: [].}
 
@@ -10,8 +11,8 @@ privateAccess(JpegDecoder)
 privateAccess(JpegTables)
 
 type ProgressiveScan = object
-  ns, ss, se, ah, al: int
-  sc, dcSel, acSel: array[4, int]
+  sel: ScanSelectors
+  ss, se, ah, al: int
 
 proc progressiveComplete*(d: JpegDecoder): bool =
   ## Every coefficient of every component has been sent down to the last bit.
@@ -25,37 +26,15 @@ proc parseProgressiveScan(
     d: JpegDecoder, data: openArray[byte], scan: var ProgressiveScan
 ): JpegStatus =
   ## Validates the scan header and resolves its component and table selectors.
-  let a = d.sosA
-  let b = d.sosB
-  if b - a < 1:
-    return jsBadScan
-  let ns = int(data[a])
-  if ns < 1 or ns > d.ncomp or b - a != 1 + 2 * ns + 3:
-    return jsBadScan
-  var blocks = 0
-  for i in 0 ..< ns:
-    let id = int(data[a + 1 + 2 * i])
-    var ci = -1
-    for j in 0 ..< d.ncomp:
-      if d.comps[j].id == id:
-        ci = j
-    for j in 0 ..< i:
-      if scan.sc[j] == ci:
-        ci = -1
-    if ci < 0:
-      return jsBadScan # not in the frame, or repeated in this scan
-    scan.sc[i] = ci
-    scan.dcSel[i] = int(data[a + 2 + 2 * i]) shr 4
-    scan.acSel[i] = int(data[a + 2 + 2 * i]) and 15
-    if scan.dcSel[i] > 3 or scan.acSel[i] > 3:
-      return jsBadScan
-    blocks += d.comps[ci].h * d.comps[ci].v
-  if ns > 1 and blocks > 10:
-    return jsBadScan
-  let ss = int(data[a + 1 + 2 * ns])
-  let se = int(data[a + 2 + 2 * ns])
-  let ah = int(data[a + 3 + 2 * ns]) shr 4
-  let al = int(data[a + 3 + 2 * ns]) and 15
+  result = readSelectors(d, data, scan.sel)
+  if result != jsOk:
+    return
+  let ns = scan.sel.ns
+  let tail = d.sosA + 1 + 2 * ns
+  let ss = int(data[tail])
+  let se = int(data[tail + 1])
+  let ah = int(data[tail + 2]) shr 4
+  let al = int(data[tail + 2]) and 15
   let isDc = ss == 0
   # T.81 G.1.1.1.1: a DC scan has Se = 0 and may have several components; an AC scan
   # has one; the refinement of a bit follows the scan of the next higher bit
@@ -64,26 +43,24 @@ proc parseProgressiveScan(
     return jsBadScan
   for i in 0 ..< ns:
     for k in ss .. se:
-      let have = int(d.coefAl[scan.sc[i]][k])
+      let have = int(d.coefAl[scan.sel.sc[i]][k])
       if (ah == 0 and have != -1) or (ah != 0 and have != ah):
         return jsBadScan # sent before, or refined before it was sent, or a bit skipped
   for i in 0 ..< ns:
-    let c = d.comps[scan.sc[i]]
-    if (not d.pquantSet[scan.sc[i]] and not d.tabs.hasQuant[c.tq]) or
-        (isDc and ah == 0 and not d.tabs.dc[scan.dcSel[i]].valid) or
-        (not isDc and not d.tabs.ac[scan.acSel[i]].valid):
+    let c = d.comps[scan.sel.sc[i]]
+    if (not d.pquantSet[scan.sel.sc[i]] and not d.tabs.hasQuant[c.tq]) or
+        (isDc and ah == 0 and not d.tabs.dc[scan.sel.dcSel[i]].valid) or
+        (not isDc and not d.tabs.ac[scan.sel.acSel[i]].valid):
       return jsMissingTable
-  scan.ns = ns
   scan.ss = ss
   scan.se = se
   scan.ah = ah
   scan.al = al
-  result = jsOk
 
 proc beginProgressiveScan(d: var JpegDecoder, scan: ProgressiveScan) =
   ## Records first-use tables and which coefficient bits the scan supplies.
-  for i in 0 ..< scan.ns:
-    let ci = scan.sc[i]
+  for i in 0 ..< scan.sel.ns:
+    let ci = scan.sel.sc[i]
     if not d.pquantSet[ci]:
       d.pquantSet[ci] = true
       d.pquant[ci] = d.tabs.quant[d.comps[ci].tq]
@@ -91,34 +68,6 @@ proc beginProgressiveScan(d: var JpegDecoder, scan: ProgressiveScan) =
       d.coefAl[ci][k] = int8(scan.al)
   inc d.scans
   d.started = true
-
-proc markDcBlocks(
-    d: var JpegDecoder, scan: ProgressiveScan, m: int, interleaved: bool
-) =
-  ## A block counts once its DC is known.
-  for si2 in 0 ..< scan.ns:
-    let ci = scan.sc[si2]
-    let hh =
-      if interleaved:
-        d.comps[ci].h
-      else:
-        1
-    let vv =
-      if interleaved:
-        d.comps[ci].v
-      else:
-        1
-    let gridW = d.comps[ci].gridW
-    for by in 0 ..< vv:
-      for bx in 0 ..< hh:
-        var X, Y: int
-        if interleaved:
-          X = (m mod d.mcusX) * hh + bx
-          Y = (m div d.mcusX) * vv + by
-        else:
-          X = m mod d.comps[ci].bw
-          Y = m div d.comps[ci].bw
-        d.done[ci][Y * gridW + X] = true
 
 proc decodeAcBand(
     r: var BitReader,
@@ -149,21 +98,13 @@ proc decodeProgressiveScan(
     d: var JpegDecoder, data: openArray[byte], scan: ProgressiveScan
 ): JpegStatus =
   ## Decodes the scan's MCUs into the coefficient store.
-  let ns = scan.ns
-  let sc = scan.sc
-  let dcSel = scan.dcSel
-  let acSel = scan.acSel
+  let sel = scan.sel
   let ss = scan.ss
   let se = scan.se
   let ah = scan.ah
   let al = scan.al
   let isDc = ss == 0
-  let interleaved = ns > 1
-  let total =
-    if interleaved:
-      d.mcusX * d.mcusY
-    else:
-      d.comps[sc[0]].bw * d.comps[sc[0]].bh
+  let total = mcuCount(d, sel)
   var r = BitReader(pos: d.sosB)
   var pred: array[4, int64]
   var eobrun = 0
@@ -184,37 +125,21 @@ proc decodeProgressiveScan(
     if result == jsOk:
       var good = true
       var si = 0
-      while si < ns and good:
-        let ci = sc[si]
-        let hh =
-          if interleaved:
-            d.comps[ci].h
-          else:
-            1
-        let vv =
-          if interleaved:
-            d.comps[ci].v
-          else:
-            1
+      while si < sel.ns and good:
+        let ci = sel.sc[si]
         let gridW = d.comps[ci].gridW
-        for by in 0 ..< vv:
-          for bx in 0 ..< hh:
+        let at = mcuBlocks(d, sel, si, m)
+        for y in at.y ..< at.y + at.h:
+          for x in at.x ..< at.x + at.w:
             if good:
-              var X, Y: int
-              if interleaved:
-                X = (m mod d.mcusX) * hh + bx
-                Y = (m div d.mcusX) * vv + by
-              else:
-                X = m mod d.comps[ci].bw
-                Y = m div d.comps[ci].bw
-              let base = (Y * gridW + X) * 64
-              if X >= gridW or Y >= d.comps[ci].gridH or base < 0 or
+              let base = (y * gridW + x) * 64
+              if x >= gridW or y >= d.comps[ci].gridH or base < 0 or
                   base + 64 > d.coefs[ci].len:
                 good = false
               elif isDc:
                 if ah == 0:
                   good = decodeDcFirst(
-                    r, data, d.tabs.dc[dcSel[si]], al, pred[si], d.coefs[ci], base
+                    r, data, d.tabs.dc[sel.dcSel[si]], al, pred[si], d.coefs[ci], base
                   )
                 else:
                   decodeDcRefine(r, data, al, d.coefs[ci], base)
@@ -222,7 +147,7 @@ proc decodeProgressiveScan(
                 good = decodeAcBand(
                   r,
                   data,
-                  d.tabs.ac[acSel[0]],
+                  d.tabs.ac[sel.acSel[0]],
                   ss,
                   se,
                   ah,
@@ -237,7 +162,7 @@ proc decodeProgressiveScan(
       elif not good:
         result = jsDamaged
       elif isDc and ah == 0:
-        markDcBlocks(d, scan, m, interleaved)
+        markMcu(d, sel, m) # a block counts once its DC is known
     inc m
   d.pos = min(r.pos, data.len)
 

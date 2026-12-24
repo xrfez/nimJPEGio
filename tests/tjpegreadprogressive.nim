@@ -23,6 +23,9 @@
 ## follows the bit above, the Se = 0 rule of DC scans, the one-component rule of AC scans,
 ## the Al = Ah - 1 rule, the Ah and Al limit and the Se limit, each taken out (the refusal
 ## of its case became jsDamaged or jsOk); the extra bits of an end-of-band run left out.
+## The scan header's component count and length checks: without the check for a count of 0
+## the DC scan of no component was accepted and a picture written; without the one for an
+## empty header the count was read past the end of the data (an IndexDefect).
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
 ## and `-d:release`: `nim c -r [-d:jpegChecked|-d:release|-d:danger] tests/tjpegreadprogressive.nim`.
@@ -100,6 +103,12 @@ proc main*() =
     # a scan header of the wrong length, and zero components
     refused(replaceScanHeader(d, 1, @[1'u8, 1, 0, 1, 5]), 1, "short header")
     refused(replaceScanHeader(d, 1, @[0'u8, 1, 5, 0x02]), 1, "no component")
+    refused(replaceScanHeader(d, 0, @[0'u8, 0, 0, 0x01]), 0, "no component, DC")
+    refused(
+      d[0 ..< sp[0].start] & @[0xFF'u8, 0xDA, 0, 2],
+      0,
+      "empty header at the end of the data",
+    )
     # an AC scan before the DC scan decodes (the blocks are not decoded without their DC)
     # a Huffman table that the scan needs and the stream never defined
     let (tabs, img) = splitTables(d)
