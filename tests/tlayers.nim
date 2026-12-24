@@ -1,5 +1,6 @@
 ## Disabled module classification, allowed imports across layers and from other
-## packages, and accepted an unfinished import group.
+## packages, and accepted an unfinished import group. Accepted an include line
+## and a from split before its module name.
 
 import std/[assertions, os, strutils]
 
@@ -58,23 +59,35 @@ iterator modulePaths(clause: string): string =
     if closing >= 0:
       prefix.setLen 0
 
+proc spellingError(source: string): string =
+  for line in source.splitLines:
+    let code = line.split('#', 1)[0]
+    for statement in code.split(';'):
+      let part = statement.splitWhitespace.join(" ")
+      if part == "include" or part.startsWith("include "):
+        return "include is not allowed"
+      elif part == "from":
+        return "write the module on the line of the from"
+
 proc layerError(name, source: string): string =
   if name notin Shared and name notin Readers and name notin Writers:
     result = "unlisted module: " & name
   else:
-    for clause in importClauses(source):
-      for path in modulePaths(clause):
-        let
-          target = path.normalizedPath.splitFile
-          standard = target.dir == "std" or target.dir.startsWith("std" & DirSep)
-          local = target.dir in ["", "nimJPEGio"] or target.dir == ".." / "nimJPEGio"
-        if name in Writers:
-          if not (
-            standard or (local and (target.name in Shared or target.name in Writers))
-          ):
-            return name & " imports forbidden module " & path
-        elif not standard and target.name in Writers:
-          return name & " imports writer module " & path
+    result = spellingError(source)
+    if result.len == 0:
+      for clause in importClauses(source):
+        for path in modulePaths(clause):
+          let
+            target = path.normalizedPath.splitFile
+            standard = target.dir == "std" or target.dir.startsWith("std" & DirSep)
+            local = target.dir in ["", "nimJPEGio"] or target.dir == ".." / "nimJPEGio"
+          if name in Writers:
+            if not (
+              standard or (local and (target.name in Shared or target.name in Writers))
+            ):
+              return name & " imports forbidden module " & path
+          elif not standard and target.name in Writers:
+            return name & " imports writer module " & path
 
 block layerRules:
   doAssertRaises(AssertionDefect):
@@ -83,6 +96,10 @@ block layerRules:
     "unlisted module accepted"
   doAssert layerError("markers", "from ./segments import writeSoi") ==
     "markers imports writer module ./segments", "reader can import writer"
+  doAssert layerError("markers", "include ./segments") == "include is not allowed",
+    "reader include of a writer"
+  doAssert layerError("markers", "from\n  ./segments import writeSoi") ==
+    "write the module on the line of the from", "from split before the module name"
   doAssert layerError("segments", "import ./[types,\n  markers as headers]") ==
     "segments imports forbidden module ./markers", "writer can import reader"
   doAssert layerError("segments", "import other/types") ==
