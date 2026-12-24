@@ -7,20 +7,21 @@
 ## the count also after the status was set; width and height swapped in the frame; the
 ## restart interval clamped lower; 4:4:4 whatever was asked; grey sampled 2x1; dst[0]
 ## changed; quantiser steps kept from the first call, changed on every other call, or after
-## the fifth; a view of dst changing the status; a view of dst changing the output needs
-## `nim asan` or the libFuzzer target; restart markers declared 200 times under
+## the fifth; a view of dst changing the status; restart markers declared 200 times under
 ## jhOptimised; other steps in the tables stream; that stream not starting with SOI or left
 ## empty; writeJpegTables refusing grey, giving another status, writing on a refusal or
 ## changing dst[0]; the end marker left off a picture or the tables stream; rows read at
 ## the packed width instead of the stride. Restoring the RGB and CMYK refusal
 ## also rejected their tables in the probe.
+## Growing dst before reading its pixel view can leave the output unchanged and needs
+## AddressSanitizer to detect the stale read.
 
 import std/[assertions, random]
 import utils/encodeprobe
 import nimJPEGio
 
 const
-  Count = 1200 ## a debug run stays near five seconds
+  Count = 3000
   Seed = 1
   MaxInput = 700
 
