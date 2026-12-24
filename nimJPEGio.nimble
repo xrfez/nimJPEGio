@@ -2,7 +2,7 @@
 
 version       = "0.3.0"
 author        = "xrfez"
-description   = "Baseline and progressive JPEG decoding and baseline JPEG encoding in plain Nim"
+description   = "Pure Nim JPEG (JPG) decode and encode: baseline, progressive, CMYK, YCCK, thumbnails, EXIF and ICC"
 license       = "MIT"
 srcDir        = "src"
 
