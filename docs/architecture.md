@@ -62,6 +62,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpeglayout.nim` checks scaled geometry, full-size fixture parity, and buffer budgets.
 - `tests/tjpegentropy.nim` checks Annex K codes, bit packing, stuffing and restart markers,
   and round-trips sequential scans while comparing counted and emitted symbols.
+- `tests/tjpeghuffopt.nim` checks Huffman tie order, length limiting, prefix codes and bit costs.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,
