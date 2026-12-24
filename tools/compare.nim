@@ -13,6 +13,7 @@ type
     exArithmetic = "arithmetic"
     exLossless = "lossless"
     exSampling = "non-integer sampling ratios"
+    exLarge = "over 65500 pixels"
     exDamaged = "damaged"
 
   Sampling = tuple[h, v: int]
@@ -88,7 +89,12 @@ proc readFrameSegment(frame: var Frame, marker: int, body: openArray[byte]) =
   frame.marker = marker
   if body.len >= 6:
     frame.bits = int(body[0])
+    let
+      height = int(body[1]) * 256 + int(body[2])
+      width = int(body[3]) * 256 + int(body[4])
     frame.components = int(body[5])
+    if width > 65500 or height > 65500:
+      frame.expected.incl exLarge
     for i in 0 ..< min(frame.components, (body.len - 6) div 3):
       let hv = int(body[7 + 3 * i])
       frame.sampling.add (hv shr 4, hv and 15)
@@ -434,6 +440,9 @@ when isMainModule:
   if args == @["--probe"]:
     probeLibjpeg()
   elif args.len == 3 and args[0] == "--compare-file":
-    compareFile(args[1], JpegScale(parseInt(args[2])))
+    try:
+      compareFile(args[1], JpegScale(parseInt(args[2])))
+    except CatchableError as error:
+      quit(error.msg, 3)
   else:
     main(args)

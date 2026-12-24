@@ -1,6 +1,7 @@
 ## Worker records at each scale and the report from the real comparison tool.
 ## Seen to fail with the path sort removed, a half record left to raise ValueError,
-## and the files printed in reverse order.
+## and the files printed in reverse order. The cut-file damaged label assertions fail if
+## the label is removed from the comparison summary.
 ## Not on Windows: the comparison uses a POSIX shell and links to the fixtures.
 
 import std/[assertions, os, osproc, strtabs, strutils, tempfiles]
@@ -32,6 +33,7 @@ proc checkReply(output: string, code: int, expected: Outcome, detail: string) =
 
 block workerResults:
   checkReply("", 134, coFailed, "worker=exit(134)")
+  checkReply("", 3, coFailed, "worker=exit(3)")
   let unreadable =
     Refused.replace("\"inputError\":\"\"", "\"inputError\":\"read error\"")
   checkReply(unreadable, 0, coFailed, "libjpeg=skipped")
@@ -63,6 +65,25 @@ block sortedPathsWithLinks:
   let paths = jpegPaths(dir)
   doAssert paths == @[link, file], $paths
 
+proc wideFrame(data: string): string =
+  result = data
+  var
+    position = 2
+    sof = -1
+  while sof < 0 and position + 3 < data.len:
+    if data[position] == '\xFF':
+      let marker = ord(data[position + 1])
+      let length = ord(data[position + 2]) * 256 + ord(data[position + 3])
+      if marker in {0xC0 .. 0xC3, 0xC5 .. 0xC7, 0xC9 .. 0xCB, 0xCD .. 0xCF}:
+        sof = position
+      else:
+        position += 2 + length
+    else:
+      inc position
+  doAssert sof >= 0, "fixture has no frame header"
+  result[sof + 7] = chr(255)
+  result[sof + 8] = chr(221)
+
 block realTool:
   let
     dir = createTempDir("tcompare-tool", "")
@@ -85,6 +106,10 @@ block realTool:
   )
   doAssert build.exitCode == 0, build.output
 
+  let exception =
+    execCmdEx(quoteShellCommand([tool, "--compare-file", "missing.jpg", "bad"]))
+  doAssert exception.exitCode == 3, exception.output
+
   let command = quoteShellCommand([tool, dir, "--scales"])
   let missing = execCmdEx(command, env = {"LIBJPEG": dir / "missing.so"}.newStringTable)
   doAssert missing.exitCode == 1 and "No compatible libjpeg" in missing.output,
@@ -97,6 +122,14 @@ block realTool:
       fixtures = jpegPaths(root / "tests" / "data" / "jpeg")
       cut = dir / "z cut's.jpg"
       link = dir / "a.jpeg"
+      largeDir = createTempDir("tcompare-large", "")
+    defer:
+      removeDir(largeDir)
+    let large = largeDir / "large.jpg"
+    writeFile(large, wideFrame(readFile(fixtures[0])))
+    let largeReport = execCmdEx(quoteShellCommand([tool, largeDir]))
+    doAssert largeReport.exitCode == 0 and
+      "expected=over 65500 pixels" in largeReport.output, largeReport.output
     for path in fixtures:
       createSymlink(path, dir / path.extractFilename)
     writeFile(cut, readFile(fixtures[0]).substr(0, 1))
@@ -106,9 +139,11 @@ block realTool:
     let lines = report.output.splitLines()
     for i, path in [link, cut]:
       doAssert lines[i].startsWith(escape(path)), lines[i]
+      doAssert "expected=damaged" in lines[i], lines[i]
       for scale in ["1/1", "1/2", "1/4", "1/8"]:
         doAssert scale & " both refuse" in lines[i], lines[i]
     let n = fixtures.len
     doAssert lines[2] ==
       "Summary: " & $(n + 2) & " files, " & $n & " equal, 2 with differences",
       report.output
+    doAssert lines[^2].endsWith("damaged=2"), lines[^2]

@@ -49,7 +49,7 @@ Use the second command on an x86-64-v3 processor (which includes AVX2). The flag
 changes the build of nimJPEGio. The installed libjpeg-turbo selects its assembly
 at run time.
 
-The comparison loads the LP64 `libjpeg.so.62` memory API at run time. Set `LIBJPEG`
+On Linux, the comparison loads the LP64 `libjpeg.so.62` memory API at run time. Set `LIBJPEG`
 to select a compatible library by path. If the library or its memory API is
 unavailable, the benchmark reports that and prints the usual median timings.
 
