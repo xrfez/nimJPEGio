@@ -49,7 +49,9 @@ type
     jsDnl ## the frame height is zero (defined by a DNL marker): not supported
     jsComponents ## a component count other than 1, 3 or 4
     jsBadSampling ## a sampling factor outside 1..4
-    jsTooLarge ## the frame exceeds a dimension, sample, block or workspace limit
+    jsTooLarge
+      ## the frame exceeds a dimension, sample, block or workspace limit, or
+      ## metadata or the file exceeds its byte limit
     jsBufferSize ## the caller's buffer is smaller than the picture
     jsBadColour ## the stated colour model or output does not fit the components
     jsBadSize ## a nonpositive dimension or an effective stride shorter than one row
@@ -165,6 +167,23 @@ type
     maxScans*: int = MaxProgressiveScans
       ## most scans of a progressive stream (`jsBadScan` beyond)
 
+  JpegDensityUnit* = enum
+    juNone ## The density ratio gives only the shape of a pixel.
+    juInch ## Pixels per inch.
+    juCm ## Pixels per centimetre.
+    juUnknown ## A unit number the metadata format does not define.
+
+  JpegDensity* = object ## Pixels per unit along the stored image axes.
+    x*, y*: float64 ## Zero if the value is unavailable.
+    unit*: JpegDensityUnit
+
+  JpegExifState* = enum
+    jeNone ## No EXIF segment before the first scan.
+    jeRead
+      ## IFD0 read successfully. Unstated values are zero; an unstated unit is
+      ## inch, also in a damaged block.
+    jeDamaged ## Broken directory or value. Readable facts are still reported.
+
   JpegInfo* = object ## What the headers say, without decoding the picture.
     width*, height*: int ## the source picture's size in pixels
     components*: int ## 1, 3 or 4
@@ -185,6 +204,19 @@ type
     restartInterval*: int
       ## MCUs between restart markers in force at the first scan (0: none); a later
       ## change governs the scans after it and is not reported
+
+    density*: JpegDensity ## Density from the last JFIF header before the first scan.
+    exif*: JpegExifState ## State of the first EXIF header before the first scan.
+    exifDensity*: JpegDensity
+      ## Density from that EXIF header; an unstated unit is inch, also in a
+      ## damaged block.
+    orientation*: int
+      ## EXIF orientation (1..8), or zero if unavailable or invalid.
+      ## The pixels are not turned: a caller that shows the picture must apply
+      ## it. 1 is upright, 2..8 are the EXIF turns and mirrors, 5..8 swap width
+      ## and height (and the density axes).
+    icc*: bool ## An ICC segment was seen before the first scan.
+    xmp*: bool ## A standard or extended XMP segment was seen before the first scan.
 
   JpegResult* = object ## The outcome of a peek or a decode.
     status*: JpegStatus ## what stopped it, or no problem; `describe` words it

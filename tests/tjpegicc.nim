@@ -1,7 +1,8 @@
 ## `readIccProfile`: chunks in any order, every way they can disagree, cut and
 ## damaged headers, the size limit, and `dst` kept on each refusal.
 ##
-## Seen to fail: each check of `metadata.nim` removed on its own.
+## Seen to fail with the count agreement check removed, with the walk stopped
+## at the first complete profile, and with the old `jsTooLarge` description.
 
 import std/assertions
 import nimJPEGio
@@ -95,7 +96,10 @@ block badChunks:
   refused(stream(chunk(0, 2, [1'u8]), one, two), jsBadMetadata, "number 0")
   refused(stream(chunk(3, 2, [1'u8]), one, two), jsBadMetadata, "number above count")
   refused(stream(chunk(1, 0, [1'u8])), jsBadMetadata, "count 0")
-  refused(stream(one, chunk(2, 3, [4'u8])), jsBadMetadata, "count grows")
+  refused(stream(one, two, one), jsBadMetadata, "late duplicate")
+  refused(
+    stream(one, chunk(2, 3, [4'u8]), chunk(3, 3, [5'u8])), jsBadMetadata, "count grows"
+  )
   # The last count alone would call the profile complete.
   refused(stream(chunk(1, 3, [1'u8]), two), jsBadMetadata, "count shrinks")
   # Nothing follows the identifier, not even a byte of the stream.
@@ -133,6 +137,8 @@ block damaged:
 block emptyDst:
   var dst: seq[byte]
   doAssert readIccProfile(stream(one, two), dst) == jsOk and dst == whole, "empty dst"
+  doAssert describe(jsTooLarge) ==
+    "the picture, metadata or file exceeds the configured limit"
   doAssert describe(jsAbsent) == "the stream does not hold what was asked for"
   doAssert describe(jsBadMetadata) ==
     "the pieces of the metadata are missing, repeated or not valid"

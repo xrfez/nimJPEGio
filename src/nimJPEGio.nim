@@ -29,8 +29,9 @@
 ##   are decoded by replication but were not compared with another decoder);
 ##   interleaved and non-interleaved scans, in any number of scans.
 ## * DQT (8- and 16-bit entries), DHT, DRI and restart markers, fill bytes,
-##   byte stuffing; APPn and COM segments are skipped. The JFIF segment and
-##   the Adobe segment (its transform byte) are read for the colour model.
+##   byte stuffing. JFIF and Adobe segments contribute to the colour model.
+##   JFIF and EXIF density, EXIF orientation, and ICC and XMP presence are
+##   reported in `JpegInfo` from the headers before the first scan.
 ## * Tables from a separate stream (`readJpegTables`): a TIFF's JPEGTables tag
 ##   or a PDF's shared tables are read once and the many image streams that go
 ##   with them decode against them; tables inside an image stream override.
@@ -112,7 +113,10 @@
 ## the caller owns: the components as stored (`joStored`, chroma upsampled to
 ## full size, no colour conversion), grey, RGB, RGBA (alpha 255) or CMYK.
 ## In a partly decoded picture the alpha of the filled MCUs is
-## `JpegOptions.fillAlpha` (0, transparent, by default).
+## `JpegOptions.fillAlpha` (0, transparent, by default). The pixels are not
+## turned: a caller that shows the picture must apply it. 1 is upright, 2..8
+## are the EXIF turns and mirrors, 5..8 swap width and height (and the density
+## axes). `JpegInfo.orientation` reports the EXIF value.
 ##
 ## Colour: the caller may state the colour model (TIFF and PDF say it
 ## themselves) or leave `jcDefault`, which uses the rule of libjpeg and the
@@ -141,6 +145,15 @@
 ## horizontally with 2:1 vertically), and by replication for every other
 ## ratio; `JpegOptions.fancy = false` replicates everywhere, and so does
 ## `jscEighth`. YCbCr to RGB uses the JFIF equations in 16-bit fixed point.
+##
+## Header metadata
+## ===============
+## `peekJpeg` and `decodeJpeg` report metadata from before the first scan.
+## The last JFIF segment with a complete header supplies `info.density`. The
+## first EXIF segment supplies `info.exifDensity` and `info.orientation` from
+## its first TIFF directory. Internal metadata damage leaves the JPEG status
+## and pixels unaffected. Use `pixelsPerInch` to prefer complete JFIF density
+## in a physical unit, falling back to EXIF density.
 
 import std/importutils
 import
@@ -157,7 +170,8 @@ export writeJpegTables
 export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,
   JpegResult, JpegTables, JpegDecoder, MaxProgressiveScans, outputChannels,
-  readJpegTables, JpegSegmentKind, JpegSegment, jpegSegments, readIccProfile
+  readJpegTables, JpegSegmentKind, JpegSegment, jpegSegments, readIccProfile,
+  JpegDensityUnit, JpegDensity, JpegExifState
 
 {.push raises: [].}
 
@@ -186,7 +200,7 @@ func describe*(s: JpegStatus): string =
   of jsDnl: "a frame height defined by a DNL marker is not supported"
   of jsComponents: "only 1, 3 or 4 components are supported"
   of jsBadSampling: "a sampling factor is not in 1..4"
-  of jsTooLarge: "the picture or its metadata is larger than the limits allow"
+  of jsTooLarge: "the picture, metadata or file exceeds the configured limit"
   of jsBufferSize: "the buffer is smaller than the picture"
   of jsBadColour: "the colour model or output does not fit the components"
   of jsBadSize: "the width, height or row stride is not valid"
@@ -196,6 +210,15 @@ func describe*(s: JpegStatus): string =
 func ok*(r: JpegResult): bool {.inline.} =
   ## True for `jsOk`, including a successful header peek or an incomplete progressive script.
   r.status == jsOk
+
+func pixelsPerInch*(info: JpegInfo): JpegDensity =
+  ## Uses JFIF density first, then EXIF, if both axes have a value and a physical
+  ## unit. Converts pixels per centimetre to pixels per inch. Returns zero
+  ## density if neither source gives both axes in a physical unit.
+  for density in [info.density, info.exifDensity]:
+    if density.unit in {juInch, juCm} and density.x > 0 and density.y > 0:
+      let scale = if density.unit == juCm: 2.54 else: 1.0
+      return JpegDensity(x: density.x * scale, y: density.y * scale, unit: juInch)
 
 func outputBytes(w, h, ch: int): int =
   result = 0
@@ -274,8 +297,9 @@ proc checkOutput(d: JpegDecoder): JpegStatus =
 proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegResult =
   ## Reads through the first scan header without decoding samples. Once the
   ## frame and output options are accepted, a cut or damaged stream returns
-  ## `jsOk` with the first frame and any JFIF, Adobe and restart interval
-  ## information read so far; `colour` and `inverted` follow from it, so on a cut
+  ## `jsOk` with the first frame and the marker information read so far,
+  ## including density, orientation, ICC and XMP presence, and restart
+  ## interval. `colour` and `inverted` follow from it, so on a cut
   ## stream they may differ from a decode of the whole file.
   ## A progressive stream gives `jsOk` (and `info.progressive`); the kinds that
   ## are not supported give their own status.
@@ -430,8 +454,9 @@ proc decodeJpeg*(
   ## picture that decodes only in part still fills the whole picture area (see
   ## the module description); `result.written` is 0 when no picture was
   ## started. The result's `info` is valid from the frame header on. It reports
-  ## JFIF, Adobe, colour, inversion and restart interval information at the
-  ## first scan header. `dec` keeps its memory between calls, so decoding many
+  ## marker information at the first scan header, including density and EXIF
+  ## orientation. The decoder writes the pixels in the stored orientation.
+  ## `dec` keeps its memory between calls, so decoding many
   ## pictures of one size allocates only the first time.
   decodeImpl(dec, data, tables, dst, opts)
 

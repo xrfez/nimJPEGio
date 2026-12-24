@@ -95,6 +95,11 @@ proc probe*(
       "refused after an accepting peek"
     doAssert shortBy > 0 or decoded.status != jsBufferSize,
       "the peeked size is too small"
+    if decoded.written > 0:
+      let (peeked, read) = (header.info, decoded.info)
+      doAssert peeked.density == read.density and peeked.exif == read.exif and
+        peeked.exifDensity == read.exifDensity and peeked.orientation == read.orientation and
+        peeked.icc == read.icc and peeked.xmp == read.xmp, "metadata differs from peek"
   if opts.scale != jscFull and shortBy == 0:
     checkAgainstFull(decoded, data, tables, opts)
   result = decoded.status

@@ -46,13 +46,18 @@ proc readIccProfile*(
   ## and the profile's content is not checked. On any status but `jsOk`, `dst` is
   ## unchanged. `data` must not be a view of `dst`.
   ##
+  ## Header validation precedes the size check. A malformed or repeated chunk
+  ## takes precedence over later framing errors, even after a complete set.
+  ## An end-of-image marker closes the headers, like a first scan header.
+  ## Framing errors matter only while chunks are incomplete or absent.
+  ##
   ## - `jsNotJpeg`: no start-of-image marker.
   ## - `jsAbsent`: the headers hold no profile.
   ## - `jsBadMetadata`: a chunk is missing, repeated, too short for its number and
   ##   count, numbered 0 or above the count, or disagrees about the count; or all
   ##   chunks are there and hold no bytes.
   ## - `jsTruncated`, `jsBadMarker`: the headers are cut or damaged before the
-  ##   profile is complete.
+  ##   profile is complete or while it is absent.
   ## - `jsTooLarge`: the profile is longer than `maxBytes`. The default holds any
   ##   profile a JPEG stream can carry.
   if not hasSoi(data):

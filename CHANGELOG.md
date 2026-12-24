@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `peekJpeg` and `decodeJpeg` report JFIF and EXIF density, EXIF orientation,
+  and ICC and XMP presence before the first scan. Use `pixelsPerInch` to get
+  density in inches. The pixels are not turned: a caller that shows the picture
+  must apply it. 1 is upright, 2..8 are the EXIF turns and mirrors, 5..8 swap
+  width and height (and the density axes).
+
 ## 0.3.0 (2026-12-24)
 
 - Build and test without installing Nim: a container in `contrib/devcontainer`.

@@ -38,6 +38,22 @@ echo header.info.width, " x ", header.info.height, ": ", describe(decoded.status
 A damaged or cut stream can still give a picture: `written` is then not 0, `status` says
 what went wrong and `mcus` counts the blocks (MCUs) decoded without a fault.
 
+## Density and orientation
+
+`peekJpeg` and `decodeJpeg` report the density from JFIF and EXIF separately in
+`info.density` and `info.exifDensity`. `pixelsPerInch(info)` prefers JFIF when both
+axes have a value and the unit is inches or centimetres. It falls back to EXIF,
+converts pixels per centimetre to pixels per inch and returns zero density when
+neither source qualifies.
+
+`info.orientation` is the EXIF value 1–8, or zero if unavailable. The pixels are
+not turned: a caller that shows the picture must apply it. 1 is upright, 2..8
+are the EXIF turns and mirrors, 5..8 swap width and height (and the density
+axes). The last complete JFIF header and the first EXIF segment
+before the first scan count. `info.exif` distinguishes absent, read and damaged
+EXIF. Damage inside metadata leaves the decoded pixels and JPEG status unaffected.
+`info.icc` and `info.xmp` indicate segment presence before the first scan.
+
 ## Reading marker segments
 
 Use `jpegSegments(data)` to inspect the headers through the first scan (marker `0xDA`).
@@ -48,8 +64,10 @@ If the iterator yields nothing or ends on a marker other than `0xDA`, the header
 ## Reading an ICC profile
 
 `readIccProfile` joins the chunks of an embedded profile and appends them to a `seq` you
-own. It gives `jsAbsent` when there is no profile and `jsBadMetadata` when its chunks do
-not fit together.
+own. A scan header or end-of-image marker closes the headers. Closed headers without
+a profile give `jsAbsent`. Missing, inconsistent or repeated chunks give
+`jsBadMetadata`, including repeats after a complete set. A framing error matters
+while the profile is absent or incomplete. The byte limit is checked after validation.
 
 ```nim
 import nimJPEGio

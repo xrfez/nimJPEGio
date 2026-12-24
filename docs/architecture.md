@@ -12,9 +12,14 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
 - `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
 - `segmentwalk` finds markers and checks segment lengths for image headers and standalone tables.
-  Its `jpegSegments` iterator classifies headers by marker and identifier and yields byte ranges
-  in the input. Imports `tables` and `types`.
-- `markers` interprets frame headers and standalone tables. Imports `layout`, `segmentwalk`, `tables` and `types`.
+  It classifies segments by marker and identifier for the header reader and the
+  `jpegSegments` iterator, which yields byte ranges in the input. Imports `tables` and `types`.
+- `markers` interprets frame headers, metadata and standalone tables. It keeps JFIF
+  density from the last complete JFIF header and EXIF facts from the first EXIF
+  segment, along with ICC and XMP presence. These facts are final at the first scan.
+  Imports `exif`, `layout`, `segmentwalk`, `tables` and `types`.
+- `exif` reads orientation, both resolutions and the unit from TIFF IFD0 in either
+  byte order and reports readable facts from damaged directories. Imports `types`.
 - `metadata` joins the chunks of an ICC profile found by `jpegSegments`. Imports `segmentwalk` and `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
   It also builds optimal specifications from symbol counts.
@@ -98,6 +103,9 @@ beside them. `-d:jpegChecked` turns the checks back on.
   buffers and encoder reuse. Both writer overloads match the lengths and digests of
   352 libjpeg-turbo 3.2.0 files in `tests/data/enc/reference.txt`.
 - `tests/tlayers.nim` checks imports between reader and writer modules.
+- `tests/tjpegexif.nim` checks JFIF and EXIF facts and their precedence, both TIFF
+  byte orders, damaged and generated metadata, the first scan boundary and pixels
+  in their stored orientation through every decode overload.
 - `tests/tjpegicc.nim` checks `readIccProfile`: chunk order and count, cut and damaged
   headers, the size limit, and that a refusal leaves the destination alone.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
@@ -113,9 +121,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   to catch changes in decode status, image metadata or output bytes.
 - `tests/tfuzzjpeg.nim` checks that decoder internals stay private. It runs generated
   and damaged streams and every prefix of four fixtures through the probe in
-  `tests/utils/jpegprobe.nim`. The probe checks segment ranges and is shared by the libFuzzer
-  target `tests/fuzz/fjpeg.nim`.
-  `tests/utils/jpegprobe.nim`, which the libFuzzer target `tests/fuzz/fjpeg.nim` shares.
+  `tests/utils/jpegprobe.nim`. The probe checks segment ranges and metadata agreement.
+  The libFuzzer target `tests/fuzz/fjpeg.nim` also uses the probe.
 - `tests/tjpegencfuzz.nim` runs generated writer calls through the probe in
   `tests/utils/encodeprobe.nim`, which the libFuzzer target `tests/fuzz/fencode.nim` shares:
   refusals and their statuses, round trips, encoder reuse, pixels viewing the output,
