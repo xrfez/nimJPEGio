@@ -85,6 +85,41 @@ jobs:
       - name: Count JPEG instructions
         run: docker exec -e XDG_CACHE_HOME=/work/.nimcache -w /work dev nim count
 
+  asan:
+    if: ${{ !github.event.repository.private }}   # free on public repositories only
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jiro4989/setup-nim-action@v2
+        with: { nim-version: '2.4.2' }
+      - name: Tests with Clang AddressSanitizer
+        shell: bash
+        run: |
+          git ls-files -z 'tests/t*.nim' ':!tests/tester.nim' ':!tests/tformat.nim' |
+            xargs -0 nim asan
+
+  macos:
+    if: ${{ !github.event.repository.private }}   # free on public repositories only
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jiro4989/setup-nim-action@v2
+        with: { nim-version: '2.4.2' }
+      - uses: actions/cache@v4
+        with:
+          path: nimcache-macos
+          key: nimcache-macos-2.4.2-${{ github.sha }}
+          restore-keys: nimcache-macos-2.4.2-
+      - name: Tests
+        shell: bash
+        env:
+          XDG_CACHE_HOME: ${{ github.workspace }}/nimcache-macos
+        run: |
+          git ls-files -z 'tests/t*.nim' ':!tests/tester.nim' ':!tests/tformat.nim' |
+            xargs -0 nim c -r --hints:off tests/tester.nim --no-display --timeout:900
+
   windows-tests:
     if: ${{ !github.event.repository.private }}   # free on public repositories only
     runs-on: windows-latest

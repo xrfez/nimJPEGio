@@ -34,18 +34,22 @@ task winRelease, "Cross-compile the Windows .exe with zig cc (no MinGW)":
     "--passC:'-target x86_64-windows-gnu' --passL:'-target x86_64-windows-gnu' " &
     "-o:bin/nimJPEGio.exe " & main
 
-task test, "Run the test suite (tests/t*.nim, in parallel; names narrow it)":
-  # Everything after the word "test" on the command line goes to the tester.
-  var args = ""
+proc testerArgs(taskName: string): string =
   var seen = false
   for i in 1 .. paramCount():
-    if seen: args.add " " & quoteShell(paramStr(i))
-    elif paramStr(i) == "test": seen = true
-  selfExec "c -r --hints:off --warnings:off -o:tests/tester tests/tester.nim" & args
+    if seen:
+      result.add " " & quoteShell(paramStr(i))
+    elif paramStr(i) == taskName:
+      seen = true
 
-task asan, "Run the tests under AddressSanitizer (clang)":
-  selfExec "c -r --hints:off --warnings:off -o:tests/tester tests/tester.nim " &
-    "--flags:'--cc:clang -d:useMalloc -d:noSignalHandler --debugger:native " &
+task test, "Run the test suite (tests/t*.nim, in parallel; names narrow it)":
+  selfExec "c -r --hints:off --warnings:off -o:tests/tester tests/tester.nim" &
+    testerArgs("test")
+
+task asan, "Run the tests under AddressSanitizer (clang; names narrow it)":
+  selfExec "c -r --hints:off --warnings:off -o:tests/tester tests/tester.nim" &
+    testerArgs("asan") &
+    " --flags:'--cc:clang -d:useMalloc -d:noSignalHandler --debugger:native " &
     "--passC:-fsanitize=address --passC:-fno-omit-frame-pointer --passL:-fsanitize=address'"
 
 task count, "Count JPEG instructions under Callgrind (Linux x86-64-v3)":
