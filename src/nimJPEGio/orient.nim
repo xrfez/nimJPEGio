@@ -5,7 +5,10 @@ import ./types
 {.push raises: [].}
 
 type SourceOrder = object
+  # start, xStep and yStep are byte offsets in the source for one step right or down in the output.
   start, xStep, yStep: int
+
+const BlockColumns = 32 ## Columns grouped on an axis swap, so source rows stay in cache.
 
 func pixelBytes(width, height, channels, orientation: int): int =
   result = 0
@@ -47,7 +50,7 @@ func turnPixels(
     dst: var openArray[byte],
 ) =
   if orientation in 0 .. 1:
-    copyMem(addr dst[0], addr src[0], size)
+    moveMem(addr dst[0], addr src[0], size)
   else:
     let row = width * channels
     # Read from the stored corner that becomes the top left, in display order.
@@ -73,7 +76,7 @@ func turnPixels(
         (height, width)
       else:
         (width, height)
-    let blockWidth = if swapsAxes: 32 else: w
+    let blockWidth = if swapsAxes: BlockColumns else: w
     case channels
     of 1:
       copyTurn[1](src, dst, w, h, blockWidth, order)
@@ -88,7 +91,8 @@ proc orientPixels*(
     dst: var openArray[byte],
 ): JpegStatus =
   ## Copies a packed picture with 1, 3 or 4 channels into a separate buffer.
-  ## Orientations 0 and 1 copy the pixels in order. Orientations 5..8 swap the axes.
+  ## `src` and `dst` must not overlap. Orientations 0 and 1 copy the pixels in
+  ## order. Orientations 5..8 swap the axes.
   ## Returns `jsBadSize` for nonpositive or overflowing dimensions, unsupported
   ## channels or an orientation outside 0..8, and `jsBufferSize` if either
   ## buffer is short. A refusal leaves `dst` untouched.
