@@ -221,13 +221,14 @@ func validBand(scan: ProgressiveBand, components: int): bool =
     (components == 1 and scan.ss in 1 .. 63 and scan.se in scan.ss .. 63)
   )
 
-# First AC needs at most 63 * 26 bits, two 30-bit EOB headers and 7 carry
+# reserveBlock accounts separately for whole bytes waiting in the bit writer.
+# First AC needs at most 63 * 26 bits, two 30-bit EOB headers and 7 partial
 # bits, or 2 * ceil(1705 / 8) = 428 bytes with padding and stuffing.
 # Refined AC can flush 937 pending correction bits and a 30-bit EOB header.
 # Budget 17 bits for each of the 63 coefficients. A second EOB can only
 # cover a trailing run of one block after a new coefficient. Its 16-bit
 # symbol plus one correction bit fits the budget of one trailing position.
-# With 7 carry bits, padding and stuffing take at most 2 * ceil(2045 / 8) =
+# With 7 partial bits, padding and stuffing take at most 2 * ceil(2045 / 8) =
 # 512 bytes, including an EOB and padding at a restart or scan end.
 proc walkScan[emit: static bool](
     pass: var ScanPass[emit],

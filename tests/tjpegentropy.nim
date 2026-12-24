@@ -6,6 +6,9 @@
 ## interleaved MCU, removed writeRestart's four-byte reserve, and counted
 ## padded blocks in a non-interleaved scan.
 ## Included DC in the AC mask, skipped coefficient 63 and emitted EOB after a full block.
+## Skipped each byte-output room check, batched short tails and FF bytes, delayed
+## a full word, flushed an empty tail and kept a bit from a zero-length input.
+## Left the reserve one byte short and omitted queued bytes from block and restart room.
 
 import std/[assertions, importutils, random]
 import nimJPEGio except addSegment
@@ -466,6 +469,92 @@ proc writeBits(w: var ReferenceWriter, value: uint32, n: int) =
 proc padOnes(w: var ReferenceWriter) =
   if w.pending != 0:
     w.writeBits(0x7F, 8 - w.pending)
+
+block wordPacking:
+  for ffAt in -1 .. 3:
+    var word = 0x12345678'u32
+    if ffAt >= 0:
+      word = word or (0xFF'u32 shl (8 * ffAt))
+    var dst = @[0x91'u8]
+    var writer = initBitWriter(dst)
+    writer.reserveBlock(dst)
+    writer.putBits(dst, word shr 27, 5)
+    writer.putBits(dst, word, 27)
+    var reference = ReferenceWriter(data: @[0x91'u8])
+    reference.writeBits(word, 32)
+    doAssert dst[0 ..< reference.data.len] == reference.data,
+      "four-byte group differs before finish at FF position " & $ffAt
+    writer.finish(dst)
+    doAssert dst == reference.data, "four-byte group changed at finish"
+
+block bitSequences:
+  var rng = initRand(18271)
+  for trial in 0 ..< 2048:
+    var dst = @[0xA7'u8, 0x39]
+    var writer = initBitWriter(dst)
+    var reference = ReferenceWriter(data: @[0xA7'u8, 0x39])
+    writer.reserveBlock(dst)
+    for i in 0 ..< 24:
+      let
+        n = rng.rand(1 .. 16)
+        m = rng.rand(0 .. 11)
+        value =
+          case rng.rand(3)
+          of 0:
+            high(uint32)
+          of 1:
+            high(uint32) xor (1'u32 shl rng.rand(31))
+          else:
+            rng.next().uint32
+      writer.putBits(dst, value, n + m)
+      writer.putBits(dst, high(uint32), 0)
+      reference.writeBits(value shr m, n)
+      reference.writeBits(value, m)
+      if i mod 7 == 6:
+        let index = trial + i div 7
+        writer.writeRestart(dst, index)
+        reference.padOnes()
+        reference.data.add [0xFF'u8, byte(0xD0 + index mod 8)]
+    writer.finish(dst)
+    reference.padOnes()
+    doAssert dst == reference.data,
+      "packing, padding or restart differs in sequence " & $trial
+
+block oneByteShort:
+  for (word, needed) in [(0x12345678'u32, 4), (0x1234FF78'u32, 5)]:
+    var bytes: array[8, byte]
+    var writer = initBitWriter([])
+    writer.putBits(bytes, word shr 27, 5)
+    # Keep real storage past the end of the view for the unchecked mutation.
+    doAssertRaises AssertionDefect:
+      writer.putBits(bytes.toOpenArray(0, needed - 2), word, 27)
+    doAssert bytes == default(typeof(bytes)), "short write reached the destination"
+
+  var dst = @[0xA7'u8]
+  let writer = initBitWriter(dst)
+  dst.setLen(BlockReserve)
+  writer.reserveBlock(dst)
+  doAssert dst.len == 1 + BlockReserve, "reserve must grow with one byte short"
+
+block bufferedReserve:
+  var dst = @[0xA7'u8]
+  var writer = initBitWriter(dst)
+  writer.reserveBlock(dst)
+  writer.putBits(dst, 0xFF_FFFF, 24)
+  writer.reserveBlock(dst)
+  doAssert dst.len == 1 + BlockReserve + 6, "block reserve missed buffered bytes"
+
+block bufferedRestart:
+  var dst = @[0xA7'u8]
+  var writer = initBitWriter(dst)
+  writer.reserveBlock(dst)
+  writer.putBits(dst, 0x7FF_FFFF, 27)
+  writer.putBits(dst, 0xF, 4)
+  dst.setLen(10) # Prefix, eight stuffed bytes and room for one marker byte.
+  writer.writeRestart(dst, 8)
+  writer.finish(dst)
+  doAssert dst == @[0xA7'u8, 0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0xD0],
+    "restart with a full stuffed tail and one byte short"
 
 proc writeCoefficient(w: var ReferenceWriter, table: HuffCodes, value, run: int) =
   var magnitude = abs(value)
