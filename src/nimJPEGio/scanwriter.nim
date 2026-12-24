@@ -25,6 +25,10 @@ type
   ScanCounts* = array[HuffClass, array[2, array[257, int64]]]
     ## Symbol frequencies by class and slot, with entry 256 reserved.
 
+  ScanFrame* = object
+    ## Frame dimensions in pixels and the sampling maxima over all frame components.
+    width*, height*, hMax*, vMax*: int
+
   ComponentGrid = object
     width, height, stride: int
 
@@ -44,29 +48,19 @@ type
 func ceilDiv(n, d: int): int {.inline.} =
   1 + (n - 1) div d
 
-func planScan*(
+func planScanImpl(
     components: openArray[ScanComponent],
-    width, height: int,
+    frame: ScanFrame,
     grid: var ScanGrid,
-    frameHMax = 0,
-    frameVMax = 0,
+    exact: static bool,
 ): bool =
-  ## Validates the scan's component stores and calculates their layout in the frame.
-  ## A zero frame sampling maximum is inferred from the selected components.
+  let (width, height, hMax, vMax) = (frame.width, frame.height, frame.hMax, frame.vMax)
   if components.len in 1 .. 4 and width in 1 .. 65535 and height in 1 .. 65535 and
-      frameHMax in 0 .. 4 and frameVMax in 0 .. 4:
-    let
-      hLimit = if frameHMax == 0: 4 else: frameHMax
-      vLimit = if frameVMax == 0: 4 else: frameVMax
-    var
-      hMax = max(1, frameHMax)
-      vMax = max(1, frameVMax)
-      mcuBlocks = 0
+      hMax in 1 .. 4 and vMax in 1 .. 4:
+    var mcuBlocks = 0
     for c in components:
-      if c.hSamp notin 1 .. hLimit or c.vSamp notin 1 .. vLimit or c.table notin 0 .. 1:
+      if c.hSamp notin 1 .. hMax or c.vSamp notin 1 .. vMax or c.table notin 0 .. 1:
         return false
-      hMax = max(hMax, c.hSamp)
-      vMax = max(vMax, c.vSamp)
       mcuBlocks += c.hSamp * c.vSamp
     # T.81 B.2.3: an interleaved MCU holds at most 10 blocks.
     if components.len > 1 and mcuBlocks > 10:
@@ -80,7 +74,8 @@ func planScan*(
 
       # Both padded component axes are at most 8195 blocks, including rounding.
       let stride = frameCols * c.hSamp
-      if c.blocks.len < stride * frameRows * c.vSamp:
+      let spare = c.blocks.len - stride * frameRows * c.vSamp
+      if spare < 0 or (exact and spare > 0):
         return false
       grid.planes[i] = ComponentGrid(
         width: ceilDiv(width * c.hSamp, 8 * hMax),
@@ -94,6 +89,13 @@ func planScan*(
       grid.cols = frameCols
       grid.rows = frameRows
     result = true
+
+func planScan*(
+    components: openArray[ScanComponent], frame: ScanFrame, grid: var ScanGrid
+): bool =
+  ## Validates the selected components against the full frame and plans their scan.
+  ## Both sampling maxima are required in 1..4. Stores must be exactly MCU-padded.
+  result = planScanImpl(components, frame, grid, exact = true)
 
 iterator blocksInMcu*(
     grid: ScanGrid, components: openArray[ScanComponent], mx, my: int
@@ -212,7 +214,11 @@ proc walkScan[emit: static bool](
     restart: uint16,
 ): bool =
   var grid: ScanGrid
-  if planScan(components, width, height, grid):
+  var frame = ScanFrame(width: width, height: height, hMax: 1, vMax: 1)
+  for c in components:
+    frame.hMax = max(frame.hMax, c.hSamp)
+    frame.vMax = max(frame.vMax, c.vSamp)
+  if planScanImpl(components, frame, grid, exact = false):
     var
       pred: array[4, int16]
       dummy: QuantizedBlock
