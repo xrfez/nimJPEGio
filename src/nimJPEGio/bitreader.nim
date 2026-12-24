@@ -121,12 +121,6 @@ proc getBits*(r: var BitReader, n: int): int {.inline.} =
 when not defined(jpegChecked):
   {.pop.}
 
-type RestartStep* = enum
-  ## `rsOk`: the expected restart; `rsEnded`: end of data or EOI; `rsBad`: another marker.
-  rsOk
-  rsEnded
-  rsBad
-
 proc nextMarker(data: openArray[byte], pos: var int): int =
   ## The code of the next marker at or after `pos`, and `pos` moved past it, or -1 when
   ## the data ends first. A stuffed zero is no marker, and fill bytes belong to the one
@@ -143,18 +137,6 @@ proc nextMarker(data: openArray[byte], pos: var int): int =
         inc pos
     else:
       inc pos
-
-proc syncRestart*(r: var BitReader, data: openArray[byte], expect: int): RestartStep =
-  ## Moves to the restart marker that must come next and past it.
-  var p = r.pos
-  let m = nextMarker(data, p)
-  if m < 0 or m == 0xD9:
-    result = rsEnded
-  elif m == 0xD0 + expect:
-    result = rsOk
-    r = BitReader(pos: p)
-  else:
-    result = rsBad
 
 proc nextInterval*(
     r: var BitReader, data: openArray[byte], due, count: int, status: var JpegStatus

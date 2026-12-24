@@ -26,6 +26,8 @@
 ## The scan header's component count and length checks: without the check for a count of 0
 ## the DC scan of no component was accepted and a picture written; without the one for an
 ## empty header the count was read past the end of the data (an IndexDefect).
+## Damaged scans: with a failed MCU skipped alone, and not with all its interval, 500
+## damaged scans took some 60 times as long as one ("500 scans").
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
 ## and `-d:release`: `nim c -r [-d:jpegChecked|-d:release|-d:danger] tests/tjpegreadprogressive.nim`.
@@ -419,6 +421,38 @@ proc main*() =
     let (rc, _) = decode(claim, Stored, 1024 * 1024)
     doAssert rc.status in {jsTruncated, jsDamaged} and epochTime() - t0 < 1.0,
       $rc.status
+
+  block progressive_damaged_scans_time:
+    # 500 scans without data over 65,536 blocks: a damaged scan ends at once, so the
+    # decode costs one picture and not 500 passes over it
+    let deep = fixture("enc_prog_deep_scans_8x8")
+    let spans = scanSpans(deep)
+    var stream = deep[0 ..< spans[0].start]
+    let sof = sofAt(stream)
+    for i in [5, 7]: # 2048 x 2048
+      stream[sof + i] = 8
+      stream[sof + i + 1] = 0
+    let head = stream
+    for n in 0 ..< 500:
+      if n > 0:
+        stream.add deep[spans[n - 1].stop ..< spans[n].start]
+      stream.add deep[spans[n].start ..< spans[n].hdrEnd]
+    var pixels = newSeq[byte](2048 * 2048)
+    var dec: JpegDecoder
+
+    proc seconds(data: openArray[byte]): float =
+      ## The shortest of three decodes.
+      result = Inf
+      for _ in 0 ..< 3:
+        let t0 = epochTime()
+        let r = decodeJpeg(dec, data, pixels, Stored)
+        result = min(result, epochTime() - t0)
+        doAssert r.written == pixels.len and r.mcus == 0, $r.status
+
+    let first = deep[spans[0].start ..< spans[0].hdrEnd]
+    let one = seconds(head & first & marker(0xD9))
+    let all = seconds(stream & marker(0xD9))
+    doAssert all < 10 * one + 0.2, "500 scans " & $all & " s, one " & $one & " s"
 
   echo "tjpegreadprogressive: ok"
 
