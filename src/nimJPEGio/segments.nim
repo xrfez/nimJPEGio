@@ -33,7 +33,7 @@ func storedColour*(opts: JpegEncodeOptions): JpegColour =
     case opts.layout
     of jlGrey:
       {jcGrey}
-    of jlRgb, jlRgba:
+    of jlRgb, jlRgba, jlBgr, jlBgra:
       {jcYCbCr, jcRgb}
     of jlCmyk:
       {jcCmyk, jcYcck}
@@ -43,7 +43,7 @@ func storedColour*(opts: JpegEncodeOptions): JpegColour =
     result =
       case opts.layout
       of jlGrey: jcGrey
-      of jlRgb, jlRgba: jcYCbCr
+      of jlRgb, jlRgba, jlBgr, jlBgra: jcYCbCr
       of jlCmyk: jcCmyk
 
 func hasChroma*(colour: JpegColour): bool {.inline.} =

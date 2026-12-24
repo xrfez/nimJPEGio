@@ -66,16 +66,26 @@ proc splitRgb(
     c[x] = src[stride * x + 2]
 
 proc rgbRow*(
-    src: openArray[byte], a, b, c: var openArray[byte], w, padded: int, rgba, ycc: bool
+    src: openArray[byte],
+    a, b, c: var openArray[byte],
+    w, padded: int,
+    alpha, ycc: bool,
+    bgr = false,
 ) =
-  ## Splits `w` RGB or RGBA pixels into Y, Cb, Cr when `ycc`, otherwise R, G, B.
-  ## Ignores alpha and extends each right edge after conversion.
-  let stride = if rgba: 4 else: 3
+  ## Splits `w` pixels into Y, Cb, Cr when `ycc`, otherwise R, G, B.
+  ## Reads blue first when `bgr`, discards alpha and extends each right edge.
+  let stride = if alpha: 4 else: 3
   if fits(w, padded, src.len div stride, min(a.len, min(b.len, c.len))):
-    if rgba:
-      splitRgb(src, a, b, c, w, 4)
+    template split(step: static int) =
+      if bgr:
+        splitRgb(src, c, b, a, w, step)
+      else:
+        splitRgb(src, a, b, c, w, step)
+
+    if alpha:
+      split(4)
     else:
-      splitRgb(src, a, b, c, w, 3)
+      split(3)
     if ycc:
       rgbToYcc(a, b, c, w)
     extend(a, w, padded)

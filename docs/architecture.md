@@ -76,7 +76,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   Imports `bitwriter` and `scanwriter`.
 - `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
 - `dctconsts` defines the 13-bit fixed-point DCT weights.
-- `input` splits grey, RGB, RGBA and CMYK pixels into padded rows. YCCK uses the
+- `input` splits grey, RGB, RGBA, BGR, BGRA and CMYK pixels into padded rows. YCCK uses the
   same RGB-to-YCbCr equations as YCbCr, on the complement of the CMY samples
   after the storage polarity is applied. K keeps that polarity.
 - `downsampling` averages horizontal pairs or 2x2 boxes of padded chroma samples. It has no decoder imports.
@@ -89,8 +89,10 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   validates caller-supplied tables, and writes the local table definitions.
   It counts baseline symbols unless standard tables are requested. Before each
   Huffman-coded progressive scan, it keeps a caller's definition if it covers
-  the counted symbols, or installs a local replacement. Imports `encodeoptions`,
-  `huffcode`, `quant`, `scanwriter`, `segments`, `tables` and `types`.
+  the counted symbols, or installs a local replacement. When every referenced
+  Huffman table matches T.81 Annex K, the progressive image writes its own tables.
+  Imports `encodeoptions`, `huffcode`, `quant`, `scanwriter`, `segments`,
+  `tables` and `types`.
 - `encoder` checks metadata, image geometry and input span, fills component rows, transforms
   visible blocks and writes baseline or progressive scans from the same coefficient
   store.

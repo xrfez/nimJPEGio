@@ -1,8 +1,11 @@
 ## Writing the rows in RGB order made the colour comparison fail.
 ## Skipping the opaque BGRA interleaver failed the alpha comparison.
 ## Leaving BGRA out of the fill-alpha check failed the partial alpha comparison.
+## Skipping grey row replication caused a nil read in the BGR interleaver.
+## Reading BGR input in RGB order changed the encoded bytes.
+## Reusing the Annex K tables in progressive scans changed the abbreviated bytes.
 
-import std/[assertions, os]
+import std/[assertions, os, tempfiles]
 import nimJPEGio
 
 const Data = currentSourcePath().parentDir / "data" / "jpeg"
@@ -103,3 +106,104 @@ block partial:
           else:
             @[29'u8, 29, 29]
         doAssert tail == fill, "partial fill"
+
+proc paddedRows(picture: JpegPicture, stride: int): seq[byte] =
+  let rowBytes = picture.width * picture.channels
+  result = newSeq[byte]((picture.height - 1) * stride + rowBytes)
+  for y in 0 ..< picture.height:
+    let start = y * rowBytes
+    result[y * stride ..< y * stride + rowBytes] =
+      picture.pixels.toOpenArray(start, start + rowBytes - 1)
+
+proc checkEncodeRows(
+    rgb, bgr: JpegPicture, opts: JpegEncodeOptions, layout: JpegLayout, path: string
+) =
+  let
+    w = rgb.width
+    h = rgb.height
+    label =
+      $layout & " " & $opts.colour & " " & $opts.subsampling & " " & $opts.progressive
+  var expected, packed, strided: seq[byte] = @[]
+  doAssert encodeJpeg(rgb.pixels, w, h, expected, opts) == jsOk, label & " reference"
+  var bgrOpts = opts
+  bgrOpts.layout = layout
+  doAssert encodeJpeg(bgr.pixels, w, h, packed, bgrOpts) == jsOk,
+    label & " packed status"
+  doAssert packed == expected, label & " packed bytes"
+  bgrOpts.stride = w * bgr.channels + 7
+  let rows = paddedRows(bgr, bgrOpts.stride)
+  var enc: JpegEncoder
+  doAssert encodeJpeg(enc, rows, w, h, strided, bgrOpts) == jsOk,
+    label & " stride status"
+  doAssert strided == expected, label & " stride bytes"
+  doAssert writeJpeg(path, rows, w, h, bgrOpts) == jsOk, label & " file status"
+  doAssert readFile(path) == cast[string](expected), label & " file bytes"
+
+proc checkCallerTables(
+    rgb, bgr: JpegPicture, opts: JpegEncodeOptions, layout: JpegLayout
+) =
+  var tableOpts = opts
+  tableOpts.huffman = jhStandard
+  tableOpts.sharedTables = true
+  var encodedTables, expected, bgrTables, tile: seq[byte] = @[]
+  doAssert writeJpegTables(tableOpts, encodedTables) == jsOk, "reference tables"
+  var tables: JpegTables
+  doAssert readJpegTables(encodedTables, tables) == jsOk, "caller tables"
+  doAssert encodeJpeg(rgb.pixels, rgb.width, rgb.height, expected, tableOpts) == jsOk,
+    "reference tile"
+  tableOpts.layout = layout
+  doAssert writeJpegTables(tableOpts, bgrTables) == jsOk and bgrTables == encodedTables,
+    "BGR changed the tables stream"
+  var enc: JpegEncoder
+  tableOpts.stride = bgr.width * bgr.channels + 7
+  let rows = paddedRows(bgr, tableOpts.stride)
+  doAssert encodeJpeg(enc, rows, bgr.width, bgr.height, tables, tile, tableOpts) == jsOk,
+    "BGR caller-table encode"
+  doAssert tile == expected, "BGR caller-table bytes differ from ordinary shared encode"
+  let decodeOpts = JpegOptions(output: bgr.output, colour: opts.colour)
+  var pixels = newSeq[byte](bgr.pixels.len)
+  let res = decodeJpeg(tile, tables, pixels, decodeOpts)
+  doAssert res.ok and res.written == pixels.len, "BGR caller-table decode"
+
+proc checkEncodePicture(rgb, bgr: JpegPicture, path: string) =
+  let opts = JpegEncodeOptions(layout: jlGrey, stride: 19)
+  var expected, encoded: seq[byte] = @[]
+  doAssert encodeJpeg(rgb, expected, opts) == jsOk, "reference picture"
+  doAssert encodeJpeg(bgr, encoded, opts) == jsOk, "BGR picture encode"
+  doAssert encoded == expected, "BGR picture changed file bytes"
+  doAssert writeJpeg(path, bgr, opts) == jsOk, "BGR picture write"
+  doAssert readFile(path) == cast[string](expected), "BGR picture file bytes"
+
+block writing:
+  let dir = createTempDir("tjpegbgr", "")
+  defer:
+    removeDir(dir)
+  let path = dir / "out.jpg"
+  let data = readFile(Data / "rgb_33x17_q90.jpg")
+  for (rgbOutput, bgrOutput, rgbLayout, bgrLayout) in [
+    (joRgb, joBgr, jlRgb, jlBgr), (joRgba, joBgra, jlRgba, jlBgra)
+  ]:
+    var rgb = decodeJpeg(data, JpegOptions(output: rgbOutput))
+    var bgr = decodeJpeg(data, JpegOptions(output: bgrOutput))
+    doAssert rgb.ok and bgr.ok, "writer fixture"
+    if bgr.channels == 4:
+      for i in countup(3, bgr.pixels.high, 4):
+        bgr.pixels[i] = byte(i mod 256)
+    for sampling in JpegSubsampling:
+      for colour in [jcDefault, jcYCbCr, jcRgb]:
+        for progressive in [false, true]:
+          let opts = JpegEncodeOptions(
+            layout: rgbLayout,
+            colour: colour,
+            subsampling: sampling,
+            progressive: progressive,
+          )
+          checkEncodeRows(rgb, bgr, opts, bgrLayout, path)
+          checkCallerTables(rgb, bgr, opts, bgrLayout)
+    checkEncodePicture(rgb, bgr, path)
+    rgb.orientation = 6
+    bgr.orientation = 6
+    let turned = upright(bgr)
+    doAssert turned.output == bgrOutput and turned.width == bgr.height and
+      turned.height == bgr.width, "upright BGR layout and size"
+    checkEncodePicture(upright(rgb), turned, path)

@@ -241,7 +241,12 @@ const Models = [
 
 block storedModels:
   for (layout, expected) in [
-    (jlGrey, jcGrey), (jlRgb, jcYCbCr), (jlRgba, jcYCbCr), (jlCmyk, jcCmyk)
+    (jlGrey, jcGrey),
+    (jlRgb, jcYCbCr),
+    (jlRgba, jcYCbCr),
+    (jlCmyk, jcCmyk),
+    (jlBgr, jcYCbCr),
+    (jlBgra, jcYCbCr),
   ]:
     doAssert storedColour(JpegEncodeOptions(layout: layout)) == expected,
       "default colour for " & $layout
@@ -251,7 +256,7 @@ block storedModels:
         case layout
         of jlGrey:
           colour == jcGrey
-        of jlRgb, jlRgba:
+        of jlRgb, jlRgba, jlBgr, jlBgra:
           colour in {jcRgb, jcYCbCr}
         of jlCmyk:
           colour in {jcCmyk, jcYcck}

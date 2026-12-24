@@ -22,10 +22,10 @@ type
   EncodePlan = object
     frame: FrameComponents = FrameComponents(count: 1)
     colour: JpegColour
-    width, height, rowBytes, stride: int
+    width, height, channels, rowBytes, stride: int
     padded, lines, mcuRows: int
     restart: uint16
-    rgba, adobe, invert: bool
+    bgr, adobe, invert: bool
     density: JfifDensity
 
   ProgressiveScan = object
@@ -101,6 +101,19 @@ const DefaultScripts: array[jcGrey .. jcYcck, seq[ProgressiveScan]] = [
   FourComponentScript,
 ]
 
+func inputLayout(layout: JpegLayout): tuple[channels: int, bgr: bool] =
+  case layout
+  of jlGrey:
+    (1, false)
+  of jlRgb:
+    (3, false)
+  of jlRgba, jlCmyk:
+    (4, false)
+  of jlBgr:
+    (3, true)
+  of jlBgra:
+    (4, true)
+
 func blocksPerMcu(frame: FrameComponents): int64 =
   result = 0
   for i in 0 ..< frame.count:
@@ -143,7 +156,7 @@ func planEncoding(
       across = (int64(width) + cols - 1) div cols
       down = (int64(height) + lines - 1) div lines
       padded = across * cols
-      channels = [1, 3, 4, 4][ord(opts.layout)]
+      (channels, bgr) = inputLayout(opts.layout)
       rowBytes = int64(width) * channels
       stride =
         if opts.stride == 0:
@@ -180,6 +193,7 @@ func planEncoding(
         colour: colour,
         width: width,
         height: height,
+        channels: channels,
         rowBytes: int(rowBytes),
         stride: int(stride),
         padded: int(padded),
@@ -187,7 +201,7 @@ func planEncoding(
         mcuRows: int(down),
         restart: uint16(clamp(opts.restartInterval, 0, 65535)),
         density: density,
-        rgba: opts.layout == jlRgba,
+        bgr: bgr,
         adobe: adobe,
         invert:
           case opts.inverted
@@ -232,7 +246,15 @@ proc readRows(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan, my: 
       ycckRow(src(), row(0), row(1), row(2), row(3), p.width, p.padded, p.invert)
     else:
       rgbRow(
-        src(), row(0), row(1), row(2), p.width, p.padded, p.rgba, p.colour == jcYCbCr
+        src(),
+        row(0),
+        row(1),
+        row(2),
+        p.width,
+        p.padded,
+        p.channels == 4,
+        p.colour == jcYCbCr,
+        p.bgr,
       )
 
 proc reduceChroma(rows: var openArray[byte], padded, lines, visibleLines: int) =
@@ -429,7 +451,7 @@ proc encodeJpeg*(
     dst: var seq[byte],
     opts: JpegEncodeOptions = JpegEncodeOptions(),
 ): JpegStatus =
-  ## Appends a JPEG from grey, RGB, RGBA or CMYK rows. Alpha is discarded.
+  ## Appends a JPEG from grey, RGB, RGBA, BGR, BGRA or CMYK rows. Alpha is discarded.
   ## Stored RGB and CMYK use full-size components and Adobe transform 0 in
   ## complete streams. CMYK input is ink amounts, with zero meaning no ink.
   ## Explicit `colour: jcYcck` subsamples the colour and writes Adobe transform 2
@@ -554,9 +576,11 @@ func pictureLayout(picture: JpegPicture, layout: var JpegLayout): JpegStatus =
     layout = jlRgba
   of joCmyk:
     layout = jlCmyk
-  of joBgr, joBgra:
-    result = jsBadColour
-  if result == jsOk and picture.channels != [1, 3, 4, 4][ord(layout)]:
+  of joBgr:
+    layout = jlBgr
+  of joBgra:
+    layout = jlBgra
+  if result == jsOk and picture.channels != inputLayout(layout).channels:
     result = jsBadSize
 
 proc encodeJpeg*(
@@ -576,7 +600,7 @@ proc encodeJpeg*(
   ## orientation. Metadata is not copied (see `copySegments`).
   ## Writes single-component `joStored` pictures as grey and returns
   ## `jsBadColour` for three or four stored components. Decode colour input as
-  ## `joRgb` or `joCmyk` to write it back.
+  ## RGB, RGBA, BGR, BGRA or CMYK to write it back.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or
   ## channels that do not fit `output`, `jsBufferSize` unless `pixels` holds
   ## exactly width * height * channels bytes, and otherwise what the call for a

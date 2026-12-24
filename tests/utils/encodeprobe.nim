@@ -72,8 +72,8 @@ proc number(input: var Input): int =
 func channels(layout: JpegLayout): int =
   case layout
   of jlGrey: 1
-  of jlRgb: 3
-  of jlRgba, jlCmyk: 4
+  of jlRgb, jlBgr: 3
+  of jlRgba, jlCmyk, jlBgra: 4
 
 func rowBytes(width: int, layout: JpegLayout): int =
   ## Zero for a width that has no row.
@@ -170,7 +170,7 @@ func colourFits(opts: JpegEncodeOptions): bool =
   case opts.layout
   of jlGrey:
     opts.colour in {jcDefault, jcGrey}
-  of jlRgb, jlRgba:
+  of jlRgb, jlRgba, jlBgr, jlBgra:
     opts.colour in {jcDefault, jcYCbCr, jcRgb}
   of jlCmyk:
     opts.colour in {jcDefault, jcCmyk, jcYcck}
@@ -292,7 +292,7 @@ proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]): Jpeg
       case opts.layout
       of jlGrey:
         jcGrey
-      of jlRgb, jlRgba:
+      of jlRgb, jlRgba, jlBgr, jlBgra:
         (if opts.colour == jcRgb: jcRgb else: jcYCbCr)
       of jlCmyk:
         (if opts.colour == jcYcck: jcYcck else: jcCmyk)
