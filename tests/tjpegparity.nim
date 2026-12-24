@@ -357,12 +357,36 @@ proc checkNudged(start: Lcg, pool: seq[seq[byte]]) =
       $changed & " of " & $pool.len & " pictures changed with the last bit, nudge " &
         $nudge
 
+proc checkColourEdge() =
+  ## A colour picture whose luma coefficient lay exactly where the snapping turns while
+  ## the planes held unsnapped samples.
+  var pixels = newSeqWith(8 * 8 * 3, 128'u8)
+  for (at, r, g, b) in [(0, 104, 48, 48), (56, 0, 56, 56), (63, 156, 156, 156)]:
+    pixels[3 * at .. 3 * at + 2] = [byte(r), byte(g), byte(b)]
+  var streams: seq[seq[byte]]
+  for nudge in [0, -1, 1]:
+    streams.add encodeJpeg(
+      JpegSpec(
+        width: 8,
+        height: 8,
+        comps: 3,
+        h: [1, 1, 1],
+        v: [1, 1, 1],
+        quality: 100,
+        nudge: nudge,
+      ),
+      pixels,
+    )
+  doAssert streams[0] == streams[1] and streams[0] == streams[2],
+    "colour edge changed with the last bit"
+
 proc main*() =
   var r = Lcg(s: uint64(Seed) * 0x9E3779B97F4A7C15'u64)
   let start = r
   let pool = poolOf(r)
   doAssert pool.len > 150, $pool.len
   checkNudged(start, pool)
+  checkColourEdge()
   var dec: JpegDecoder
   var tally: Tally
   var lines: seq[string]

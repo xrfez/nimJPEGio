@@ -376,11 +376,19 @@ func nudged(s: float, ulps: int): float =
   else:
     nextafter(s, float(ulps) * Inf)
 
+func planeSample(sum: float, count: int): float32 =
+  # The mean of `count` pixels, brought to a multiple of 2^-10. Weights have 6 decimals
+  # at most, so the mean is k / (10^6 * count) for a whole k. The snapping turns at odd
+  # multiples of 2^-11. To lie on one, k * 2^11 = odd * 2^6 * 5^6 * count would have to
+  # hold, but sampling factors of 1 to 4 give `count` 4 factors of 2 at most, one too few.
+  const Grid = float(1 shl 10)
+  float32(round(sum / float(count) * Grid) / Grid)
+
 func quantised(s: float, q: int): int16 =
-  # The noise in `s` is near 1e-12. Grey results of frequencies 0 and 4 (DC among them)
-  # are multiples of 1/8: on this grid, so 2^-21 from where the snapping turns. Any
-  # other result changes only if it lies within the noise of a tie -+ 2^-21, a chance
-  # of about 1e-11 a coefficient.
+  # The noise in `s` is near 1e-12. Results of frequencies 0 and 4 (DC among them) are
+  # multiples of 2^-13, as the plane holds multiples of 2^-10: on this grid, so 2^-21
+  # from where the snapping turns. Any other result changes only if it lies within the
+  # noise of a tie -+ 2^-21, a chance of about 1e-11 a coefficient.
   const Grid = float(1 shl 20)
   let snapped = round(s * Grid) / Grid
   int16(clamp(int(round(snapped / float(q))), -32767, 32767))
@@ -432,7 +440,7 @@ proc transform(e: var Enc, pix: openArray[byte]) =
                 else:
                   0.5 * r - 0.418688 * g - 0.081312 * b + 128.0
               )
-        plane[py * pw + px] = float32(nudged(s, sp.nudge) / float(fx * fy))
+        plane[py * pw + px] = planeSample(nudged(s, sp.nudge), fx * fy)
     e.coefs[ci] = newSeq[int16](e.gridW[ci] * e.gridH[ci] * 64)
     let q = addr e.quant[if ci == 0: 0 else: 1]
     for by in 0 ..< e.gridH[ci]:
