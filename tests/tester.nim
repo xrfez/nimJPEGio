@@ -12,6 +12,7 @@
 ##                     given to the tests as NIM_TEST_FLAGS; split like a
 ##                     command line, so a quoted value keeps its spaces:
 ##                     --flags:'--path:"dir with space"'
+##                     Repeated --flags values are appended in the order given.
 ##   --no-display      leave out files marked `## Needs display` (CI on Windows, servers)
 ##   --no-timing       leave out files marked `## Runs alone` (timing-sensitive)
 ##   --only-timing     run only those
@@ -151,7 +152,8 @@ proc main() =
       of "jobs", "j":
         jobs = max(1, wholeNumber(key, val))
       of "flags":
-        flags = val
+        flags.addSep(" ")
+        flags.add val
       of "timeout":
         timeout = wholeNumber(key, val)
       of "no-display":

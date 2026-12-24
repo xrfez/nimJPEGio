@@ -4,6 +4,7 @@
 ## directory, between files, retries and testers, and the tester removes them; only a file the
 ## tester killed is reported as timed out (one that exits 124 itself is not), and it is killed,
 ## not waited for; bad options and a -r in --flags are argument errors.
+## Restoring the last-value assignment for --flags drops the define from the first group.
 
 import std/[algorithm, os, osproc, sequtils, strutils]
 
@@ -17,7 +18,11 @@ proc main() =
     createDir(d)
   copyFile(currentSourcePath().parentDir / "tester.nim", tests / "tester.nim")
   writeFile(spaced / "spacemod.nim", "proc spaced*(): int = 7\n")
-  writeFile(tests / "tquoted.nim", "import spacemod\ndoAssert spaced() == 7\n")
+  writeFile(
+    tests / "tquoted.nim",
+    "import spacemod\nstatic: doAssert defined(something), \"first --flags value was dropped\"\n" &
+      "doAssert spaced() == 7\n",
+  )
   # Records the temporary directory its compile saw (TMPDIR, read at compile time).
   const compiled = """
 const compileTmp = getEnv("TMPDIR")
@@ -65,7 +70,8 @@ echo "second run ok"
     )
 
   try:
-    let (out1, code1) = tester(quoteShell("--flags:--path:\"" & spaced & "\""))
+    let (out1, code1) =
+      tester("--flags:-d:something " & quoteShell("--flags:--path:\"" & spaced & "\""))
     doAssert code1 == 0, "first tester run failed:\n" & out1
     doAssert "PASS   tquoted" in out1, out1
     doAssert "FLAKY  tflaky" in out1, out1
