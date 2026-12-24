@@ -16,9 +16,12 @@
 ## copying CMYK, used a second table slot, forced each CMYK polarity and
 ## inverted abbreviated CMYK under jiAuto. Took a longer packed buffer. Counted only three CMYK blocks per
 ## MCU in the output reserve.
+## Removed each of the three bounds in transformRow and read one sample too far.
 
 import std/[assertions, os, osproc, random, strutils]
 import nimJPEGio
+import nimJPEGio/encoder {.all.}
+import nimJPEGio/[fdct, quant, scanwriter]
 import utils/encreference
 
 const
@@ -183,6 +186,56 @@ else:
       " check --cpu:i386 --hints:off --warnings:off " & quoteShell(currentSourcePath())
     let (output, code) = execCmdEx(command)
     doAssert code == 0, "32-bit workspace check failed\n" & output
+
+block blockRows:
+  # No picture reaches a refusal, so the routine is called itself. The rows end with
+  # the last sample of the last block: -d:jpegChecked reports a read beyond them.
+  const
+    Across = 3
+    Stride = 8 * Across
+    Lines = 16
+    Last = Stride * (Lines - 8)
+  let q = initQuantiser(scaleQuantTable(AnnexKLumaQuant, 90))
+  var
+    rng = initRand(7)
+    rows = newSeq[byte](Stride * Lines)
+  for sample in rows.mitems:
+    sample = byte(rng.rand(255))
+
+  for start in [0, Last]:
+    var blocks: array[Across, QuantizedBlock]
+    transformRow(rows, Stride, start, q, blocks)
+    for i in 0 ..< Across:
+      var
+        samples: array[64, int32]
+        expected: QuantizedBlock
+      for k in 0 ..< 64:
+        samples[k] = int32(rows[start + k div 8 * Stride + 8 * i + k mod 8]) - 128
+      fdct(samples)
+      q.quantise(samples, expected)
+      doAssert blocks[i] == expected, "block " & $i & " from " & $start
+
+  proc checkRefusal(reason: string, length, stride, start, count: int) =
+    var
+      blocks = newSeq[QuantizedBlock](count)
+      refused = false
+    for b in blocks.mitems:
+      b[0] = 77
+    let untouched = blocks
+    try:
+      transformRow(rows.toOpenArray(0, length - 1), stride, start, q, blocks)
+    except IndexDefect:
+      refused = true
+    doAssert refused, reason & " accepted"
+    doAssert blocks == untouched, reason & " wrote a block"
+
+  checkRefusal("rows one sample short", rows.len - 1, Stride, Last, Across)
+  checkRefusal("start one sample late", rows.len, Stride, Last + 1, Across)
+  checkRefusal("start past the rows", rows.len, Stride, rows.len + 1, Across)
+  checkRefusal("negative start", rows.len, Stride, -1, Across)
+  checkRefusal("block past the last", rows.len, Stride, 0, Across + 1)
+  checkRefusal("part of a block", rows.len, Stride - 1, 0, Across)
+  checkRefusal("oversized stride", rows.len, high(int), 0, 1)
 
 block defaults:
   let

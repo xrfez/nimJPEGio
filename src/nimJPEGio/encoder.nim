@@ -270,15 +270,31 @@ proc reduceChroma(rows: var openArray[byte], padded, lines, visibleLines: int) =
     for x in 0 ..< n:
       rows[pos + x] = rows[last + x]
 
-proc transform(
-    rows: openArray[byte], stride, pos: int, q: Quantiser, dest: var QuantizedBlock
+proc transformRow(
+    rows: openArray[byte],
+    stride, start: int,
+    q: Quantiser,
+    dest: var openArray[QuantizedBlock],
 ) =
+  ## Fills `dest` from the blocks side by side in the eight lines of `stride`
+  ## samples that begin at `start`.
+  # The one test for the unchecked load below. The quotients cannot overflow, and
+  # with a block to fill they leave 8 <= 8 * dest.len <= stride and
+  # start + 8 * stride <= rows.len. As 8 * i + x < 8 * dest.len <= stride, every
+  # index lies in start ..< start + 8 * stride. A sample less 128 fits an int32.
+  if start < 0 or stride div 8 < dest.len or (rows.len - start) div 8 < stride:
+    raise newException(IndexDefect, "blocks outside the component rows")
   var data: array[64, int32]
-  for y in 0 ..< 8:
-    for x in 0 ..< 8:
-      data[y * 8 + x] = int32(rows[pos + y * stride + x]) - 128
-  fdct(data)
-  q.quantise(data, dest)
+  for i in 0 ..< dest.len:
+    when not defined(jpegChecked):
+      {.push boundChecks: off, overflowChecks: off.}
+    for y in 0 ..< 8:
+      for x in 0 ..< 8:
+        data[y * 8 + x] = int32(rows[start + y * stride + 8 * i + x]) - 128
+    when not defined(jpegChecked):
+      {.pop.}
+    fdct(data)
+    q.quantise(data, dest[i])
 
 proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) =
   for my in 0 ..< p.mcuRows:
@@ -297,16 +313,14 @@ proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) 
       if h == 2:
         reduceChroma(enc.rows[i], p.padded, p.lines, visibleLines)
       for by in first ..< past:
-        let row = (by - first) * 8 * stride
-        for x in 0 ..< cols:
-          let index = int(int64(by) * (stride div 8) + x)
-          transform(
-            enc.rows[i],
-            stride,
-            row + x * 8,
-            enc.quantisers[slot],
-            enc.components[i].blocks[index],
-          )
+        let index = int(int64(by) * (stride div 8))
+        transformRow(
+          enc.rows[i],
+          stride,
+          (by - first) * 8 * stride,
+          enc.quantisers[slot],
+          enc.components[i].blocks.toOpenArray(index, index + cols - 1),
+        )
 
 func tableSlots(p: EncodePlan): int {.inline.} =
   if p.colour.hasChroma: 2 else: 1
