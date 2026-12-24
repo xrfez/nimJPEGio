@@ -192,5 +192,8 @@ For untrusted input, lower `maxSourceBlocks` and `maxScans` as well as `maxSampl
 
 There are no dependencies.
 
+For x86-64-v3 targets, a program that uses nimJPEGio can pass
+`--passC:-march=x86-64-v3` to its own Nim build.
+
 Without Nim on your machine: [contrib/devcontainer](contrib/devcontainer/README.md) is a small container that has
 what is needed, for your editor or for Docker alone.
