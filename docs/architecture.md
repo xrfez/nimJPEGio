@@ -30,6 +30,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `colour` converts rows between colour models. It has no decoder imports.
 - `output` writes rows to the caller's buffer and fills damaged regions. Imports `colour`, `types`, and `upsampling`.
 
+Writer modules can import other writer modules, `types`, `tables`, `dctconsts`,
+and the standard library. Reader modules do not import writer modules.
+
 ## Reduced decoding
 
 The frame header gives the source MCU grid for all scales. At a reduced scale,
@@ -72,6 +75,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpeghuffopt.nim` checks Huffman tie order, length limiting, prefix codes and bit costs.
 - `tests/tjpegsegments.nim` checks quantisation steps, header bytes and metadata, and
   decoding abbreviated pictures with a separate tables stream.
+- `tests/tlayers.nim` checks imports between reader and writer modules.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,
