@@ -1,4 +1,4 @@
-## Sequential JPEG entropy coding, shared by the count and emit passes.
+## Sequential JPEG entropy coding and shared scan geometry and symbol output.
 
 import std/bitops
 import ./[bitwriter, huffcode]
@@ -16,7 +16,7 @@ type
     blocks*: seq[QuantizedBlock]
 
   HuffClass* = enum
-    ## The two classes of sequential Huffman symbols.
+    ## The two classes of JPEG Huffman symbols.
     hcDc
     hcAc
 
@@ -28,29 +28,42 @@ type
   ComponentGrid = object
     width, height, stride: int
 
-  ScanGrid = object
-    cols, rows: int ## Scan MCUs, one block per MCU for a single component.
+  ScanGrid* = object
+    ## Validated scan geometry, including each selected component's padded stride.
+    cols*, rows*: int ## Scan MCUs, one block per MCU for a single component.
     planes: array[4, ComponentGrid]
 
-  ScanPass[emit: static bool] = object
+  ScanPass*[emit: static bool] = object
+    ## The state for counting or emitting Huffman symbols, selected at compile time.
     when emit:
-      codes: ScanCodes
-      writer: BitWriter
+      codes*: ScanCodes
+      writer*: BitWriter
     else:
-      counts: ScanCounts
+      counts*: ScanCounts
 
 func ceilDiv(n, d: int): int {.inline.} =
   1 + (n - 1) div d
 
-func planScan(
-    components: openArray[ScanComponent], width, height: int, grid: var ScanGrid
+func planScan*(
+    components: openArray[ScanComponent],
+    width, height: int,
+    grid: var ScanGrid,
+    frameHMax = 0,
+    frameVMax = 0,
 ): bool =
-  if components.len in 1 .. 4 and width in 1 .. 65535 and height in 1 .. 65535:
+  ## Validates the scan's component stores and calculates their layout in the frame.
+  ## A zero frame sampling maximum is inferred from the selected components.
+  if components.len in 1 .. 4 and width in 1 .. 65535 and height in 1 .. 65535 and
+      frameHMax in 0 .. 4 and frameVMax in 0 .. 4:
+    let
+      hLimit = if frameHMax == 0: 4 else: frameHMax
+      vLimit = if frameVMax == 0: 4 else: frameVMax
     var
-      hMax, vMax = 1
+      hMax = max(1, frameHMax)
+      vMax = max(1, frameVMax)
       mcuBlocks = 0
     for c in components:
-      if c.hSamp notin 1 .. 4 or c.vSamp notin 1 .. 4 or c.table notin 0 .. 1:
+      if c.hSamp notin 1 .. hLimit or c.vSamp notin 1 .. vLimit or c.table notin 0 .. 1:
         return false
       hMax = max(hMax, c.hSamp)
       vMax = max(vMax, c.vSamp)
@@ -82,13 +95,42 @@ func planScan(
       grid.rows = frameRows
     result = true
 
-func category(value: int): int {.inline.} =
+iterator blocksInMcu*(
+    grid: ScanGrid, components: openArray[ScanComponent], mx, my: int
+): tuple[component, offset: int] =
+  ## Yields component indices and store offsets in MCU order. A dummy block
+  ## has offset -1. Use the components that were passed to planScan.
+  let interleaved = components.len > 1
+  for i in 0 ..< components.len:
+    let
+      plane = grid.planes[i]
+      h =
+        if interleaved:
+          components[i].hSamp
+        else:
+          1
+      v =
+        if interleaved:
+          components[i].vSamp
+        else:
+          1
+    for y in my * v ..< (my + 1) * v:
+      for x in mx * h ..< (mx + 1) * h:
+        let offset =
+          if x < plane.width and y < plane.height:
+            y * plane.stride + x
+          else:
+            -1
+        yield (i, offset)
+
+func category*(value: int): int {.inline.} =
+  ## Returns the magnitude bit count for a quantized coefficient or DC difference.
   if value == 0:
     0
   else:
     fastLog2(uint32(abs(value))) + 1
 
-proc putSymbol(
+proc putSymbol*(
     pass: var ScanPass[false],
     dst: var seq[byte],
     kind: HuffClass,
@@ -97,10 +139,11 @@ proc putSymbol(
     value = 0,
     size = 0,
 ): bool {.inline.} =
+  ## Counts one Huffman symbol in the selected table.
   inc pass.counts[kind][slot][symbol]
   result = true
 
-proc putSymbol(
+proc putSymbol*(
     pass: var ScanPass[true],
     dst: var seq[byte],
     kind: HuffClass,
@@ -109,6 +152,8 @@ proc putSymbol(
     value = 0,
     size = 0,
 ): bool {.inline.} =
+  ## Writes one Huffman symbol and up to 11 amplitude bits into reserved space.
+  ## Returns false if the symbol has no code.
   let code = pass.codes[kind][slot][symbol]
   if code.length != 0:
     # A negative amplitude uses the one's complement of its magnitude bits.
@@ -168,7 +213,6 @@ proc walkScan[emit: static bool](
 ): bool =
   var grid: ScanGrid
   if planScan(components, width, height, grid):
-    let interleaved = components.len > 1
     var
       pred: array[4, int16]
       dummy: QuantizedBlock
@@ -180,27 +224,18 @@ proc walkScan[emit: static bool](
             pass.writer.writeRestart(dst, restartIndex)
           inc restartIndex
           pred = default(typeof(pred))
-        for i in 0 ..< components.len:
-          # A let copies the component's block seq, so this stays a template.
-          template c(): untyped =
-            components[i]
-
-          let
-            plane = grid.planes[i]
-            h = if interleaved: c.hSamp else: 1
-            v = if interleaved: c.vSamp else: 1
-          for y in my * v ..< (my + 1) * v:
-            for x in mx * h ..< (mx + 1) * h:
-              when emit:
-                pass.writer.reserveBlock(dst)
-              let ok =
-                if x < plane.width and y < plane.height:
-                  pass.codeBlock(dst, c.blocks[y * plane.stride + x], pred[i], c.table)
-                else:
-                  dummy[0] = pred[i]
-                  pass.codeBlock(dst, dummy, pred[i], c.table)
-              if not ok:
-                return false
+        for (i, offset) in grid.blocksInMcu(components, mx, my):
+          when emit:
+            pass.writer.reserveBlock(dst)
+          let slot = components[i].table
+          let ok =
+            if offset >= 0:
+              pass.codeBlock(dst, components[i].blocks[offset], pred[i], slot)
+            else:
+              dummy[0] = pred[i]
+              pass.codeBlock(dst, dummy, pred[i], slot)
+          if not ok:
+            return false
         inc mcu
     result = true
 

@@ -6,7 +6,8 @@
 ## import continuation or termination, or forbidden import words are disabled.
 ## Removing `decoder` from Readers reports it as unlisted. Moving `files` back
 ## to Shared forbids its decoder import. Adding `import ./encoder` to the
-## decoder reports a forbidden module.
+## decoder reports a forbidden module. Removing `progwriter` from Writers
+## reports it as unlisted.
 
 import std/[assertions, os, strutils]
 
@@ -21,7 +22,7 @@ const
   Writers = [
     "bitwriter", "downsampling", "fdct", "huffcode", "input", "quant", "scanwriter",
     "segments",
-    "encoder",
+    "encoder", "progwriter",
   ]
   #!fmt: on
 
