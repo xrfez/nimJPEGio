@@ -10,7 +10,7 @@ import std/[assertions, os, strutils]
 const
   Shared = ["types", "tables", "dctconsts", "segmentwalk"]
   Readers = [
-    "bitreader", "blocks", "colour", "idct", "layout", "markers", "output",
+    "bitreader", "blocks", "colour", "idct", "layout", "markers", "metadata", "output",
     "progressive", "reducedidct", "sequential", "upsampling",
   ]
   Writers = [

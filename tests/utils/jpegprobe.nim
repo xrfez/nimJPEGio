@@ -62,6 +62,13 @@ proc checkSegments(data: openArray[byte]) {.raises: [].} =
       "body is outside its segment"
     last = s.whole.b
 
+proc checkIccProfile(data: openArray[byte]) {.raises: [].} =
+  var dst = @[0x5A'u8]
+  let status = readIccProfile(data, dst)
+  doAssert dst.len >= 1 and dst[0] == 0x5A, "the profile overwrote what dst held"
+  doAssert (status == jsOk) == (dst.len > 1), "dst and the status disagree"
+  doAssert dst.len - 1 <= data.len, "the profile is longer than the stream"
+
 proc probe*(
     dec: var JpegDecoder,
     data: openArray[byte],
@@ -72,6 +79,7 @@ proc probe*(
   ## Check one decode with the reused `dec` against the peek, a fresh decoder
   ## and, at a reduced scale, the full-size decode.
   checkSegments(data)
+  checkIccProfile(data)
   let (header, needed) = peekSize(data, opts)
   let size = max(0, needed - shortBy)
   let reused = decodeGuarded(dec, data, tables, opts, size)

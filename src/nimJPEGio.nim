@@ -131,12 +131,13 @@
 
 import std/importutils
 import
-  ./nimJPEGio/[layout, markers, output, progressive, segmentwalk, sequential, types]
+  ./nimJPEGio/
+    [layout, markers, metadata, output, progressive, segmentwalk, sequential, types]
 
 export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,
   JpegResult, JpegTables, JpegDecoder, MaxProgressiveScans, outputChannels,
-  readJpegTables, JpegSegmentKind, JpegSegment, jpegSegments
+  readJpegTables, JpegSegmentKind, JpegSegment, jpegSegments, readIccProfile
 
 {.push raises: [].}
 
@@ -165,10 +166,12 @@ func describe*(s: JpegStatus): string =
   of jsDnl: "a frame height defined by a DNL marker is not supported"
   of jsComponents: "only 1, 3 or 4 components are supported"
   of jsBadSampling: "a sampling factor is not in 1..4"
-  of jsTooLarge: "the picture is larger than the limits allow"
+  of jsTooLarge: "the picture or its metadata is larger than the limits allow"
   of jsBufferSize: "the buffer is smaller than the picture"
   of jsBadColour: "the colour model or output does not fit the components"
   of jsBadSize: "the width, height or row stride is not valid"
+  of jsAbsent: "the stream does not hold what was asked for"
+  of jsBadMetadata: "the pieces of the metadata are missing, repeated or not valid"
 
 func ok*(r: JpegResult): bool {.inline.} =
   ## True for `jsOk`, including a successful header peek or an incomplete progressive script.

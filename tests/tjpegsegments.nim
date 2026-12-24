@@ -107,7 +107,7 @@ block optionDefaults:
     opts.colour == jcDefault and opts.subsampling == jss420 and
     opts.huffman == jhOptimised and opts.restartInterval == 0 and not opts.sharedTables and
     opts.inverted == jiAuto, "writer option defaults"
-  doAssert high(JpegStatus) == jsBadSize and ord(jsBadSize) == ord(jsBadColour) + 1 and
+  doAssert ord(jsBadSize) == ord(jsBadColour) + 1 and
     describe(jsBadSize) == "the width, height or row stride is not valid", "size status"
 
 proc wireOrder(table: array[64, byte]): array[64, byte] =

@@ -1,4 +1,4 @@
-## The README's examples, the full-size decode and the reduced one, compile and run.
+## The README's examples (full-size decode, ICC profile, reduced decode) compile and run.
 ##
 ## Seen to fail: `describe` misspelt in either example ("undeclared identifier").
 
@@ -36,9 +36,10 @@ proc run(code, printed: string) =
 
 proc main*() =
   let code = examples(readFile(Root / "README.md"))
-  doAssert code.len == 2, "the README should have two nim examples"
+  doAssert code.len == 3, "the README should have three nim examples"
   run(code[0], "7 x 5: no problem")
-  run(code[1], "1 x 1: no problem")
+  run(code[1], "the stream does not hold what was asked for")
+  run(code[2], "1 x 1: no problem")
 
 when isMainModule:
   main()
