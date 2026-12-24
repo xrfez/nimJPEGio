@@ -1,6 +1,6 @@
 ## Build from the project root with a writable directory in $W.
 ##
-##   nim c --path:src --cc:clang --panics:on -d:jpegChecked -d:noSignalHandler \
+##   nim c --path:src --cc:clang --panics:on -d:jpegChecked -d:release -d:noSignalHandler \
 ##     -d:useMalloc --noMain:on -g --passC:-fsanitize=fuzzer,address,undefined \
 ##     --passL:-fsanitize=fuzzer,address,undefined -o:$W/fencode tests/fuzz/fencode.nim
 ##   mkdir -p $W/corpus

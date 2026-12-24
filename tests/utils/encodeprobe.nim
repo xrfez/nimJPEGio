@@ -251,6 +251,16 @@ proc checkFrame(info: JpegInfo, c: Case) =
     doAssert info.hSamp == [h, 1, 1, 0] and info.vSamp == [v, 1, 1, 0],
       "the sampling is not the one asked for"
 
+func packedRows(c: Case): seq[byte] =
+  ## The picture's rows laid end to end, the gaps of a wider stride left out.
+  let
+    row = rowBytes(c.width, c.opts.layout)
+    step = if c.opts.stride == 0: row else: c.opts.stride
+  result = newSeq[byte](row * c.height)
+  for y in 0 ..< c.height:
+    let start = y * step
+    result[y * row ..< (y + 1) * row] = c.pixels.toOpenArray(start, start + row - 1)
+
 proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]) =
   ## The picture with its tables inside and apart, under both Huffman choices.
   var
@@ -272,6 +282,9 @@ proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]) =
       inside = whole.appended(c.before)
       outside = apart.appended(c.before)
       picture = decode(inside, JpegTables(), size)
+    # A missing end marker still decodes, so the bytes have to be checked.
+    for data in [inside, outside, stream]:
+      doAssert data[^2 .. ^1] == @[0xff'u8, 0xd9], "no EOI at the end"
     checkFrame(picture.info, c)
     doAssert decode(outside, tables, size).pixels == picture.pixels,
       "tables apart give another picture"
@@ -281,6 +294,12 @@ proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]) =
       doAssert output == expected, "the output differs between calls"
   doAssert lengths[jhOptimised] <= lengths[jhStandard],
     "jhOptimised is longer than jhStandard"
+  var tight = c
+  tight.opts.stride = 0
+  tight.pixels = packedRows(c)
+  let packed = encode(enc, tight, tight.opts)
+  doAssert packed.status == jsOk, "packed rows refused: " & $packed.status
+  doAssert packed.appended(c.before) == output, "stride is not honoured"
 
 proc checkTables(c: Case) =
   var written = Written(dst: c.before)
