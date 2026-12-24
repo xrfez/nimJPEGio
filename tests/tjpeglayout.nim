@@ -1,6 +1,7 @@
 ## Checks scaled geometry, full-size decoder parity and the limits before allocation.
 ## The assertions catch changed scale divisors, axis rounding, block grids, chroma
 ## promotion, dense-store sizing, and removal of the geometry and budget checks.
+## Sizing every resident band as one MCU row fails the two-row capacity check.
 ## Removing the workspace capacity check makes the i386 compile-time assertion fail.
 
 import std/[assertions, importutils, os, osproc]
@@ -52,16 +53,19 @@ proc checkFullSize(name: string) =
     "fixture output: " & name
   doAssert (plan.mcusX, plan.mcusY) == (decoder.mcusX, decoder.mcusY),
     "fixture MCU grid: " & name
+  doAssert decoder.valid.len == plan.mcusX * plan.mcusY and
+    decoder.rowValid.len == plan.mcusY, "fixture MCU validity sizes: " & name
   for i in 0 ..< decoded.info.components:
     let
       p = plan.planes[i]
       c = decoder.comps[i]
     doAssert (p.width, p.height, p.bw, p.bh) == (c.cw, c.ch, c.bw, c.bh),
       "fixture visible geometry: " & name
-    doAssert (p.stride, p.rows, p.side) == (c.stride, c.rows, 8),
+    doAssert (p.stride, p.rows, p.side) == (c.stride, c.gridH * c.side, 8),
       "fixture padding: " & name
-    doAssert (p.gridW, p.gridH) == (c.stride div 8, c.rows div 8),
-      "fixture block grid: " & name
+    doAssert (p.gridW, p.gridH) == (c.gridW, c.gridH), "fixture block grid: " & name
+    doAssert (c.resident.samples, c.resident.blocks) == (p.rows, p.gridH),
+      "fixture resident rows: " & name
     let blocks = p.gridW * p.gridH
     doAssert decoder.done[i].len == blocks and decoder.planes[i].len == p.stride * p.rows,
       "fixture buffer sizes: " & name
@@ -141,6 +145,47 @@ proc checkGeometry(
         "visible height rounds once"
       doAssert p.stride >= p.width and p.rows >= p.height,
         "planes cover the visible area"
+
+func checkResidentRows(hmax, vmax, h, v: int, scale: JpegScale) =
+  let
+    info = JpegInfo(
+      width: 97,
+      height: 101,
+      components: 3,
+      hSamp: [hmax, h, 1, 0],
+      vSamp: [vmax, v, 1, 0],
+    )
+    plan = planLayout(info, 3, scale, Unlimited)
+    mcusX = rounded(97, 8 * int64(hmax))
+    mcusY = rounded(101, 8 * int64(vmax))
+  doAssert plan.status == jsOk and int64(plan.mcusY) == mcusY, "resident test frame"
+  for held in [1, 2, plan.mcusY]:
+    for i in 0 ..< info.components:
+      let
+        p = plan.planes[i]
+        blocks = held * info.vSamp[i]
+        columns = mcusX * int64(info.hSamp[i])
+        rows = residentRows(held, info.vSamp[i], p.side)
+      doAssert rows.blocks == blocks, "resident block rows"
+      doAssert rows.samples == blocks * p.side, "resident sample rows"
+      doAssert rows.flagCount(p.gridW) == int64(blocks) * columns,
+        "resident block flag count"
+      doAssert rows.sampleCount(p.stride) == int64(blocks * p.side * p.side) * columns,
+        "resident sample byte count"
+
+func checkResidentSampling() =
+  for hmax in 1 .. 4:
+    for vmax in 1 .. 4:
+      for h in 1 .. hmax:
+        for v in 1 .. vmax:
+          for scale in JpegScale:
+            checkResidentRows(hmax, vmax, h, v, scale)
+
+when sizeof(int) == 4:
+  static:
+    checkResidentSampling()
+else:
+  checkResidentSampling()
 
 block geometry:
   const
