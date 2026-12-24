@@ -271,7 +271,7 @@ func countsFile(gcc: string): string =
 
 proc saySkip(path, why: string) =
   echo "Does not judge: ", path, " ", why, "."
-  echo "Make it with `nim count -- --accept`, or save the rows above as that file."
+  echo "Make it with `nim count -- --accept`, or save the `#` lines and rows above of a run without NAME."
 
 proc compare(path, compiler: string, rows: seq[string]): bool =
   result = true

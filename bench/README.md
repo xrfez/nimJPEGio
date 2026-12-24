@@ -96,7 +96,8 @@ Accepted counts are one file per GCC, `bench/counts/gcc-<version>.txt`, where
 `<version>` is `gcc -dumpfullversion`. Every file stays in the repository. Its
 first line names that GCC and the Nim version the counts were made with. The
 rows `nim count` prints are exactly the file's rows, so a file can also be
-made by copying the output of the CI step.
+made from the output of the CI step: its three lines that start with `#` and
+all the rows after them, and nothing else.
 
 When that file exists and its first line also names the running Nim, `nim count`
 compares. Over 3% more instructions, or another output hash, exits 1 and names
