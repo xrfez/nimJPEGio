@@ -26,6 +26,12 @@
 ##
 ## Seen to fail: one IDCT output made 1 higher ("decoded otherwise"); the restart check
 ## left out of the decoder ("decoded otherwise").
+## The encoder's streams must not hang on the last bit of a float: the pictures are made
+## again with every float sum of the transform moved one unit in the last place up, and
+## down.
+## Seen to fail: the snapping taken out of the encoder's quantiser ("changed with the
+## last bit").
+##
 ## Changing one digit of the first output digest also failed ("stream 0: decoded otherwise").
 ## A peek restartInterval made 1 higher failed ("stream 0: peek restartInterval 1 decode 0").
 
@@ -52,7 +58,7 @@ proc bytesOf(s: string): seq[byte] =
   for i, c in s:
     result[i] = byte(c)
 
-proc poolOf(r: var Lcg): seq[seq[byte]] =
+proc poolOf(r: var Lcg, nudge = 0): seq[seq[byte]] =
   for f in sorted(toSeq(walkFiles(Dir / "*.jpg"))):
     result.add bytesOf(readFile(f))
   var pic: seq[byte]
@@ -97,6 +103,7 @@ proc poolOf(r: var Lcg): seq[seq[byte]] =
                 script: script,
                 restart: rst,
                 quality: [30 + r.next 70, 100, 100, 95][r.next 4],
+                nudge: nudge,
               ),
               pic,
             )
@@ -337,10 +344,49 @@ proc decodeCase(
   else:
     inc tally.refused
 
+proc checkNudged(start: Lcg, pool: seq[seq[byte]]) =
+  for nudge in [-1, 1]:
+    var r = start
+    let other = poolOf(r, nudge)
+    doAssert other.len == pool.len
+    var changed = 0
+    for i in 0 ..< pool.len:
+      if other[i] != pool[i]:
+        inc changed
+    doAssert changed == 0,
+      $changed & " of " & $pool.len & " pictures changed with the last bit, nudge " &
+        $nudge
+
+proc checkColourEdge() =
+  ## A colour picture whose luma coefficient lay exactly where the snapping turns while
+  ## the planes held unsnapped samples.
+  var pixels = newSeqWith(8 * 8 * 3, 128'u8)
+  for (at, r, g, b) in [(0, 104, 48, 48), (56, 0, 56, 56), (63, 156, 156, 156)]:
+    pixels[3 * at .. 3 * at + 2] = [byte(r), byte(g), byte(b)]
+  var streams: seq[seq[byte]]
+  for nudge in [0, -1, 1]:
+    streams.add encodeJpeg(
+      JpegSpec(
+        width: 8,
+        height: 8,
+        comps: 3,
+        h: [1, 1, 1],
+        v: [1, 1, 1],
+        quality: 100,
+        nudge: nudge,
+      ),
+      pixels,
+    )
+  doAssert streams[0] == streams[1] and streams[0] == streams[2],
+    "colour edge changed with the last bit"
+
 proc main*() =
   var r = Lcg(s: uint64(Seed) * 0x9E3779B97F4A7C15'u64)
+  let start = r
   let pool = poolOf(r)
   doAssert pool.len > 150, $pool.len
+  checkNudged(start, pool)
+  checkColourEdge()
   var dec: JpegDecoder
   var tally: Tally
   var lines: seq[string]

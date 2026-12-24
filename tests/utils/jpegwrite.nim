@@ -7,6 +7,10 @@
 ## Progressive scripts: `skProgressive` is the libjpeg style (DC first with a point
 ## transform, AC first scans, then DC and AC refinement), `skProgressivePlain` has no
 ## successive approximation (one DC scan, one AC scan per component).
+##
+## The transform is in float, and its last bits depend on how a compiler orders and
+## fuses the arithmetic. Each result is brought to a multiple of 2^-20 before it is
+## quantised, so that a tie (x.5 of the quantiser) is exact and always rounds the same way.
 
 import std/math
 
@@ -23,6 +27,9 @@ type
     script*: ScriptKind
     restart*: int ## MCUs between restart markers, 0: none
     quality*: int ## 1..100 (the libjpeg scale on the standard tables)
+    nudge*: int
+      ## for tests: move every float sum of the transform one unit in the last place up
+      ## (1) or down (-1), which must not change the stream
 
   HTab = object
     bits: array[17, int]
@@ -361,6 +368,31 @@ func cosSixteenth(k: int): float =
   else:
     -Quarter[16 - a]
 
+proc nextafter(x, toward: cdouble): cdouble {.importc, header: "<math.h>".}
+
+func nudged(s: float, ulps: int): float =
+  if ulps == 0:
+    s
+  else:
+    nextafter(s, float(ulps) * Inf)
+
+func planeSample(sum: float, count: int): float32 =
+  # The mean of `count` pixels, brought to a multiple of 2^-10. Weights have 6 decimals
+  # at most, so the mean is k / (10^6 * count) for a whole k. The snapping turns at odd
+  # multiples of 2^-11. To lie on one, k * 2^11 = odd * 2^6 * 5^6 * count would have to
+  # hold, but sampling factors of 1 to 4 give `count` 4 factors of 2 at most, one too few.
+  const Grid = float(1 shl 10)
+  float32(round(sum / float(count) * Grid) / Grid)
+
+func quantised(s: float, q: int): int16 =
+  # The noise in `s` is near 1e-12. Results of frequencies 0 and 4 (DC among them) are
+  # multiples of 2^-13, as the plane holds multiples of 2^-10: on this grid, so 2^-21
+  # from where the snapping turns. Any other result changes only if it lies within the
+  # noise of a tie -+ 2^-21, a chance of about 1e-11 a coefficient.
+  const Grid = float(1 shl 20)
+  let snapped = round(s * Grid) / Grid
+  int16(clamp(int(round(snapped / float(q))), -32767, 32767))
+
 proc transform(e: var Enc, pix: openArray[byte]) =
   let sp = e.spec
   var cm: array[8, array[8, float]]
@@ -408,7 +440,7 @@ proc transform(e: var Enc, pix: openArray[byte]) =
                 else:
                   0.5 * r - 0.418688 * g - 0.081312 * b + 128.0
               )
-        plane[py * pw + px] = float32(s / float(fx * fy))
+        plane[py * pw + px] = planeSample(nudged(s, sp.nudge), fx * fy)
     e.coefs[ci] = newSeq[int16](e.gridW[ci] * e.gridH[ci] * 64)
     let q = addr e.quant[if ci == 0: 0 else: 1]
     for by in 0 ..< e.gridH[ci]:
@@ -419,7 +451,7 @@ proc transform(e: var Enc, pix: openArray[byte]) =
             var s = 0.0
             for x in 0 .. 7:
               s += (float(plane[(by * 8 + y) * pw + bx * 8 + x]) - 128.0) * cm[u][x]
-            t[y * 8 + u] = s
+            t[y * 8 + u] = nudged(s, sp.nudge)
         let base = (by * e.gridW[ci] + bx) * 64
         for v in 0 .. 7:
           for u in 0 .. 7:
@@ -430,8 +462,7 @@ proc transform(e: var Enc, pix: openArray[byte]) =
             var k = 0
             while Zig[k] != nat:
               inc k
-            e.coefs[ci][base + k] =
-              int16(clamp(int(round(s / float(q[][nat]))), -32767, 32767))
+            e.coefs[ci][base + k] = quantised(nudged(s, sp.nudge), q[][nat])
 
 # ------------------------------------------------------------------ stream
 
