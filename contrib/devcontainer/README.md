@@ -33,7 +33,7 @@ every system: what runs only on Windows is tested by CI.
     nim test                    # the test suite
     nim test tjpegsegments      # one test file
     nim asan                    # under AddressSanitizer (clang)
-    nim count                   # compare JPEG instruction counts (x86-64-v3 only)
+    nim count                   # instruction counts; judges this GCC's file (x86-64-v3)
     nim fmt                     # format every file (x86-64 only)
     nim docs                    # the HTML documentation
 

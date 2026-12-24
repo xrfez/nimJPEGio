@@ -92,13 +92,19 @@ its instructions per sample and the ratio of nimJPEGio to libjpeg-turbo.
 Set `LIBJPEG` to choose a compatible library. A dash marks an unavailable
 comparison.
 
-`bench/counts.txt` records both builds with their GCC, Nim and Valgrind versions.
-With matching GCC and Nim versions, `nim count` exits with status 1 if any case
-uses over 3% more instructions or produces a different output hash. A drop of
-over 3% suggests accepting the new count. Other GCC or Nim versions print the
-measurements and skip the comparison. Libjpeg-turbo numbers are for reference.
+Accepted counts are one file per GCC, `bench/counts/gcc-<version>.txt`, where
+`<version>` is `gcc -dumpfullversion`. Every file stays in the repository. Its
+first line names that GCC and the Nim version the counts were made with. The
+rows `nim count` prints are exactly the file's rows, so a file can also be
+made by copying the output of the CI step.
 
-Run `nim count -- --accept` to replace the accepted counts for all cases. The
-first `--` passes the flag through Nim's command line parser. To establish a
-baseline for CI, run the same command inside the Ubuntu dev container from a
-checkout of the revision to accept, then commit its `bench/counts.txt`.
+When that file exists and its first line also names the running Nim, `nim count`
+compares. Over 3% more instructions, or another output hash, exits 1 and names
+the case and both numbers. Over 3% fewer instructions is a hint to accept the
+new line. Libjpeg-turbo numbers are for reference.
+
+Without that file, or when it names another Nim, `nim count` prints its rows,
+says that it does not judge, and says how to make the file. It exits 0.
+`nim count -- --accept` writes only the file of the running GCC. The first
+`--` passes the flag through Nim's command line parser. CI runs `nim count`
+and does not accept a new file.

@@ -1,6 +1,7 @@
 ## Counts instructions of warmed JPEG operations under Callgrind. See bench/README.md.
-## A redundant loop in the YCbCr-to-RGB conversion trips the instruction limit with
-## unchanged output. Editing an accepted hash also fails at an unchanged count.
+## Accepted lines live in one file per GCC under bench/counts/. A redundant loop in
+## the YCbCr-to-RGB conversion trips the instruction limit with unchanged output.
+## Editing an accepted hash also fails at an unchanged count.
 
 import std/[os, osproc, streams, strformat, strutils, tables, tempfiles]
 import nimJPEGio
@@ -36,7 +37,6 @@ const
   Quality = 85
   ParallelCases = 4
   FnvOffset = 0xcbf29ce484222325'u64
-  Baseline = "bench/counts.txt"
   Columns = "case build Ir Ir/sample libjpeg-Ir/sample ratio output-hash"
   Cases = [
     Case(name: "decode-seq-420"),
@@ -210,6 +210,9 @@ proc collect(job: Job, process: Process, report: string): string =
       IOError, job.name & " " & job.build & " failed under Callgrind\n" & output
     )
   let fields = output.splitWhitespace()
+  # Each CALLGRIND_DUMP_STATS writes PATH.1, PATH.2, ... with the counts of that
+  # region alone (the first ours, the second libjpeg's). PATH itself stays 0.
+  # PATH is `report`, the --callgrind-out-file.
   let
     samples = parseInt(fields[0])
     hash = fields[1]
@@ -263,31 +266,44 @@ proc reading(line: string): tuple[key: string, value: tuple[ir: int64, hash: str
     raise newException(ValueError, "Invalid count row " & line)
   result = (fields[0] & " " & fields[1], (parseBiggestInt(fields[2]), fields[6]))
 
-proc compare(compiler: string, rows: seq[string]): bool =
-  let saved = readFile(Baseline).splitLines()
-  doAssert saved[0].startsWith("# gcc "), Baseline & " has no compiler versions"
+func countsFile(gcc: string): string =
+  "bench/counts/gcc-" & gcc & ".txt"
+
+proc saySkip(path, why: string) =
+  echo "Does not judge: ", path, " ", why, "."
+  echo "Make it with `nim count -- --accept`, or save the rows above as that file."
+
+proc compare(path, compiler: string, rows: seq[string]): bool =
   result = true
-  if saved[0] != compiler:
-    echo "Skipping comparison for a different GCC or Nim version. Accepted ",
-      saved[0], ", measured ", compiler
+  if not fileExists(path):
+    saySkip(path, "is missing")
   else:
-    var accepted: Table[string, tuple[ir: int64, hash: string]]
-    for line in saved:
-      if line.len > 0 and not line.startsWith("#"):
-        let (key, value) = reading(line)
-        accepted[key] = value
-    for line in rows:
-      let
-        (key, actual) = reading(line)
-        expected = accepted[key]
-        more = actual.ir * 100 > expected.ir * 103
-        changed = actual.hash != expected.hash
-        numbers = &"{key} Ir {expected.ir} -> {actual.ir}, hash {expected.hash} -> {actual.hash}"
-      if more or changed:
-        stderr.writeLine "FAIL ", numbers
-        result = false
-      elif actual.ir * 100 < expected.ir * 97:
-        echo numbers, " (over 3% fewer instructions, consider accepting)"
+    let saved = readFile(path).splitLines()
+    if saved.len == 0 or saved[0] != compiler:
+      let named =
+        if saved.len == 0:
+          "is empty"
+        else:
+          "names " & saved[0]
+      saySkip(path, named)
+    else:
+      var accepted: Table[string, tuple[ir: int64, hash: string]]
+      for line in saved:
+        if line.len > 0 and not line.startsWith("#"):
+          let (key, value) = reading(line)
+          accepted[key] = value
+      for line in rows:
+        let
+          (key, actual) = reading(line)
+          expected = accepted[key]
+          more = actual.ir * 100 > expected.ir * 103
+          changed = actual.hash != expected.hash
+          numbers = &"{key} Ir {expected.ir} -> {actual.ir}, hash {expected.hash} -> {actual.hash}"
+        if more or changed:
+          stderr.writeLine "FAIL ", numbers
+          result = false
+        elif actual.ir * 100 < expected.ir * 97:
+          echo numbers, " (over 3% fewer instructions, consider accepting)"
 
 proc count(filter: string, accept: bool): bool =
   let here = getAppDir()
@@ -308,26 +324,26 @@ proc count(filter: string, accept: bool): bool =
     gcc = version("gcc -dumpfullversion")
     compiler = &"# gcc {gcc} nim {NimVersion}"
     valgrind = "# " & version("valgrind --version")
-  echo compiler
-  echo valgrind
-  echo Columns
+    baseline = countsFile(gcc)
   var rows: seq[string]
   for first in countup(0, jobs.high, ParallelCases):
     let last = min(first + ParallelCases - 1, jobs.high)
     for line in measureBatch(jobs.toOpenArray(first, last), scratch):
-      echo line
       rows.add line
+  # Printed rows are the file's rows, so a run's output can be saved as the file.
+  let body =
+    compiler & "\n" & valgrind & "\n# " & Columns & "\n" & rows.join("\n") & "\n"
+  stdout.write body
+  flushFile(stdout)
   if accept:
-    let newBaseline = scratch / "counts.txt"
-    writeFile(
-      newBaseline,
-      @[compiler, valgrind, "# " & Columns].join("\n") & "\n" & rows.join("\n") & "\n",
-    )
-    moveFile(newBaseline, Baseline)
-    echo "Accepted ", Baseline
+    createDir("bench/counts")
+    let staged = scratch / "counts.txt"
+    writeFile(staged, body)
+    moveFile(staged, baseline)
+    echo "Accepted ", baseline
     result = true
   else:
-    result = compare(compiler, rows)
+    result = compare(baseline, compiler, rows)
 
 when isMainModule:
   let args = commandLineParams()
