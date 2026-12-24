@@ -19,6 +19,7 @@ type
 
   FrameComponents* = object ## Components in frame and interleaved scan order.
     count*: range[1 .. 4]
+    # The initializer avoids an UnsafeDefault warning for FrameComponent.
     entries*: array[4, FrameComponent] = arrayWith(FrameComponent(), 4)
 
   JfifDensity* = tuple[x, y: uint16, unit: JpegDensityUnit]

@@ -106,8 +106,9 @@ convention explicitly. The writer returns `jsBadColour` for YCCK.
 This example reads a reduced picture and writes it as a thumbnail. With RGB
 pixels already in memory, only the last five lines are needed.
 
-Construct options to get their defaults. A routine that returns encode options
-can start with `result = JpegEncodeOptions()` and then set the fields it needs.
+Construct options to get their defaults. A routine that sets individual fields
+of its returned encode options must start with `result = JpegEncodeOptions()`.
+Without that initialization, any field it leaves unset has its zero value.
 
 ```nim
 import nimJPEGio

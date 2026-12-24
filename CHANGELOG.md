@@ -7,8 +7,8 @@
   The encoder checks both fields before reading pixels or appending bytes.
 - A bare `var opts: JpegOptions` or `var opts: JpegEncodeOptions` now fails to
   compile. Use `var opts = JpegOptions()` or `var opts = JpegEncodeOptions()`.
-  A bare `var component: FrameComponent` also needs an initializer such as
-  `FrameComponent(id: 1)`.
+  Construct an object that holds options with `Holder()`, even if its options
+  field has a default value.
 - `peekJpeg` and `decodeJpeg` report JFIF and EXIF density, EXIF orientation,
   and ICC and XMP presence before the first scan. Use `pixelsPerInch` to get
   density in inches. The pixels are not turned: a caller that shows the picture
