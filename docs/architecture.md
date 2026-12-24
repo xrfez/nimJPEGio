@@ -50,7 +50,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   MCU traversal and Huffman symbol output for both scan writers. Imports
   `bitwriter` and `huffcode`.
 - `progwriter` counts or writes the entropy of a first progressive DC or AC scan
-  from the zigzag coefficient store. A DC scan may interleave components. An AC
+  from MCU-padded zigzag coefficient stores given the full frame geometry.
+  A DC scan may interleave components. An AC
   scan visits one component's visible blocks and collects end-of-band runs across
   them. Both paths support point transforms and restart intervals. Imports
   `bitwriter` and `scanwriter`.

@@ -2,7 +2,7 @@
 
 {.push raises: [].}
 
-const BlockReserve* = 512 ## Writable bytes reserved before each sequential block.
+const BlockReserve* = 512 ## Writable bytes reserved before each block.
 
 type BitWriter* = object
   ## While writing, dst.len includes spare space. Keep using the same destination

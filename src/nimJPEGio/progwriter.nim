@@ -87,17 +87,16 @@ proc walkScan[emit: static bool](
     pass: var ScanPass[emit],
     dst: var seq[byte],
     components: openArray[ScanComponent],
-    width, height: int,
+    frame: ScanFrame,
     restart: uint16,
     scan: FirstScan,
-    frameHMax, frameVMax: int,
 ): bool =
   var grid: ScanGrid
   if scan.validBand(components.len):
-    if planScan(components, width, height, grid, frameHMax, frameVMax):
+    if planScan(components, frame, grid):
       let
         isDc = scan.ss == 0
-        acSlot = components[0].table
+        acSlot = components[0].table # eobRun stays zero in DC scans.
       var
         pred: array[4, int]
         eobRun, mcu, restartIndex: int
@@ -135,31 +134,21 @@ proc walkScan[emit: static bool](
 
 proc countFirstScan*(
     components: openArray[ScanComponent],
-    width, height: int,
+    frame: ScanFrame,
     restart: uint16,
     ss, se, al: int,
     counts: var ScanCounts,
-    frameHMax = 0,
-    frameVMax = 0,
 ): bool =
   ## Counts symbols of a first scan (Ah = 0), replacing counts on success.
   ## DC uses Ss = Se = 0. AC uses one component with 1 <= Ss <= Se <= 63.
-  ## Al is 0..13. Width and height are frame dimensions in pixels.
-  ## Supply the frame sampling maxima if the selected components do not give them.
+  ## Al is 0..13. Supply the full frame dimensions and sampling maxima.
+  ## Each component store must have exactly the frame's MCU-padded block count.
   ## Returns false for invalid geometry, band, Al, or amplitude category.
   var
     pass: ScanPass[false]
     unused: seq[byte] = @[]
   if walkScan(
-    pass,
-    unused,
-    components,
-    width,
-    height,
-    restart,
-    FirstScan(ss: ss, se: se, al: al),
-    frameHMax,
-    frameVMax,
+    pass, unused, components, frame, restart, FirstScan(ss: ss, se: se, al: al)
   ):
     counts = pass.counts
     result = true
@@ -167,29 +156,17 @@ proc countFirstScan*(
 proc writeFirstScan*(
     dst: var seq[byte],
     components: openArray[ScanComponent],
-    width, height: int,
+    frame: ScanFrame,
     restart: uint16,
     ss, se, al: int,
     codes: ScanCodes,
-    frameHMax = 0,
-    frameVMax = 0,
 ): bool =
   ## Appends the entropy bytes and restart markers of a first DC or AC scan (Ah = 0).
   ## Returns false for invalid geometry, band, Al, amplitude category or missing codes,
   ## leaving dst unchanged. See countFirstScan for the band and geometry parameters.
   let start = dst.len
   var pass = ScanPass[true](codes: codes, writer: initBitWriter(dst))
-  if walkScan(
-    pass,
-    dst,
-    components,
-    width,
-    height,
-    restart,
-    FirstScan(ss: ss, se: se, al: al),
-    frameHMax,
-    frameVMax,
-  ):
+  if walkScan(pass, dst, components, frame, restart, FirstScan(ss: ss, se: se, al: al)):
     pass.writer.finish(dst)
     result = true
   else:

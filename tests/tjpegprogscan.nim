@@ -5,6 +5,8 @@
 ## the band, geometry, category, missing-code or rollback checks fails refusals.
 ## Changing the DC shift at Al 2 or boosting the count of DC category 5
 ## fails the fixture entropy or optimized table comparisons.
+## Treating zero as an inferred frame maximum or accepting an oversized
+## coefficient store lets either scan pass accept invalid geometry.
 
 import std/[assertions, importutils, strutils]
 import nimJPEGio
@@ -84,6 +86,9 @@ proc scanComponents(
         result.add move(component)
   doAssert result.len == int(header[0]), "fixture component selection"
 
+func frame(width, height: int, hMax = 1, vMax = 1): ScanFrame =
+  ScanFrame(width: width, height: height, hMax: hMax, vMax: vMax)
+
 proc compareFixture(name: string, data: openArray[byte]): (int, int) =
   let info = peekJpeg(data).info
   var
@@ -97,6 +102,7 @@ proc compareFixture(name: string, data: openArray[byte]): (int, int) =
     vMax = max(vMax, dec.comps[i].v)
     for al in dec.coefAl[i]:
       doAssert al == 0, "incomplete fixture coefficients " & name
+  let geometry = frame(info.width, info.height, hMax, vMax)
   var
     pos = 2
     tables: ScanTables
@@ -113,16 +119,14 @@ proc compareFixture(name: string, data: openArray[byte]): (int, int) =
         components = scanComponents(dec, header, kind)
       var dst: seq[byte] = @[]
       doAssert writeFirstScan(
-        dst, components, info.width, info.height, tables.restart, ss, se, al,
-        tables.codes, hMax, vMax,
+        dst, components, geometry, tables.restart, ss, se, al, tables.codes
       ), "fixture write refused " & label
       doAssert dst == data[sp.hdrEnd ..< sp.stop], "fixture entropy differs " & label
       inc result[0]
       if not name.startsWith("enc_"):
         var counts: ScanCounts
         doAssert countFirstScan(
-          components, info.width, info.height, tables.restart, ss, se, al, counts, hMax,
-          vMax,
+          components, geometry, tables.restart, ss, se, al, counts
         ), "fixture count refused " & label
         for slot in 0 .. 1:
           if counts[kind][slot] != default(array[257, int64]):
@@ -149,6 +153,8 @@ proc checkScan(
     expected: openArray[byte],
     symbols: openArray[SymbolCount],
     label: string,
+    hMax = 1,
+    vMax = 1,
 ) =
   var
     dst = @[0x42'u8]
@@ -158,11 +164,18 @@ proc checkScan(
     wanted[kind][0][symbol] = count
   counts[hcAc][1][256] = 9
   doAssert countFirstScan(
-    [c], width, height, restart, band.ss, band.se, band.al, counts
+    [c], frame(width, height, hMax, vMax), restart, band.ss, band.se, band.al, counts
   ), label & " counting refused"
   doAssert counts == wanted, label & " symbol counts"
   doAssert writeFirstScan(
-    dst, [c], width, height, restart, band.ss, band.se, band.al, codes
+    dst,
+    [c],
+    frame(width, height, hMax, vMax),
+    restart,
+    band.ss,
+    band.se,
+    band.al,
+    codes,
   ), label & " writing refused"
   doAssert dst == @[0x42'u8] & @expected, label & " entropy bytes"
 
@@ -268,10 +281,10 @@ block dummyDc:
   wide.blocks[1][0] = 2048
   narrow.blocks[0][0] = 1
   let components = [wide, narrow]
-  doAssert countFirstScan(components, 8, 8, 0, 0, 0, 0, counts),
+  doAssert countFirstScan(components, frame(8, 8, 2), 0, 0, 0, 0, counts),
     "dummy DC counting refused"
   doAssert counts[hcDc][0][0] == 1 and counts[hcDc][0][1] == 2, "dummy DC symbol counts"
-  doAssert writeFirstScan(dst, components, 8, 8, 0, 0, 0, 0, dc),
+  doAssert writeFirstScan(dst, components, frame(8, 8, 2), 0, 0, 0, 0, dc),
     "dummy DC writing refused"
   doAssert dst == @[0x30'u8, 0x7F], "dummy DC entropy bytes"
 
@@ -282,14 +295,20 @@ proc checkWriteRefusal(
     band: Band,
     codes: ScanCodes,
     label: string,
-    hMax = 0,
-    vMax = 0,
+    hMax = 1,
+    vMax = 1,
 ) =
   let prefix = @[0xFF'u8, 0xD8, 0x42]
   var dst = prefix
   doAssert not writeFirstScan(
-    dst, components, width, height, restart, band.ss, band.se, band.al, codes, hMax,
-    vMax,
+    dst,
+    components,
+    frame(width, height, hMax, vMax),
+    restart,
+    band.ss,
+    band.se,
+    band.al,
+    codes,
   ), label & " accepted by writer"
   doAssert dst == prefix, label & " changed destination"
 
@@ -299,15 +318,15 @@ proc checkRefusal(
     band: Band,
     codes: ScanCodes,
     label: string,
-    hMax = 0,
-    vMax = 0,
+    hMax = 1,
+    vMax = 1,
 ) =
   checkWriteRefusal(components, width, height, 0, band, codes, label, hMax, vMax)
   var saved: ScanCounts
   saved[hcAc][1][256] = 9
   var counts = saved
   doAssert not countFirstScan(
-    components, width, height, 0, band.ss, band.se, band.al, counts, hMax, vMax
+    components, frame(width, height, hMax, vMax), 0, band.ss, band.se, band.al, counts
   ), label & " accepted by counter"
   doAssert counts == saved, label & " changed counts"
 
@@ -317,8 +336,13 @@ block invalidScans:
   checkRefusal([c], 0, 8, (0, 0, 0), dc, "zero width")
   checkRefusal([c], 8, 65536, (0, 0, 0), dc, "oversized height")
   checkRefusal([c], 17, 8, (0, 0, 0), dc, "short coefficient grid")
-  checkRefusal([c], 8, 8, (0, 0, 0), dc, "invalid frame horizontal sampling", 5, 1)
+  checkRefusal(
+    [plane(1)], 8, 8, (0, 0, 0), dc, "invalid frame horizontal sampling", 5, 1
+  )
   checkRefusal([c], 8, 8, (0, 0, 0), dc, "invalid frame vertical sampling", 1, -1)
+  checkRefusal([plane(1)], 8, 8, (0, 0, 0), dc, "zero frame horizontal sampling", 0, 1)
+  checkRefusal([plane(1)], 8, 8, (0, 0, 0), dc, "zero frame vertical sampling", 1, 0)
+  checkRefusal([c], 8, 8, (0, 0, 0), dc, "oversized coefficient grid", 1, 1)
   c.hSamp = 2
   checkRefusal(
     [c], 8, 8, (0, 0, 0), dc, "horizontal sampling exceeds frame maximum", 1, 1
@@ -330,19 +354,44 @@ block invalidScans:
   )
   c.vSamp = 1
   c.table = 2
-  checkRefusal([c], 8, 8, (0, 0, 0), dc, "invalid Huffman slot")
+  checkRefusal([c], 16, 8, (0, 0, 0), dc, "invalid Huffman slot")
   c.table = 0
-  checkRefusal([c, c], 8, 8, (1, 1, 0), ac, "interleaved AC band")
+  checkRefusal([c, c], 16, 8, (1, 1, 0), ac, "interleaved AC band")
   for band in [(0, 1, 0), (-1, 1, 0), (64, 64, 0), (3, 2, 0), (1, 64, 0)]:
-    checkRefusal([c], 8, 8, band, ac, "invalid band " & $band)
+    checkRefusal([c], 16, 8, band, ac, "invalid band " & $band)
   for al in [-1, 14]:
-    checkRefusal([c], 8, 8, (0, 0, al), dc, "invalid Al " & $al)
+    checkRefusal([c], 16, 8, (0, 0, al), dc, "invalid Al " & $al)
   c.blocks[1][0] = -2048
   var allDc: ScanCodes
   doAssert buildCodes(AnnexKLumaDc, allDc[hcDc][0])
   checkRefusal([c], 16, 8, (0, 0, 0), allDc, "oversized DC category")
   c.blocks[1][1] = low(int16)
   checkRefusal([c], 16, 8, (1, 1, 0), ac, "oversized AC category")
+
+block componentGeometry:
+  var c = plane(1)
+  c.blocks[0][1] = 1
+  checkScan(
+    c, 16, 16, 0, (1, 1, 0), ac, [0x3F'u8], [(1'u8, 1'i64)], "4:2:0 chroma", 2, 2
+  )
+  checkScan(
+    c, 32, 8, 0, (1, 1, 0), ac, [0x3F'u8], [(1'u8, 1'i64)], "4:1:1 chroma", 4, 1
+  )
+  c.hSamp = 2
+  c.blocks.add default(QuantizedBlock)
+  checkScan(
+    c,
+    16,
+    8,
+    0,
+    (1, 1, 0),
+    ac,
+    [0x3F'u8],
+    [(1'u8, 1'i64)],
+    "intermediate sampling",
+    4,
+    1,
+  )
 
 block missingCodes:
   var c = plane(2)
@@ -352,7 +401,9 @@ block missingCodes:
   var wide = plane(2)
   wide.hSamp = 2
   wide.blocks[0][0] = 1
-  checkWriteRefusal([wide, c], 8, 8, 0, (0, 0, 0), onlyOneDc, "missing dummy DC code")
+  checkWriteRefusal(
+    [wide, plane(1)], 8, 8, 0, (0, 0, 0), onlyOneDc, "missing dummy DC code", 2
+  )
   let onlyOneAc = singleTable(hcAc, [1'u8])
   c.blocks[0][1] = 1
   checkWriteRefusal([c], 16, 8, 0, (1, 1, 0), onlyOneAc, "missing closing EOB code")
@@ -360,6 +411,7 @@ block missingCodes:
   c.blocks[0][1] = 0
   checkWriteRefusal([c], 16, 8, 1, (1, 1, 0), onlyOneAc, "missing EOB code at restart")
   checkWriteRefusal([c], 16, 8, 0, (1, 1, 0), onlyOneAc, "missing EOB code before AC")
+  c.blocks.setLen(1)
   c.blocks[0][17] = 1
   checkWriteRefusal([c], 8, 8, 0, (1, 17, 0), onlyOneAc, "missing ZRL code")
   checkWriteRefusal([c], 8, 8, 0, (17, 17, 0), default(ScanCodes), "missing AC code")
