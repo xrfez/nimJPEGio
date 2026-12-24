@@ -1,8 +1,5 @@
 ## Compares stored JPEG samples with the machine's libjpeg.
 ## From the repository's root: `nim r -d:release tools/compare.nim FOLDER [--scales]`.
-## The `compare` command in config.nims passes FOLDER to `nim` as well, and `nim` takes
-## a last argument for the project, which can fail for a folder outside the repository;
-## this form runs the tool itself.
 
 import std/[json, jsonutils, os, osproc, streams, strformat, strutils, times]
 import ../bench/libjpeg
@@ -10,9 +7,7 @@ import ../src/nimJPEGio
 from ../src/nimJPEGio/files import readJpegBytes
 
 when defined(posix):
-  from std/posix import
-    FD_SET, FD_ZERO, RLimit, TFdSet, Timeval, read, select, setrlimit
-  var RlimitCore {.importc: "RLIMIT_CORE", header: "<sys/resource.h>".}: cint
+  from std/posix import FD_SET, FD_ZERO, TFdSet, Timeval, read, select
 
 type
   Expected = enum
@@ -92,7 +87,7 @@ const
   MaxWorkerOutput = 1 shl 20
   OursPrefix = "ours "
   ReferencePrefix = "reference "
-  Usage = "Usage: nim compare FOLDER [--scales]"
+  Usage = "Usage: nim r -d:release tools/compare.nim FOLDER [--scales]"
 
 func fractionalSampling(sampling: seq[Sampling]): bool =
   var hMax, vMax: int
@@ -519,10 +514,6 @@ proc main(args: seq[string]) =
 
 when isMainModule:
   let args = commandLineParams()
-  when defined(posix):
-    # A crashing worker may contain both file names and image data.
-    var limits: RLimit
-    discard setrlimit(RlimitCore, limits)
   if args == @["--probe"]:
     probeLibjpeg()
   elif args.len == 3 and args[0] == "--compare-file":

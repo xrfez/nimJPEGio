@@ -46,10 +46,6 @@ task test, "Run the test suite (tests/t*.nim, in parallel; names narrow it)":
   selfExec "c -r --hints:off --warnings:off -o:tests/tester tests/tester.nim" &
     testerArgs("test")
 
-task compare, "Compare a folder of JPEGs with libjpeg (add --scales for reduced sizes)":
-  selfExec "c -r -d:release --hints:off -o:bin/compare tools/compare.nim" &
-    testerArgs("compare")
-
 task asan, "Run the tests under AddressSanitizer (clang; names narrow it)":
   selfExec "c -r --hints:off --warnings:off -o:tests/tester tests/tester.nim" &
     testerArgs("asan") &
