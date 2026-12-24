@@ -167,9 +167,9 @@ func colourFits(opts: JpegEncodeOptions): bool =
   of jlGrey:
     opts.colour in {jcDefault, jcGrey}
   of jlRgb, jlRgba:
-    opts.colour in {jcDefault, jcYCbCr}
+    opts.colour in {jcDefault, jcYCbCr, jcRgb}
   of jlCmyk:
-    false
+    opts.colour in {jcDefault, jcCmyk}
 
 func faults(c: Case): set[JpegStatus] =
   ## The statuses the documentation gives for what is wrong with the call. A call
@@ -230,15 +230,13 @@ proc decode(data: openArray[byte], tables: JpegTables, size: int): Picture =
   doAssert decoded.written == size, "the decoded size is not the one asked for"
   result.info = decoded.info
 
-proc checkFrame(info: JpegInfo, c: Case) =
+proc checkFrame(info: JpegInfo, c: Case, model: JpegColour, shared: bool) =
   doAssert info.width == c.width and info.height == c.height,
     "the frame size is not the one asked for"
   doAssert info.restartInterval == clamp(c.opts.restartInterval, 0, 65535),
     "the restart interval is not the one asked for"
-  if c.opts.layout == jlGrey:
-    doAssert info.components == 1 and info.colour == jcGrey
-    doAssert info.hSamp[0] == 1 and info.vSamp[0] == 1, "grey is sampled"
-  else:
+  doAssert info.colour == model, "the stored model is not the one asked for"
+  if model == jcYCbCr:
     let (h, v) =
       case c.opts.subsampling
       of jss420:
@@ -247,9 +245,14 @@ proc checkFrame(info: JpegInfo, c: Case) =
         (2, 1)
       of jss444:
         (1, 1)
-    doAssert info.components == 3 and info.colour == jcYCbCr
     doAssert info.hSamp == [h, 1, 1, 0] and info.vSamp == [v, 1, 1, 0],
       "the sampling is not the one asked for"
+  else:
+    for i in 0 ..< info.components:
+      doAssert info.hSamp[i] == 1 and info.vSamp[i] == 1, "stored model is subsampled"
+  let adobe = model in {jcRgb, jcCmyk} and not shared
+  doAssert info.adobe == adobe and info.adobeTransform == 0, "unexpected Adobe marker"
+  doAssert info.inverted == (model == jcCmyk and adobe), "unexpected inversion flag"
 
 func packedRows(c: Case): seq[byte] =
   ## The picture's rows laid end to end, the gaps of a wider stride left out.
@@ -261,12 +264,26 @@ func packedRows(c: Case): seq[byte] =
     let start = y * step
     result[y * row ..< (y + 1) * row] = c.pixels.toOpenArray(start, start + row - 1)
 
-proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]) =
+proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]): JpegColour =
   ## The picture with its tables inside and apart, under both Huffman choices.
   var
     lengths: array[JpegHuffman, int]
     opts = c.opts
-  let size = c.width * c.height * (if c.opts.layout == jlGrey: 1 else: 3)
+  let
+    model =
+      case opts.layout
+      of jlGrey:
+        jcGrey
+      of jlRgb, jlRgba:
+        (if opts.colour == jcRgb: jcRgb else: jcYCbCr)
+      of jlCmyk:
+        jcCmyk
+    channels =
+      case model
+      of jcGrey: 1
+      of jcCmyk: 4
+      else: 3
+    size = c.width * c.height * channels
   for huffman in JpegHuffman:
     opts.huffman = huffman
     opts.sharedTables = false
@@ -282,12 +299,24 @@ proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]) =
       inside = whole.appended(c.before)
       outside = apart.appended(c.before)
       picture = decode(inside, JpegTables(), size)
+      tile = decode(outside, tables, size)
     # A missing end marker still decodes, so the bytes have to be checked.
     for data in [inside, outside, stream]:
       doAssert data[^2 .. ^1] == @[0xff'u8, 0xd9], "no EOI at the end"
-    checkFrame(picture.info, c)
-    doAssert decode(outside, tables, size).pixels == picture.pixels,
-      "tables apart give another picture"
+    checkFrame(picture.info, c, model, false)
+    checkFrame(tile.info, c, model, true)
+    result = picture.info.colour
+    var expectedPixels = picture.pixels
+    if model == jcCmyk and c.opts.inverted == jiAuto:
+      # Auto tiles store ink amounts. Compare with a complete stream using
+      # the same polarity so the transform sees the same sample values.
+      var plain = opts
+      plain.sharedTables = false
+      plain.inverted = jiNo
+      let complete = encode(enc, c, plain)
+      doAssert complete.status == jsOk
+      expectedPixels = decode(complete.appended(c.before), JpegTables(), size).pixels
+    doAssert tile.pixels == expectedPixels, "tables apart give another picture"
     lengths[huffman] = inside.len
     if huffman == c.opts.huffman:
       let expected = if c.opts.sharedTables: outside else: inside
@@ -311,8 +340,10 @@ proc checkTables(c: Case) =
     doAssert written.status == jsBadColour, "tables status: " & $written.status
     doAssert written.dst == c.before, "refused tables changed dst"
 
-proc probe*(data: openArray[byte]): JpegStatus {.raises: [].} =
-  ## Check the calls that `data` describes and return the status of its encode.
+proc probe*(
+    data: openArray[byte]
+): tuple[status: JpegStatus, colour: JpegColour] {.raises: [].} =
+  ## Check the calls in `data` and return the encode status and stored model.
   var input = Input(data: @data)
   # The reused encoder first does another encode from the same input, so that
   # it carries state and a finding still replays from its file.
@@ -335,10 +366,10 @@ proc probe*(data: openArray[byte]): JpegStatus {.raises: [].} =
     let output = reused.appended(c.before)
     doAssert view.appended(c.before & c.pixels) == output,
       "a view of dst changes the output"
-    checkPictures(enc, c, output)
+    result.colour = checkPictures(enc, c, output)
   else:
     doAssert reused.status in expected,
       "refused with " & $reused.status & ", faults " & $expected
     doAssert reused.dst == c.before, "a refusal changed dst"
     doAssert view.dst == c.before & c.pixels, "a refusal changed dst"
-  result = reused.status
+  result.status = reused.status

@@ -11,6 +11,11 @@
 ## on source rows per MCU. Truncated the libjpeg reference to 351 cases.
 ## Copied each component's block store in planScan's pairs loop.
 ## Removing the workspace capacity check fails the i386 compile of this file.
+## Restored the RGB and CMYK refusal, admitted YCCK, wrote JFIF in place of
+## Adobe and changed the Adobe transform. Forced RGB conversion, skipped
+## copying CMYK, used a second table slot, forced each CMYK polarity and
+## inverted abbreviated CMYK under jiAuto. Counted only three CMYK blocks per
+## MCU in the output reserve.
 
 import std/[assertions, os, osproc, random, strutils]
 import nimJPEGio
@@ -36,6 +41,8 @@ proc raster(w, h: int, layout: JpegLayout): seq[byte] =
         result[start + 2] = byte(b)
         if layout == jlRgba:
           result[start + 3] = byte((x + y) mod 256)
+        elif layout == jlCmyk:
+          result[start + 3] = byte((x * 3 + y * 5 + 17) mod 256)
 
 proc encoded(pixels: openArray[byte], w, h: int, opts: JpegEncodeOptions): seq[byte] =
   result = @[]
@@ -106,16 +113,31 @@ block invalidInput:
   refused(1, 2, 4, jsBufferSize)
   refused(1, 3, high(int), jsBufferSize)
   refused(1, high(int), high(int), jsTooLarge)
+  refused(65536, 1, 0, jsTooLarge, jlCmyk)
+  refused(2, 1, 7, jsBadSize, jlCmyk)
+  refused(2, 1, 0, jsBufferSize, jlCmyk)
+  refused(1, 2, high(int), jsBufferSize, jlCmyk)
   for layout in JpegLayout:
     for colour in JpegColour:
-      if layout == jlCmyk or (layout == jlGrey and colour notin {jcGrey, jcDefault}) or
-          (layout in {jlRgb, jlRgba} and colour notin {jcYCbCr, jcDefault}):
+      let allowed =
+        case layout
+        of jlGrey:
+          {jcGrey, jcDefault}
+        of jlRgb, jlRgba:
+          {jcYCbCr, jcRgb, jcDefault}
+        of jlCmyk:
+          {jcCmyk, jcDefault}
+      if colour notin allowed:
         refused(1, 1, 0, jsBadColour, layout, colour)
 
 when sizeof(int) == 4:
   static:
     var dst: seq[byte] = @[]
     doAssert encodeJpeg([], 65535, 65535, dst) == jsTooLarge, "workspace exceeds int"
+    # The reserve for four full-size components exceeds int32 at this size.
+    let cmyk = JpegEncodeOptions(layout: jlCmyk)
+    doAssert encodeJpeg([], 9000, 9000, dst, cmyk) == jsTooLarge,
+      "CMYK output reserve exceeds int"
 else:
   block check32BitWorkspace:
     # `nim check` evaluates the 32-bit assertion without a 32-bit C toolchain.
@@ -199,13 +221,23 @@ block reuse:
     rng = initRand(415)
     enc: JpegEncoder
     dst: seq[byte] = @[]
+    models: set[JpegColour]
   for i in 0 ..< 200:
     let
       w = rng.rand(1 .. 80)
       h = rng.rand(1 .. 80)
-      layout = rng.sample(Layouts)
+      layout = rng.sample([jlGrey, jlRgb, jlRgba, jlCmyk])
+      colour =
+        case layout
+        of jlGrey:
+          jcDefault
+        of jlRgb, jlRgba:
+          rng.sample([jcDefault, jcRgb])
+        of jlCmyk:
+          rng.sample([jcDefault, jcCmyk])
       opts = JpegEncodeOptions(
         layout: layout,
+        colour: colour,
         quality: rng.rand(1 .. 100),
         subsampling: rng.sample([jss420, jss422, jss444]),
         huffman: rng.sample([jhStandard, jhOptimised]),
@@ -217,7 +249,15 @@ block reuse:
     dst.add 99
     doAssert encodeJpeg(enc, pixels, w, h, dst, opts) == jsOk
     doAssert dst == @[99'u8] & expected, "reuse or append"
-    discard picture(expected, w, h, opts)
+    let model = peekJpeg(expected).info.colour
+    models.incl model
+    if layout == jlCmyk:
+      doAssert model == jcCmyk, "random CMYK model"
+    elif colour == jcRgb:
+      doAssert model == jcRgb, "random RGB model"
+    else:
+      discard picture(expected, w, h, opts)
+  doAssert {jcRgb, jcCmyk} <= models, "missing stored RGB or CMYK in encoder reuse"
 
 block greyTables:
   # The 1x1 fixture starts with one grey sample of 23.
@@ -270,6 +310,7 @@ proc referencePixels(w, h, channels: int, pattern: ReferencePattern): seq[byte] 
               x * 255 div max(1, w - 1),
               y * 255 div max(1, h - 1),
               (x + y) * 255 div max(1, w + h - 2),
+              255 - x * 255 div max(1, w - 1),
             ][c]
           of Edges:
             if ((x div 3 + y div 5) and 1) != 0:
@@ -277,7 +318,7 @@ proc referencePixels(w, h, channels: int, pattern: ReferencePattern): seq[byte] 
             else:
               c * 60
           of Flat:
-            [200, 30, 90][c]
+            [200, 30, 90, 140][c]
         result.add byte(value)
 
 func fnv1a(data: openArray[byte]): uint64 =
@@ -288,7 +329,7 @@ func fnv1a(data: openArray[byte]): uint64 =
 block libjpegReference:
   const reference = staticRead("data/enc/reference.txt")
   let cases = reference.strip.splitLines
-  doAssert cases.len >= 352, "libjpeg reference cases missing: " & $cases.len
+  doAssert cases.len == 528, "expected 528 libjpeg references, got " & $cases.len
   var
     enc: JpegEncoder
     reused: seq[byte] = @[]
@@ -297,8 +338,21 @@ block libjpegReference:
       fields = line.splitWhitespace
       w = parseInt(fields[0])
       h = parseInt(fields[1])
+      (layout, colour) =
+        case fields[2]
+        of "grey":
+          (jlGrey, jcDefault)
+        of "rgb":
+          (jlRgb, jcDefault)
+        of "storedrgb":
+          (jlRgb, jcRgb)
+        of "cmyk":
+          (jlCmyk, jcCmyk)
+        else:
+          raise newException(ValueError, "unknown reference mode " & fields[2])
       opts = JpegEncodeOptions(
-        layout: parseEnum[JpegLayout]("jl" & fields[2]),
+        layout: layout,
+        colour: colour,
         quality: parseInt(fields[4]),
         subsampling: parseEnum[JpegSubsampling]("jss" & fields[5]),
         huffman: parseEnum[JpegHuffman]("jh" & fields[6]),
@@ -399,13 +453,117 @@ block shared:
 
 block refusedTables:
   for opts in [
-    JpegEncodeOptions(layout: jlCmyk),
-    JpegEncodeOptions(colour: jcRgb),
+    JpegEncodeOptions(layout: jlCmyk, colour: jcYcck),
     JpegEncodeOptions(layout: jlGrey, colour: jcYCbCr),
   ]:
     var dst = @[3'u8]
     doAssert writeJpegTables(opts, dst) == jsBadColour and dst == @[3'u8],
-      "tables colour"
+      "refused tables colour " & $opts.colour
+
+proc checkStored(
+    data: openArray[byte],
+    tables: JpegTables,
+    pixels: openArray[byte],
+    w, h: int,
+    opts: JpegEncodeOptions,
+) =
+  let
+    cmyk = opts.layout == jlCmyk
+    colour = if cmyk: jcCmyk else: jcRgb
+    ids =
+      if cmyk:
+        [67, 77, 89, 75]
+      else:
+        [82, 71, 66, 0]
+    factors =
+      if cmyk:
+        [1, 1, 1, 1]
+      else:
+        [1, 1, 1, 0]
+    channels = if cmyk: 4 else: 3
+    adobe = not opts.sharedTables
+    header = peekJpeg(data)
+    info = header.info
+  doAssert header.ok and info.width == w and info.height == h, "stored dimensions"
+  doAssert info.colour == colour and info.ids == ids and info.components == channels,
+    "stored colour or component ids"
+  doAssert info.hSamp == factors and info.vSamp == factors, "stored sampling"
+  doAssert not info.jfif and info.adobe == adobe and info.adobeTransform == 0,
+    "stored Adobe marker"
+  # With jiNo and APP14 the reader still reports inverted. joStored returns
+  # the raw samples, so they are ink amounts in this case.
+  doAssert info.inverted == (cmyk and adobe), "marker-based inversion"
+  doAssert info.restartInterval == opts.restartInterval, "stored restart interval"
+  var decoded = newSeq[byte](w * h * channels)
+  let r = decodeJpeg(data, tables, decoded, JpegOptions(output: joStored))
+  doAssert r.ok and r.written == decoded.len and r.mcus == r.mcusTotal,
+    "incomplete stored scan"
+  let
+    invert = cmyk and (opts.inverted == jiYes or (opts.inverted == jiAuto and adobe))
+    inputChannels = Channels[ord(opts.layout)]
+  for i, sample in decoded:
+    let
+      pixel = i div channels
+      source = (pixel div w) * opts.stride + (pixel mod w) * inputChannels
+      value = int(pixels[source + i mod channels])
+      expected =
+        if invert:
+          255 - value
+        else:
+          value
+    doAssert abs(int(sample) - expected) <= 2,
+      "stored sample at " & $i & " for " & $opts
+
+block storedModels:
+  const
+    w = 17
+    h = 9
+    quality = 100
+  var enc: JpegEncoder
+  for (layout, colour) in [
+    (jlRgb, jcRgb), (jlRgba, jcRgb), (jlCmyk, jcCmyk), (jlCmyk, jcDefault)
+  ]:
+    let
+      n = Channels[ord(layout)]
+      stride = (w + 3) * n
+      pixels = raster(w + 3, h, layout)[0 ..< (h - 1) * stride + w * n]
+    for mode in JpegHuffman:
+      let grey = JpegEncodeOptions(layout: jlGrey, quality: quality, huffman: mode)
+      var greyTag: seq[byte] = @[]
+      doAssert writeJpegTables(grey, greyTag) == jsOk
+      for shared in [false, true]:
+        for inverted in JpegInverted:
+          let opts = JpegEncodeOptions(
+            layout: layout,
+            colour: colour,
+            stride: stride,
+            quality: quality,
+            huffman: mode,
+            sharedTables: shared,
+            inverted: inverted,
+            restartInterval: 2,
+          )
+          var
+            dst: seq[byte] = @[]
+            tag: seq[byte] = @[]
+            tables: JpegTables
+          doAssert encodeJpeg(enc, pixels, w, h, dst, opts) == jsOk,
+            "stored model refused: " & $opts
+          doAssert dst == encoded(pixels, w, h, opts), "stored model reuse"
+          doAssert writeJpegTables(opts, tag) == jsOk, "stored tables refused"
+          doAssert tag == greyTag, "stored models use only table zero"
+          if shared:
+            doAssert readJpegTables(tag, tables) == jsOk
+            let headers = headerMarkers(dst)
+            doAssert headers * {0xdb'u8, 0xe0, 0xee} == {}, "tile has DQT or APP marker"
+            doAssert (0xc4'u8 in headers) == (mode == jhOptimised), "stored tile DHT"
+          checkStored(dst, tables, pixels, w, h, opts)
+          # Reuse across CMYK, grey, then CMYK again, retaining the fourth plane.
+          if layout == jlCmyk:
+            let flat = [48'u8]
+            dst.setLen(0)
+            doAssert encodeJpeg(enc, flat, 1, 1, dst, grey) == jsOk
+            doAssert dst == encoded(flat, 1, 1, grey), "grey after CMYK"
 
 # The peak comes from Nim's allocator, which -d:useMalloc (the sanitizer build)
 # replaces. It is the whole run's: an earlier block using more than these pixels
