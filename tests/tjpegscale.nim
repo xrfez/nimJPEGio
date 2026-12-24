@@ -14,7 +14,7 @@
 
 import std/[algorithm, assertions, importutils, os, sequtils, strutils]
 import nimJPEGio
-import nimJPEGio/[decoderstate, upsampling]
+import nimJPEGio/[decoderstate, layout, upsampling]
 import utils/jpegwrite
 
 privateAccess(JpegDecoder)
@@ -42,7 +42,9 @@ block fullSizeRows:
     Stride = 32
     Rows = 3
     Side = 8
-  let c = Comp(stride: Stride, rows: Rows, cw: Stride, ch: Rows, side: Side)
+  let c = Comp(
+    stride: Stride, resident: PlaneRows(samples: Rows), cw: Stride, ch: Rows, side: Side
+  )
   let plane = toSeq(1'u8 .. byte(Stride * Rows))
   for y in [0, Rows - 1]:
     for w in [1, 7, 8, 9, Stride]:
@@ -69,7 +71,9 @@ block fullSizeRows:
   checkRefusal("zero width", w = 0)
   checkRefusal("short plane", plane = plane[0 ..< ^1])
   checkRefusal("width past the destination", dstLen = 8)
-  let hostile = Comp(stride: high(int), rows: 2, cw: Stride, ch: 2, side: Side)
+  let hostile = Comp(
+    stride: high(int), resident: PlaneRows(samples: 2), cw: Stride, ch: 2, side: Side
+  )
   checkRefusal("oversized plane geometry", c = hostile)
 
 block enlargedRowBounds:
@@ -82,7 +86,7 @@ block enlargedRowBounds:
     h: 1,
     v: 1,
     stride: Stride,
-    rows: Rows,
+    resident: PlaneRows(samples: Rows, blocks: Rows div Side),
     cw: 12,
     ch: 12,
     side: Side,

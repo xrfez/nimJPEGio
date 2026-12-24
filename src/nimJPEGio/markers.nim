@@ -50,7 +50,6 @@ proc setFullGeometry(d: var JpegDecoder, hmax, vmax: int) =
     c.cw = (w * c.h * c.side + srcMcuW - 1) div srcMcuW
     c.ch = (h * c.v * c.side + srcMcuH - 1) div srcMcuH
     c.stride = c.gridW * c.side
-    c.rows = c.gridH * c.side
 
 proc setReducedGeometry(d: var JpegDecoder, plan: FramePlan) =
   let side = 8 div d.opts.scale.divisor
@@ -71,7 +70,6 @@ proc setReducedGeometry(d: var JpegDecoder, plan: FramePlan) =
     c.cw = p.width
     c.ch = p.height
     c.stride = p.stride
-    c.rows = p.rows
 
 proc parseSof(
     d: var JpegDecoder, data: openArray[byte], a, b, marker: int

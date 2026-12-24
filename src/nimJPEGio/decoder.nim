@@ -61,7 +61,8 @@ func planesFit(d: JpegDecoder): bool =
   ## Reduced decodes check theirs when the layout is planned.
   var padded = 0'i64
   for i in 0 ..< d.ncomp:
-    padded += int64(d.comps[i].stride) * int64(d.comps[i].rows)
+    let c = d.comps[i]
+    padded += int64(c.stride) * int64(c.gridH) * int64(c.side)
   # twice the limit plus slack for the rounding up to whole MCUs, saturated
   let room =
     if int64(d.opts.maxSamples) > (high(int64) - (1 shl 22)) div 2:
@@ -138,11 +139,14 @@ proc allocatePicture(d: var JpegDecoder) =
     of jiAuto: d.info.inverted
     of jiYes: true
     of jiNo: false
+  d.firstMcuRow = 0
+  d.heldMcuRows = d.mcusY
   for i in 0 ..< d.ncomp:
-    let c = d.comps[i]
-    d.planes[i].setLen(c.stride * c.rows)
-    d.done[i].setLen(c.gridW * c.gridH)
-    for y in 0 ..< c.gridH:
+    let c = addr d.comps[i]
+    c.resident = residentRows(d.heldMcuRows, c.v, c.side)
+    d.planes[i].setLen(int(c.resident.sampleCount(c.stride)))
+    d.done[i].setLen(int(c.resident.flagCount(c.gridW)))
+    for y in 0 ..< c.resident.blocks:
       for x in 0 ..< c.gridW:
         d.done[i][y * c.gridW + x] = x >= c.bw or y >= c.bh
   if d.info.progressive:
@@ -177,6 +181,8 @@ proc reset(d: var JpegDecoder, tables: JpegTables, opts: JpegOptions) =
   d.mcuH = 0
   d.mcusX = 0
   d.mcusY = 0
+  d.firstMcuRow = 0
+  d.heldMcuRows = 0
   d.comps = default(array[4, Comp])
   d.model = jcGrey
   d.peeking = false

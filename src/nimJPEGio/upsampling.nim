@@ -16,10 +16,10 @@ const
 # an offset in a plane; `sourceRows` serves the triangle kinds.
 
 func fits(c: Comp, size: int): bool {.inline.} =
-  ## Whether a plane of `size` samples holds the component, visible part and padding.
+  ## Whether a plane of `size` samples holds the full component, including padding.
   ## A quotient, because the product of a hostile geometry could overflow.
-  c.side in 1 .. c.stride and c.rows <= size div c.stride and c.cw in 1 .. c.stride and
-    c.ch in 1 .. c.rows
+  c.side in 1 .. c.stride and c.resident.samples <= size div c.stride and
+    c.cw in 1 .. c.stride and c.ch in 1 .. c.resident.samples
 
 func sourceRows(c: Comp, y: int, halved: bool): tuple[near, far: int] {.inline.} =
   ## The rows of the component that output row `y` (0 or more) is made of. With `halved`
@@ -123,14 +123,14 @@ proc upsampleRow*(
   ## chooses), as in libjpeg.
   if not c.fits(plane.len) or y < 0 or w < 1 or w > dst.len:
     return false
-  # The first `n` samples of a row. In the plane for `row < c.rows` and `n <= c.stride`:
-  # it ends at or before (row + 1) * stride <= rows * stride <= plane.len.
+  # With row < resident.samples and n <= stride, the view ends no later than
+  # (row + 1) * stride <= resident.samples * stride <= plane.len.
   template samples(row, n: int): untyped =
     plane.toOpenArray(c.rowStart(row), c.rowStart(row) + n - 1)
 
   case kind
   of KindCopy:
-    result = y < c.rows and w <= c.stride
+    result = y < c.resident.samples and w <= c.stride
     if result:
       copyRow(samples(y, w), dst)
   of KindH2V1:
@@ -173,7 +173,7 @@ proc upsampleGuarded*(
   ## are rare.
   if not c.fits(plane.len) or y < 0 or
       dst.len < (if kind == KindH1V2: c.cw else: 2 * c.cw) or
-      done.len < c.gridW * c.gridH:
+      done.len < c.gridW * c.resident.blocks:
     return false
   result = true
   let (near, far) = c.sourceRows(y, halved = kind != KindH2V1)

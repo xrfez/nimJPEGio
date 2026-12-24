@@ -1,16 +1,16 @@
 ## Defines the reusable JPEG decoder workspace and its frame components.
 
-import ./types
+import ./[layout, types]
 
 type
-  Comp* = object
-    ## One frame component. Its plane is `stride` by `rows`, padded to whole MCUs.
+  Comp* = object ## Frame geometry and the resident row counts for one component.
     id*, h*, v*, tq*: int
     bw*, bh*: int ## source blocks in a non-interleaved scan
     gridW*, gridH*: int ## source blocks padded to whole MCUs
     side*: int ## samples along one side of a transformed block
     cw*, ch*: int ## visible samples
-    stride*, rows*: int ## padded samples, gridW * side by gridH * side
+    stride*: int ## samples across a padded row
+    resident*: PlaneRows
     scanned*: bool
 
   JpegDecoder* = object
@@ -28,6 +28,7 @@ type
     outW, outH: int ## picture size in output pixels
     mcuW, mcuH: int ## one whole MCU in output pixels
     comps: array[4, Comp]
+    firstMcuRow, heldMcuRows: int ## band shared by all component stores
     planes: array[4, seq[byte]]
     done: array[4, seq[bool]]
     model: JpegColour

@@ -125,11 +125,11 @@ proc markGoodMcus(
 
 proc countGoodMcus(d: var JpegDecoder, anyBad: var bool): int =
   # Interpolation can need flags from neighbouring MCU rows.
-  d.valid.setLen(d.mcusX * d.mcusY)
-  d.rowValid.setLen(d.mcusY)
+  d.valid.setLen(d.mcusX * d.heldMcuRows)
+  d.rowValid.setLen(d.heldMcuRows)
   result = 0
   anyBad = false
-  for my in 0 ..< d.mcusY:
+  for my in 0 ..< d.heldMcuRows:
     let first = my * d.mcusX
     let good = markGoodMcus(
       d.comps.toOpenArray(0, d.ncomp - 1),
@@ -228,9 +228,9 @@ proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
   var anyBad: bool
   result = countGoodMcus(d, anyBad)
   let kinds = prepareRows(d)
-  for firstY in countup(0, d.outH - 1, d.mcuH):
-    let my = firstY div d.mcuH
-    let bad = my < d.mcusY and not d.rowValid[my]
+  for my in 0 ..< d.heldMcuRows:
+    let firstY = (d.firstMcuRow + my) * d.mcuH
+    let bad = not d.rowValid[my]
     for y in firstY ..< min(firstY + d.mcuH, d.outH):
       let offset = y * rowBytes
       emitRow(d, kinds, anyBad, y, dst, offset)

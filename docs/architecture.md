@@ -14,14 +14,15 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   Construct decode settings with `JpegOptions()` to initialize their defaults.
 - `decoderstate` defines the reader's `Comp` and `JpegDecoder` types. A bare
   `var dec: JpegDecoder` works because its options field has an initializer.
-  Each decode resets the options. Imports `types`.
+  Each decode resets the options. Imports `layout` and `types`.
 - `encodeoptions` defines the writer's input layout, chroma sampling, Huffman mode
   and options. Construct write settings with `JpegEncodeOptions()` to initialize
   their defaults. Imports `types`.
 - `decoder` peeks at headers, drives sequential and progressive decoding, and provides the
   output size and pixel density helpers. Imports `decoderstate`, `layout`, `markers`, `output`,
   `progressive`, `segmentwalk`, `sequential`, and `types`.
-- `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
+- `layout` computes scaled plane geometry, resident buffer sizes and reduced-decode
+  limits without allocating. Imports `types`.
 - `tables` holds the shared T.81 Annex K Huffman specifications, builds Huffman
   tables and reads quantisation tables. It builds the four standard decode tables
   at compile time. Imports `types`.
@@ -128,7 +129,9 @@ standard library.
 The frame header gives the source MCU grid for all scales. At a reduced scale,
 `layout` checks the sample, source-block and progressive coefficient-store limits
 for both the header peek and the decode. Scan traversal and validity use source
-block coordinates. Each inverse transform writes at its component's output block
+block coordinates. Component geometry describes the full picture. Resident row
+counts size the sample planes, completion flags and MCU validity buffers. The
+decoder holds all MCU rows starting at row zero. Each inverse transform writes at its component's output block
 side. At reduced scales, the sample limit bounds plane size because each plane fits
 within the output dimensions plus up to 15 samples of MCU padding on each axis. Components sampled at half the maximum on both axes use twice the reduced side,
 so their rows copy directly. Output rows and the filled areas of damaged MCUs use

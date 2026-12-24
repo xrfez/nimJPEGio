@@ -16,12 +16,29 @@ type
     width*, height*: int ## Visible samples.
     stride*, rows*: int ## Padded samples.
 
+  PlaneRows* = object ## Resident rows of one component.
+    samples*, blocks*: int ## Rows of samples and rows of block completion flags.
+
   FramePlan* = object ## Geometry and buffer sizes, valid when status is jsOk.
     status*: JpegStatus
     width*, height*: int ## Output dimensions.
     hmax*, vmax*: int ## Largest source sampling factors.
     mcusX*, mcusY*: int ## Source MCU grid.
     planes*: array[4, PlanePlan]
+
+func residentRows*(mcuRows, v, side: int): PlaneRows {.inline.} =
+  ## Sizes a contiguous band for a component with vertical sampling factor `v`
+  ## and transform side `side`. The arguments come from validated frame geometry.
+  let blocks = mcuRows * v
+  PlaneRows(samples: blocks * side, blocks: blocks)
+
+func sampleCount*(rows: PlaneRows, stride: int): int64 {.inline.} =
+  ## Sample bytes in the band, including horizontal padding.
+  int64(rows.samples) * int64(stride)
+
+func flagCount*(rows: PlaneRows, gridW: int): int64 {.inline.} =
+  ## One completion flag per padded block in the band.
+  int64(rows.blocks) * int64(gridW)
 
 func divisor*(scale: JpegScale): int {.inline.} =
   ## Divisor of an output axis at this scale.
@@ -115,12 +132,14 @@ func planFrame(
     # Reduced components sample no faster than the output on either axis.
     # Each axis adds at most 15 pixels of MCU padding at reduced scales, so
     # the sample limit bounds the planes with that fixed padding per axis.
-    var sourceBlocks, planeBytes: int64
+    var sourceBlocks, planeBytes, blockFlags: int64
     for i in 0 ..< info.components:
       let p = planeLayout(info, i, hmax, vmax, mcusX, mcusY, baseSide)
       result.planes[i] = p
       sourceBlocks += int64(p.gridW) * int64(p.gridH)
-      planeBytes += int64(p.stride) * int64(p.rows)
+      let held = residentRows(int(mcusY), info.vSamp[i], p.side)
+      planeBytes += held.sampleCount(p.stride)
+      blockFlags += held.flagCount(p.gridW)
     let
       coefficientBytes =
         if info.progressive:
@@ -129,7 +148,7 @@ func planFrame(
           0
       rowBytes = int64(width) + 8
       mapBytes = int64(width) * sizeof(int32)
-      flagBytes = sourceBlocks + mcusTotal + mcusY
+      flagBytes = blockFlags + mcusTotal + mcusY
       workspaceBytes =
         planeBytes + coefficientBytes + flagBytes +
         int64(info.components) * (rowBytes + mapBytes)
