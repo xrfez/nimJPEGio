@@ -38,6 +38,8 @@ proc readJpeg*(
   ## pixels, including when a damaged scan gives a partial picture.
   ## Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`.
   ## The output is RGB unless `opts.output` says otherwise.
+  ## For `joCmyk`, `picture.inverted` records the ink convention resolved from
+  ## `opts.inverted` and the source markers.
   ## File reads can block. While reading, the input buffer can use about twice
   ## `maxBytes`. Process memory can briefly exceed that as the buffer moves.
   ## A picture whose decode wrote nothing has an empty `pixels` that holds no memory.

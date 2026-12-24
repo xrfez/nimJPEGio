@@ -52,7 +52,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   `readJpeg`, which passes the resulting bytes to `picture`. Imports `picture` and `types`.
 - `picture` turns bytes into a `JpegPicture` with pixels of its own, and peeks at a
   string. Imports `decoder`, `decoderstate` and `types`.
-- `writefile` provides `writeJpeg`, which encodes in memory before opening a file
+- `writefile` provides `writeJpeg` for pixels or a `JpegPicture`, which encodes in memory before opening a file
   for unbuffered output. Imports `encodeoptions`, `encoder` and `types`.
 - `huffcode` builds canonical codes indexed by symbol and optimal specifications
   from symbol counts. It uses the Annex K specifications from `tables`.
@@ -212,6 +212,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   buffer call, and that each form of the calls compiles.
 - `tests/tjpegwritefile.nim` checks file output against `encodeJpeg`, replacement,
   untouched paths on refusal, file errors and readback with `readJpeg`.
+- `tests/tjpegpicwrite.nim` checks writing a `JpegPicture` against the calls for a buffer,
+  by reading it again, and what is refused.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.
 - `tests/tjpegcolour.nim` checks the kernel that turns YCbCr rows into RGB against the JFIF

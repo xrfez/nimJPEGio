@@ -108,7 +108,8 @@ proc orientPixels*(
 
 func upright*(picture: JpegPicture): JpegPicture =
   ## Returns the picture in display order with orientation 1. Orientations 5..8
-  ## swap its width and height. The status and stored-axis metadata stay intact.
+  ## swap its width and height. The status, ink convention and stored-axis
+  ## metadata stay intact.
   ## Orientation 0 becomes 1 whatever the layout.
   ## For orientations other than 0 and 1, returns the picture as supplied if
   ## the layout is invalid or the picture lacks pixels required for the turn.
@@ -128,6 +129,7 @@ func upright*(picture: JpegPicture): JpegPicture =
       channels: picture.channels,
       orientation: 1,
       output: picture.output,
+      inverted: picture.inverted,
       pixels: newSeq[byte](size),
     )
     turnPixels(

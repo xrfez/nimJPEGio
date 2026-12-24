@@ -1,8 +1,11 @@
 ## Turns JPEG bytes into a `JpegPicture` that owns its pixels.
 
+import std/importutils
 import ./[decoder, decoderstate, types]
 
 {.push raises: [].}
+
+privateAccess(JpegDecoder)
 
 proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
   ## Decodes a whole JPEG file or stream that carries its own tables into new
@@ -10,6 +13,8 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
   ## says otherwise. Never raises: check the picture with `ok`. A damaged or cut
   ## stream can give a partial picture that is not `ok` but has pixels.
   ## A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
+  ## For `joCmyk`, `picture.inverted` records the ink convention resolved from
+  ## `opts.inverted` and the source markers.
   ## The pixels take at most `opts.maxSamples` bytes, and the decode needs working
   ## memory beside them. Running out of memory ends the program: lower the limits in
   ## `opts` for files from strangers.
@@ -29,11 +34,13 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
     result.width = outputWidth(decoded.info, opts.scale)
     result.height = outputHeight(decoded.info, opts.scale)
     result.channels = outputChannels(decoded.info, opts.output)
+    result.inverted = opts.output == joCmyk and dec.inverted
 
 proc decodeJpeg*(data: string, opts = JpegOptions()): JpegPicture =
   ## Decodes the bytes held in a string, such as the result of `readFile`.
   ## The string is not copied. It is the file's contents, not its path: use
   ## `readJpeg` for a path.
+  ## For `joCmyk`, `picture.inverted` records the ink convention as in the byte overload.
   decodeJpeg(data.toOpenArrayByte(0, data.high), opts)
 
 proc peekJpeg*(data: string, opts = JpegOptions()): JpegResult =

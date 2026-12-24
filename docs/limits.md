@@ -50,7 +50,7 @@
 | `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. For file and metadata reading, check `maxBytes`. For writing, keep each side at most 65535 and shorten a metadata payload that is too long for its `add` call. |
 | `jsBufferSize` | A caller-supplied buffer is too short, or tightly packed pixels for the encoder are longer than the picture. | Size decode output with `outputSize`. For encoding, set `layout` to what the pixels are and give exactly the picture, or set `stride`. For orientation, size both buffers for the full picture. |
 | `jsBadColour` | The colour model or output is incompatible with the components, or the writer cannot encode the requested model. | Match the output or writer options to the input layout. |
-| `jsBadSize` | Dimensions, stride, channel count or orientation are invalid for the operation. | Check the arguments to `encodeJpeg` or `orientPixels`. |
+| `jsBadSize` | Dimensions, stride, channel count or orientation are invalid for the operation. | Check the arguments to `encodeJpeg` or `orientPixels`, or the sizes of a `JpegPicture` you filled. |
 | `jsAbsent` | The requested metadata is absent. | Use a default if the metadata is optional. |
 | `jsBadMetadata` | Metadata is invalid, incomplete, repeated or incompatible with the selected write options. | Validate the segments and density, or omit the metadata if it is optional. |
 

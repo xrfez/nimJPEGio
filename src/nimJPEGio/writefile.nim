@@ -3,6 +3,15 @@
 import std/syncio
 import ./[encodeoptions, encoder, types]
 
+proc writeData(path: string, data: seq[byte]) {.raises: [IOError].} =
+  # Unbuffered writes report errors here. Nim's close discards flush errors.
+  let file = open(path, fmWrite, bufSize = 0)
+  try:
+    if writeBytes(file, data, 0, data.len) != data.len:
+      raise newException(IOError, "cannot write JPEG file " & path)
+  finally:
+    close(file)
+
 proc writeJpeg*(
     path: string,
     pixels: openArray[byte],
@@ -23,10 +32,22 @@ proc writeJpeg*(
   var data: seq[byte] = @[]
   result = encodeJpeg(pixels, width, height, data, opts)
   if result == jsOk:
-    # Unbuffered writes report errors here. Nim's close discards flush errors.
-    let file = open(path, fmWrite, bufSize = 0)
-    try:
-      if writeBytes(file, data, 0, data.len) != data.len:
-        raise newException(IOError, "cannot write JPEG file " & path)
-    finally:
-      close(file)
+    writeData(path, data)
+
+proc writeJpeg*(
+    path: string, picture: JpegPicture, opts = JpegEncodeOptions()
+): JpegStatus {.raises: [IOError].} =
+  ## Writes a picture from `readJpeg` or `decodeJpeg` to a JPEG file, replacing
+  ## any existing file. Its size and pixel layout come from the picture, under
+  ## the rules of `encodeJpeg` for a `JpegPicture`: check `picture.ok` first, as a
+  ## partial picture is written too.
+  ## For `joCmyk`, `picture.inverted` sets the input ink convention and
+  ## `opts.inverted` controls how the new JPEG stores the inks.
+  ## The orientation is not applied (see `upright`) and metadata is not copied
+  ## (see `copySegments`).
+  ## A refusal returns the encoder's status and leaves the path untouched. File
+  ## errors raise `IOError` as in the call for a buffer of pixels.
+  var data: seq[byte] = @[]
+  result = encodeJpeg(picture, data, opts)
+  if result == jsOk:
+    writeData(path, data)

@@ -7,7 +7,8 @@
 ## Writing
 ## =======
 ## `encodeJpeg` appends a JPEG from interleaved grey, RGB, RGBA or
-## CMYK pixels. Grey and YCbCr streams carry JFIF. RGB and RGBA default to
+## CMYK pixels. `encodeJpeg` and `writeJpeg` also take a `JpegPicture`, whose
+## size and layout they use. Grey and YCbCr streams carry JFIF. RGB and RGBA default to
 ## YCbCr. The defaults are baseline, quality 75, 4:2:0 sampling and optimised
 ## Huffman tables. Set `progressive: true` for libjpeg's default progressive
 ## scan script, which builds Huffman tables from the picture for each coded scan.
@@ -16,10 +17,12 @@
 ## input, CMYK is the default. Choose `colour: jcYcck` to write CMYK with
 ## subsampled colour for smaller files that print programs can read.
 ## Y and K stay full size, and complete YCCK streams carry Adobe transform 2.
-## Supply CMYK as ink amounts (zero for no ink). The default `jiAuto` uses
-## 255 minus ink when writing Adobe and ink amounts in abbreviated streams.
+## Supply CMYK buffers as ink amounts (zero for no ink). When you pass a
+## `JpegPicture`, its `inverted` field says how to interpret the inks.
+## The default `jiAuto` uses 255 minus ink when writing Adobe and ink amounts
+## in abbreviated streams.
 ## For `jiNo` in a complete stream or `jiYes` with `sharedTables`, pass the
-## same value in the reader's `JpegOptions.inverted` for grey or RGB conversion.
+## same value in the reader's `JpegOptions.inverted` to interpret the inks.
 ## The markers cannot signal those choices. With `sharedTables`, YCCK has no
 ## Adobe marker to identify the model, so pass `JpegOptions.colour: jcYcck` too.
 ## Reuse a `JpegEncoder` across pictures.
@@ -149,10 +152,11 @@
 ## An Adobe marker signals inverted CMYK, where 255 means no ink.
 ## `JpegInfo.inverted` reports this convention from the markers. `joStored`
 ## returns the stored components and `joCmyk` converts YCCK to CMYK while
-## preserving inversion. For inverted CMYK, compute `255 - v` to get an
-## ink amount. Conversion to grey or RGB treats samples
-## as inverted when Adobe is present and as ink amounts otherwise. Use
-## `JpegOptions.inverted` to override the convention for conversion. The conversion uses
+## preserving inversion. `JpegPicture.inverted` reports the ink convention of
+## its `joCmyk` pixels. For inverted CMYK, compute `255 - v` to get an ink
+## amount. By default the reader treats samples as inverted when Adobe is
+## present and as ink amounts otherwise. Use `JpegOptions.inverted` to override
+## the convention the reader uses. Conversion to grey or RGB uses
 ## `R = (1 - C)(1 - K)` (likewise G and B) and is approximate: it knows nothing
 ## of inks or profiles. YCCK is converted to CMYK as libjpeg does (the YCC part
 ## to RGB, then C, M, Y = 255 minus R, G, B, K unchanged).
