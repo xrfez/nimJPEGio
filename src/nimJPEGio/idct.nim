@@ -97,8 +97,8 @@ when not defined(jpegChecked):
 proc idctFast*(
     coef: var array[64, int32], dst: var openArray[byte], base, stride: int
 ) =
-  ## The transform of `idct` for coefficients of at most `FastIdctLimit` (the caller tests it
-  ## and `base + 7 * stride + 8 <= dst.len`); `coef` is zeroed.
+  ## Transforms coefficients within `FastIdctLimit` and clears `coef`. The caller
+  ## checks the coefficients and that all eight rows fit at nonnegative `base` and `stride`.
   when not defined(jpegChecked):
     {.push boundChecks: off, overflowChecks: off.}
   var a, b: array[8, V8]
@@ -111,10 +111,17 @@ proc idctFast*(
     for c in 0 ..< 8:
       a[c][r] = b[r][c]
   core8(a, b, 18)
+  # `b[x]` holds column `x`. Limiting to 0..255 along these lanes is packed arithmetic; the
+  # transpose below then only moves bytes. After the shift by 18 a value is below 2^13 in
+  # absolute value, so adding 128 cannot overflow.
+  var pixels: array[8, array[8, byte]]
+  for x in 0 ..< 8:
+    for r in 0 ..< 8:
+      pixels[x][r] = byte(min(max(b[x][r] + 128, 0), 255))
   for r in 0 ..< 8:
     var row: array[8, byte]
     for x in 0 ..< 8:
-      row[x] = byte(min(max(b[x][r] + 128, 0), 255))
+      row[x] = pixels[x][r]
     copyMem(addr dst[base + r * stride], addr row, 8)
   for i in 0 ..< 64:
     coef[i] = 0
@@ -253,10 +260,13 @@ proc idctWide*(
 
 func fastIdctOk*(coef: array[64, int32]): bool =
   ## Whether every coefficient is within `FastIdctLimit`, so that `idctFast` is exact.
-  var peak = 0'i32
-  for i in 0 ..< 64:
-    peak = max(peak, abs(coef[i]))
-  result = peak <= FastIdctLimit
+  # The smallest and the largest, not the largest `abs`: that overflows for low(int32), and
+  # its check would keep this loop from being vectorised.
+  var lo, hi = 0'i32
+  for c in coef:
+    lo = min(lo, c)
+    hi = max(hi, c)
+  result = lo >= -FastIdctLimit and hi <= FastIdctLimit
 
 proc idct*(
     coef: var array[64, int32],
@@ -269,15 +279,25 @@ proc idct*(
   ## clamping. The coefficients were clamped to +-2^16. Within `FastIdctLimit` the 32-bit
   ## lanes of `idctFast` are used (see the proof above it), beyond it the 64-bit code of
   ## `idctWide`; both give the same bytes. `dcOnly`: all other coefficients are zero.
-  ## `coef` is zeroed.
-  if base < 0 or base + 7 * stride + 8 > dst.len:
+  ## Clears `coef` after writing. Leaves both buffers intact if the destination cannot
+  ## hold the block or if `base` or `stride` is negative.
+  # The last row must start at `lastStart` or before: base + 7 * stride <= lastStart, written
+  # so that no `base` or `stride` can overflow it. All the code below relies on this test.
+  let lastStart = dst.len - 8
+  if base < 0 or stride < 0 or base > lastStart or stride > (lastStart - base) div 7:
     return
   if dcOnly:
     # the column and row shortcuts of `idctWide` give (dc + 4) shr 3 for every sample
     let v = out8((int64(coef[0]) + 4) shr 3)
+    # unchecked: base and stride are not negative, so every index lies between `base` and
+    # base + 7 * stride + 7, which the test above keeps at dst.len - 1 or below
+    when not defined(jpegChecked):
+      {.push boundChecks: off, overflowChecks: off.}
     for r in 0 ..< 8:
       for x in 0 ..< 8:
         dst[base + r * stride + x] = v
+    when not defined(jpegChecked):
+      {.pop.}
     coef[0] = 0
   elif fastIdctOk(coef):
     idctFast(coef, dst, base, stride)
