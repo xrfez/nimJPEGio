@@ -207,7 +207,7 @@ proc decodeImpl(
             runScan(d, data)
         # damaged or cut data end only their own scan, a refused header the decode
         running = step in {jsOk, jsDamaged, jsTruncated} and not allDone(d)
-    elif step == jsOk:
+    elif step == jsOk: # the walk came to the end of the image
       if not d.hasFrame:
         step = jsNoFrame
       elif not d.started:
@@ -262,10 +262,10 @@ proc decodeJpeg*(
   ## Good means decoded without a fault. Damage that still makes valid codes gives
   ## wrong samples, and a damaged or missing restart marker can put good data in
   ## the wrong place: both count as good.
-  ## A good MCU never depends on data that was not decoded. Its components at
-  ## full size are exact. So is its chroma, except samples whose upsampling
-  ## filter would reach a block that was not decoded: those repeat the edge. In
-  ## a progressive stream an MCU is good once its DC is decoded, so it can be
+  ## In a sequential picture a good MCU never depends on data that was not decoded.
+  ## Its components at full size are exact. So is its chroma, except samples whose
+  ## upsampling filter would reach a block that was not decoded: those repeat the
+  ## edge. In a progressive stream an MCU is good once its DC is decoded, so it can be
   ## coarse. A block that the damage or a cut falls inside keeps what earlier scans
   ## gave it, but later scans that refine it can give it wrong detail.
   ## `result.written` is 0 when no picture was started.

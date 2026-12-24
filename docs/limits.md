@@ -75,6 +75,8 @@ in size, but only `mcus` of its `mcusTotal` MCUs were decoded. The others hold
 - The scan ends at any other marker, at the end of the data, and at a number that means
   an interval past the end of the scan.
 - The decode then goes on with the next scan. It ends at a header that is refused.
+  Damaged bytes that look like a marker are read as one: they can end the decode early
+  or change a table or the restart interval for the scans that follow.
 - An MCU is good once all its components are there, from one scan or several. In a
   progressive picture their DC is enough. Damage in the other scans costs detail and no
   MCU, but the scans that refine a lost block can give it wrong detail.

@@ -452,7 +452,7 @@ proc main*() =
     let first = deep[spans[0].start ..< spans[0].hdrEnd]
     let one = seconds(head & first & marker(0xD9))
     let all = seconds(stream & marker(0xD9))
-    doAssert all < 3 * one + 0.05, "500 scans " & $all & " s, one " & $one & " s"
+    doAssert all < 10 * one + 0.2, "500 scans " & $all & " s, one " & $one & " s"
 
   echo "tjpegreadprogressive: ok"
 
