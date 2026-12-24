@@ -39,6 +39,7 @@ The new file has the pixels but not the metadata, such as the colour profile: [c
 - Thumbnails at 1/2, 1/4 or 1/8 size without making the full-size picture. A progressive file still needs memory for its full size (128 bytes per 8x8 block). [Thumbnail guide](docs/guide/thumbnails.md)
 - Photos the right way up, with their metadata: reads EXIF orientation and resolution; gives, writes and copies EXIF, ICC and XMP blocks. [Metadata guide](docs/guide/metadata.md)
 - Files that other programs make: CMYK for print (also stored as YCCK), webcam and AVI frames, and JPEG tiles from TIFF and PDF. [Supported JPEGs](docs/limits.md#what-it-reads)
+- Add or replace a JPEG tile using the tables already stored in a TIFF. [Shared tables guide](docs/guide/shared-tables.md#add-a-tile-to-an-existing-tiff)
 
 ## Compare JPEG support
 

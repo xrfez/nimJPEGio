@@ -35,8 +35,8 @@
 | `jsNotJpeg` | The start-of-image marker is missing. | Check the format and the start offset. |
 | `jsBadMarker` | A marker, segment length or segment order is invalid. | Check the stream boundaries or replace the damaged source. Give `readJpegTables` a tables-only stream, not an image. Give `addSegment` an APPn (0xE0..0xEF) or COM (0xFE) marker. |
 | `jsBadFrame` | The frame header is invalid, for example due to zero width or duplicate component IDs. | Get a valid image stream. |
-| `jsBadTable` | A quantisation or Huffman table is invalid. | Replace the damaged table stream or image. |
-| `jsMissingTable` | A required quantisation table, sequential Huffman slot 2 or 3, or progressive Huffman table is undefined. | Supply the matching shared tables if the image is abbreviated. |
+| `jsBadTable` | A quantisation or Huffman table is invalid, or a supplied quantisation table has 16-bit precision in a baseline encode. | Replace the damaged tables, or use progressive encoding for 16-bit quantisation tables. |
+| `jsMissingTable` | A table required by a scan is undefined, or a caller's table set is incomplete for the encoder's stored colour model. | Supply the matching shared tables if the image is abbreviated. |
 | `jsBadScan` | A scan header or progressive scan order is invalid, or the scan limit was exceeded. | Raise `maxScans` only for a valid stream that exceeds your chosen limit. Otherwise replace the stream. |
 | `jsNoScan` | The stream has a frame but no image scan. | Check that you have the whole image stream. |
 | `jsNoFrame` | No frame header was found before the stream ended or a scan started. | Verify that the bytes are an image stream. Use `readJpegTables` for a tables-only stream. |
@@ -143,7 +143,7 @@ A 32-bit program gets `jsTooLarge` when writing progressive pictures over about
 | Calling `pixels.setLen(width * height)` for RGB output. | Use `pixels.setLen(outputSize(header.info, opts))` after a successful peek with the same options. |
 | Leaving `inverted: jiAuto` when decoding shared-table CMYK tiles whose samples are stored inverted. The tiles omit the Adobe marker. | Set `inverted: jiYes` for inverted data when converting to grey or RGB. Use `jiNo` for ink amounts. Match the source convention. |
 | Giving `readJpegTables` only the quantisation half (DQT) of a file's shared tables. Sequential tiles are then read with the standard Huffman tables, which can give wrong pixels with `jsOk`. | Give both halves, DQT and DHT. |
-| Decoding YCCK tiles written with `sharedTables` without naming the model. They have no Adobe marker, so they are read as plain CMYK. | Set `JpegOptions.colour` to `jcYcck`. |
+| Decoding abbreviated YCCK tiles without naming the model. They have no Adobe marker, so they are read as plain CMYK. | Set `JpegOptions.colour` to `jcYcck`. |
 | Displaying the pixels of `readJpeg` or `decodeJpeg(bytes)` directly and ignoring EXIF orientation. | Display `upright(picture)` with its returned dimensions. |
 | Treating a nonempty pixel buffer as a complete picture after `jsTruncated`. | Check the status before accepting the pixels. If you allow partial output, flag it as partial. |
 | Sharing one `JpegDecoder` across two threads. | Keep a separate `JpegDecoder` for each thread. |

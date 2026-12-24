@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added an `encodeJpeg` overload for writing tiles with the quantisation and Huffman
+  tables already stored in a TIFF's JPEGTables tag.
+
 ## 0.4.0 (2026-12-24)
 
 ### Change your code
