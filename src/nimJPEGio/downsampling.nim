@@ -1,5 +1,6 @@
 ## Averages pairs of columns in edge-extended chroma rows. Short buffers
-## leave the destination intact. Alternating tie breaks avoid a rounding bias.
+## leave the destination intact. Libjpeg's alternating biases, 0 and 1 for
+## pairs and 1 and 2 for boxes, avoid a rounding bias.
 
 {.push raises: [].}
 

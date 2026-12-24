@@ -4,6 +4,8 @@
 ## Added a nonlinear Y term, truncated large sums, doubled the top row and
 ## used 0 and 3 instead of 1 and 2 for box rounding.
 ## Removed each length check separately with backing storage beyond short views.
+## Changed the fixed-point Y offset, Y weights and Cr weights, and made a
+## hostile row dimension behave like a valid small dimension.
 
 import std/[algorithm, assertions, random]
 import nimJPEGio/[input, downsampling]
@@ -28,6 +30,14 @@ block colours:
   doAssert y == @[255'u8, 0, 97, 76, 150, 29, 179, 105, 226, Guard], "literal Y"
   doAssert cb == @[128'u8, 128, 128, 85, 44, 255, 171, 212, 0, Guard], "literal Cb"
   doAssert cr == @[128'u8, 128, 128, 255, 21, 107, 0, 235, 149, Guard], "literal Cr"
+
+block libjpegRounding:
+  const rgb = [0'u8, 8, 86, 0, 80, 246, 0, 1, 124, 0, 52, 184]
+  var y, cb, cr = buffer(4)
+  rgbRow(rgb, y, cb, cr, 4, 4, false, true)
+  doAssert y == @[14'u8, 75, 15, 52, Guard], "libjpeg Y rounding bytes"
+  doAssert cb == @[168'u8, 224, 190, 203, Guard], "libjpeg Cb rounding bytes"
+  doAssert cr == @[118'u8, 75, 117, 91, Guard], "libjpeg Cr rounding bytes"
 
 block equations:
   const step = when defined(release): 1 else: 7
@@ -166,3 +176,19 @@ block invalid:
   doAssert a == intact, "short box input"
   h2v2(src, src, a.toOpenArray(0, 1), 3)
   doAssert a == intact, "short box output"
+  for bad in [low(int), -1, high(int)]:
+    greyRow(src, a, bad, 3)
+    rgbRow(src, a, b, c, bad, 3, false, true)
+    rgbRow(src, a, b, c, bad, 3, true, true)
+    cmykRow(src, a, b, c, d, bad, 3, false)
+    doAssert a == intact and b == intact and c == intact and d == intact,
+      "invalid width"
+    greyRow(src, a, 2, bad)
+    rgbRow(src, a, b, c, 2, bad, false, true)
+    rgbRow(src, a, b, c, 2, bad, true, true)
+    cmykRow(src, a, b, c, d, 2, bad, false)
+    doAssert a == intact and b == intact and c == intact and d == intact,
+      "invalid padded width"
+    h2v1(src, a, bad)
+    h2v2(src, src, a, bad)
+    doAssert a == intact, "invalid filter count"
