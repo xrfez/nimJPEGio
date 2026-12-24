@@ -53,6 +53,8 @@ type
     jsBufferSize ## the caller's buffer is smaller than the picture
     jsBadColour ## the stated colour model or output does not fit the components
     jsBadSize ## a nonpositive dimension or an effective stride shorter than one row
+    jsAbsent ## the stream does not hold what was asked for
+    jsBadMetadata ## the pieces of the metadata are missing, repeated or not valid
 
   JpegSegmentKind* = enum
     ## Kind of marker segment, identified by its marker and payload prefix.

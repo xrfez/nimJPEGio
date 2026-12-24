@@ -6,7 +6,7 @@ How the code is laid out and why. Keep it true: change it in the same commit as 
 
 Internal modules live under `src/nimJPEGio/`. The imports below list internal modules.
 
-- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `layout`, `markers`, `output`, `progressive`, `segmentwalk`, `sequential`, and `types`.
+- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `layout`, `markers`, `metadata`, `output`, `progressive`, `segmentwalk`, `sequential`, and `types`.
 - `types` defines the API data types, encoder options and shared decoder state. It has no decoder imports.
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
 - `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
@@ -14,6 +14,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   Its `jpegSegments` iterator classifies headers by marker and identifier and yields byte ranges
   in the input. Imports `tables` and `types`.
 - `markers` interprets frame headers and standalone tables. Imports `layout`, `segmentwalk`, `tables` and `types`.
+- `metadata` joins the chunks of an ICC profile found by `jpegSegments`. Imports `segmentwalk` and `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
 - `scanwriter` shares sequential block and MCU traversal between symbol counting and bit emission. Imports `bitwriter` and `huffcode`.
@@ -79,6 +80,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegsegments.nim` checks quantisation steps, header bytes and metadata, and
   decoding abbreviated pictures with a separate tables stream.
 - `tests/tlayers.nim` checks imports between reader and writer modules.
+- `tests/tjpegicc.nim` checks `readIccProfile`: chunk order and count, cut and damaged
+  headers, the size limit, and that a refusal leaves the destination alone.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,

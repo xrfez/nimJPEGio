@@ -31,6 +31,25 @@ Each `JpegSegment` gives the marker code, its kind, and byte ranges in your orig
 Use `data.toOpenArray(s.body.a, s.body.b)` to view the payload after its identifier.
 If the iterator yields nothing or ends on a marker other than `0xDA`, the headers ended early.
 
+## Reading an ICC profile
+
+`readIccProfile` joins the chunks of an embedded profile and appends them to a `seq` you
+own. It gives `jsAbsent` when there is no profile and `jsBadMetadata` when its chunks do
+not fit together.
+
+```nim
+import nimJPEGio
+
+let file = readFile("picture.jpg")
+var profile: seq[byte]
+let status = readIccProfile(file.toOpenArrayByte(0, file.high), profile)
+if status == jsOk:
+  echo profile.len, " bytes of ICC profile"
+else:
+  # For a picture without a profile: the stream does not hold what was asked for
+  echo describe(status)
+```
+
 ## Decoding small
 
 `JpegOptions.scale` defaults to `jscFull`. Use `jscHalf`, `jscQuarter` or `jscEighth` to
@@ -75,8 +94,8 @@ frame height defined by a DNL marker, and component counts other than 1, 3 or 4.
 its own `JpegStatus`. A progressive scan script that the standard forbids is refused too,
 keeping the picture of the earlier scans.
 
-An exhaustive `case` on `JpegStatus` must also handle `jsBadSize` for invalid dimensions
-or row stride. The decoder never returns this status.
+An exhaustive `case` on `JpegStatus` must also handle `jsBadSize` (invalid dimensions or
+row stride), `jsAbsent` and `jsBadMetadata`. The decoder never returns these.
 
 ## Limits you can set
 

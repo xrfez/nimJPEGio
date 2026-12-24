@@ -5,6 +5,9 @@
 - Inspect JPEG header segments with `jpegSegments`, which yields byte ranges in the
   input through the first scan header and identifies JFIF, Exif, XMP, extended XMP,
   ICC, Adobe and comment segments.
+- Read an embedded ICC profile with `readIccProfile`.
+- `JpegStatus` gains `jsAbsent` and `jsBadMetadata` at its end: an exhaustive `case`
+  needs them. `describe(jsTooLarge)` now speaks of metadata too.
 
 ## 0.2.0 (2026-12-24)
 
