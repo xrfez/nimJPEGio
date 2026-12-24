@@ -6,20 +6,47 @@
 ##
 ## Seen to fail: the Dockerfile's `ARG NIM_VERSION` changed by hand ("ci.yml uses Nim 2.4.2, the
 ## Dockerfile 2.4.0").
+## Restoring the old `apt-get install` substring search misses other forms and includes comments.
 
 import std/[os, strutils]
 
 proc installed(text: string): seq[string] =
-  ## The packages of every `apt-get install` in `text`, continuation lines included.
+  ## Lists packages from `apt-get` and `apt` install lines, including continuations.
   for line in text.replace("\\\n", " ").splitLines:
     if "# container: not needed" in line:
       continue
-    for command in line.split("&&"):
-      let at = command.find("apt-get install")
-      if at >= 0:
-        for word in command[at + "apt-get install".len .. ^1].splitWhitespace:
-          if not word.startsWith("-"):
+    let uncommented = line.split('#', maxsplit = 1)[0]
+    for command in uncommented.split("&&"):
+      var apt = false
+      var installing = false
+      for word in command.splitWhitespace:
+        if not word.startsWith("-"):
+          if installing:
             result.add word
+          elif apt:
+            if word != "install":
+              break
+            installing = true
+          else:
+            apt = word in ["apt-get", "apt"]
+
+block aptPackages:
+  let cases = [
+    ("sudo apt-get -y install libjpeg-dev", @["libjpeg-dev"]),
+    ("sudo apt install -y libjpeg-dev", @["libjpeg-dev"]),
+    ("sudo apt-get install -y clang # for asan && apt-get install git", @["clang"]),
+    ("sudo apt-get install clang # container: not needed", newSeq[string]()),
+    (
+      "RUN apt-get show clang && apt install --no-install-recommends \\\n  git",
+      @["git"],
+    ),
+  ]
+  var failures: seq[string]
+  for (command, expected) in cases:
+    let packages = command.installed
+    if packages != expected:
+      failures.add(command & " returned " & $packages & ", expected " & $expected)
+  doAssert failures.len == 0, "\n" & failures.join("\n")
 
 proc main() =
   let root = currentSourcePath().parentDir.parentDir

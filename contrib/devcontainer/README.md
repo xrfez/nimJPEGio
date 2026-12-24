@@ -1,7 +1,7 @@
 # A minimal container for building and testing nimJPEGio
 
-This folder holds a small, self-contained build environment: what the project's CI uses, and
-nothing more. It is not used by the repository itself; put it where you need it.
+CI builds the image in this folder and runs the test suite in it. For optional editor setup,
+copy these files to the location your editor expects.
 
 - `Dockerfile`: Ubuntu 24.04, gcc and clang, and Nim 2.4.2 (the version CI uses) with atlas, nimble
   and nph, the formatter.
@@ -20,6 +20,9 @@ nothing more. It is not used by the repository itself; put it where you need it.
     docker run --rm -it -v "$PWD":/src -w /src nimjpegio-dev bash
     nim depsSync                # the dependencies, at the commits atlas.lock names
 
+On Linux, if `id -u` differs from 1000, build with `--build-arg USER_UID=$(id -u) --build-arg USER_GID=$(id -g)`
+so the container user can write to the mounted checkout.
+
 ## Inside the container
 
     nim test                    # the test suite
@@ -28,4 +31,4 @@ nothing more. It is not used by the repository itself; put it where you need it.
     nim fmt                     # format every file
     nim docs                    # the HTML documentation
 
-Not included: zig (the `zig*` tasks and `nim winRelease` need it).
+The `zig*` commands and `nim winRelease` require a separate Zig installation.
