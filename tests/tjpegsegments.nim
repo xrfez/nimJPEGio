@@ -1,9 +1,11 @@
 ## Changed the quality split and rounding, removed each clamp bound, and
 ## rounded the scale before applying it, and changed the defaults and size-status text.
+## Changed each marker, disabled or forced chroma and Huffman table emission,
+## bypassed colour refusal, swapped AC tables, and changed sampling and identifiers.
 
 import std/assertions
 import nimJPEGio
-import nimJPEGio/[quant, tables, types]
+import nimJPEGio/[huffcode, quant, scanwriter, segments, tables, types]
 
 type QualitySteps = object
   quality: int
@@ -132,3 +134,220 @@ block qualityLimits:
     doAssert wireOrder(scaleQuantTable(AnnexKLumaQuant, q)) == expected.luma and
       wireOrder(scaleQuantTable(AnnexKChromaQuant, q)) == expected.chroma,
       "clamped quality " & $q
+
+proc checkSegment(dst: var seq[byte], expected: openArray[byte], name: string) =
+  doAssert dst == @[0x12'u8, 0x34] & @expected, name & " bytes or prefix"
+  dst.setLen 2
+
+block markerBytes:
+  var dst = @[0x12'u8, 0x34]
+  let frame = frameComponents(jcYCbCr, jss422)
+  dst.writeSoi()
+  dst.checkSegment([0xff'u8, 0xd8], "SOI")
+  dst.writeApp0()
+  dst.checkSegment(
+    [0xff'u8, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0], "APP0"
+  )
+  dst.writeApp14(false)
+  dst.checkSegment(
+    [0xff'u8, 0xee, 0, 14, 65, 100, 111, 98, 101, 0, 100, 0, 0, 0, 0, 0], "APP14"
+  )
+  dst.writeApp14(true)
+  dst.checkSegment(
+    [0xff'u8, 0xee, 0, 14, 65, 100, 111, 98, 101, 0, 100, 0, 0, 0, 0, 2], "APP14 YCCK"
+  )
+  for expected in Steps:
+    dst.writeDqt(0, scaleQuantTable(AnnexKLumaQuant, expected.quality))
+    dst.checkSegment(
+      @[0xff'u8, 0xdb, 0, 67, 0] & @(expected.luma), "DQT luma " & $expected.quality
+    )
+    dst.writeDqt(1, scaleQuantTable(AnnexKChromaQuant, expected.quality))
+    dst.checkSegment(
+      @[0xff'u8, 0xdb, 0, 67, 1] & @(expected.chroma), "DQT chroma " & $expected.quality
+    )
+  dst.writeSof0(0x0102, 0x0304, frame)
+  dst.checkSegment(
+    [0xff'u8, 0xc0, 0, 17, 8, 3, 4, 1, 2, 3, 1, 0x21, 0, 2, 0x11, 1, 3, 0x11, 1], "SOF0"
+  )
+  dst.writeDht(hcDc, 0, AnnexKLumaDc)
+  dst.checkSegment(
+    [
+      0xff'u8, 0xc4, 0, 31, 0, 0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2,
+      3, 4, 5, 6, 7, 8, 9, 10, 11,
+    ],
+    "DHT",
+  )
+  dst.writeDri(0x0123)
+  dst.checkSegment([0xff'u8, 0xdd, 0, 4, 1, 0x23], "DRI")
+  dst.writeSos(frame)
+  dst.checkSegment([0xff'u8, 0xda, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0], "SOS")
+  dst.writeEoi()
+  dst.checkSegment([0xff'u8, 0xd9], "EOI")
+
+const Models = [
+  (jlGrey, jcGrey, [1, 0, 0, 0]),
+  (jlRgb, jcYCbCr, [1, 2, 3, 0]),
+  (jlRgba, jcRgb, [82, 71, 66, 0]),
+  (jlCmyk, jcCmyk, [67, 77, 89, 75]),
+  (jlCmyk, jcYcck, [1, 2, 3, 4]),
+]
+
+block storedModels:
+  for (layout, expected) in [
+    (jlGrey, jcGrey), (jlRgb, jcYCbCr), (jlRgba, jcYCbCr), (jlCmyk, jcCmyk)
+  ]:
+    doAssert storedColour(JpegEncodeOptions(layout: layout)) == expected,
+      "default colour for " & $layout
+  for layout in JpegLayout:
+    for colour in jcGrey .. jcYcck:
+      let allowed =
+        case layout
+        of jlGrey:
+          colour == jcGrey
+        of jlRgb, jlRgba:
+          colour in {jcRgb, jcYCbCr}
+        of jlCmyk:
+          colour in {jcCmyk, jcYcck}
+      if not allowed:
+        var dst = @[1'u8, 2, 3]
+        let status =
+          writeJpegTables(JpegEncodeOptions(layout: layout, colour: colour), dst)
+        doAssert status == jsBadColour and dst == @[1'u8, 2, 3],
+          "incompatible model must leave dst unchanged"
+
+proc abbreviatedPicture(frame: FrameComponents, mode: JpegHuffman): seq[byte] =
+  var
+    scans: array[4, ScanComponent]
+    codes: ScanCodes
+  for i in 0 ..< frame.count:
+    let c = frame.entries[i]
+    scans[i] = ScanComponent(
+      hSamp: int(c.hSamp),
+      vSamp: int(c.vSamp),
+      table: int(c.table),
+      blocks: newSeq[QuantizedBlock](int(c.hSamp) * int(c.vSamp)),
+    )
+  let
+    dc =
+      if mode == jhStandard:
+        AnnexKLumaDc
+      else:
+        HuffSpec(counts: [1'u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    ac = if mode == jhStandard: AnnexKLumaAc else: dc
+  doAssert buildCodes(dc, codes[hcDc][0]) and buildCodes(ac, codes[hcAc][0])
+  result.writeSoi()
+  result.writeSof0(8, 8, frame)
+  if mode == jhOptimised:
+    result.writeDht(hcDc, 0, dc)
+    result.writeDht(hcAc, 0, ac)
+  if frame.entries[1].table == 1:
+    let
+      dc1 = if mode == jhStandard: AnnexKChromaDc else: dc
+      ac1 = if mode == jhStandard: AnnexKChromaAc else: ac
+    doAssert buildCodes(dc1, codes[hcDc][1]) and buildCodes(ac1, codes[hcAc][1])
+    if mode == jhOptimised:
+      result.writeDht(hcDc, 1, dc1)
+      result.writeDht(hcAc, 1, ac1)
+  result.writeSos(frame)
+  doAssert writeScan(result, scans.toOpenArray(0, frame.count - 1), 8, 8, 0, codes)
+  result.writeEoi()
+
+block tablesStreams:
+  for (layout, colour, _) in Models:
+    let
+      chroma = colour in {jcYCbCr, jcYcck}
+      frame = frameComponents(colour, jss420)
+    for mode in JpegHuffman:
+      let opts =
+        JpegEncodeOptions(layout: layout, colour: colour, quality: 50, huffman: mode)
+      var dst = @[0x21'u8, 0x43]
+      doAssert writeJpegTables(opts, dst) == jsOk,
+        "tables write for " & $colour & " " & $mode
+      doAssert dst[0 .. 1] == @[0x21'u8, 0x43], "tables append prefix"
+      let data = dst[2 ..^ 1]
+      let expectedLen =
+        if mode == jhStandard:
+          if chroma: 574 else: 289
+        else:
+          if chroma: 142 else: 73
+      doAssert data.len == expectedLen,
+        "tables stream length for " & $colour & " " & $mode
+      doAssert data[0 .. 6] == @[0xff'u8, 0xd8, 0xff, 0xdb, 0, 67, 0] and
+        data[7 .. 70] == @(Steps[2].luma) and data[^2 ..^ 1] == @[0xff'u8, 0xd9],
+        "tables stream luma and bounds"
+      if chroma:
+        doAssert data[71 .. 75] == @[0xff'u8, 0xdb, 0, 67, 1] and
+          data[76 .. 139] == @(Steps[2].chroma), "tables stream chroma"
+      if mode == jhStandard:
+        let dc = if chroma: 140 else: 71
+        doAssert data[dc .. dc + 8] == @[0xff'u8, 0xc4, 0, 31, 0, 0, 1, 5, 1] and
+          data[dc + 21 .. dc + 24] == @[0'u8, 1, 2, 3] and data[dc + 32] == 11,
+          "tables stream T.81 K.3 DC counts and symbols"
+      var tables: JpegTables
+      doAssert readJpegTables(data, tables) == jsOk,
+        "read tables for " & $colour & " " & $mode
+      let picture = abbreviatedPicture(frame, mode)
+      var pixels = newSeq[byte](8 * 8 * frame.count)
+      let decoded = decodeJpeg(picture, tables, pixels, JpegOptions(colour: colour))
+      doAssert decoded.status == jsOk and decoded.written == pixels.len,
+        "decode abbreviated " & $colour & " " & $mode
+      for pixel in pixels:
+        doAssert pixel == 128, "flat abbreviated sample for " & $colour & " " & $mode
+
+block headerFacts:
+  for (_, colour, ids) in Models:
+    for sampling in JpegSubsampling:
+      let
+        frame = frameComponents(colour, sampling)
+        jfif = colour in {jcGrey, jcYCbCr}
+        ycck = colour == jcYcck
+        chroma = colour in {jcYCbCr, jcYcck}
+        h = if chroma and sampling != jss444: 2 else: 1
+        v = if chroma and sampling == jss420: 2 else: 1
+        expectedH = [
+          h,
+          int(frame.count > 1),
+          int(frame.count > 1),
+          if ycck:
+            h
+          else:
+            int(frame.count == 4),
+        ]
+        expectedV = [
+          v,
+          int(frame.count > 1),
+          int(frame.count > 1),
+          if ycck:
+            v
+          else:
+            int(frame.count == 4),
+        ]
+      var data: seq[byte]
+      data.writeSoi()
+      if jfif:
+        data.writeApp0()
+      else:
+        data.writeApp14(ycck)
+      data.writeSof0(17, 9, frame)
+      data.writeDri(300)
+      data.writeSos(frame)
+      let header = peekJpeg(data)
+      doAssert header.status == jsOk, "peek header for " & $colour & " " & $sampling
+      let info = header.info
+      doAssert info.width == 17 and info.height == 9 and info.colour == colour and
+        info.ids == ids and info.jfif == jfif and info.adobe == (not jfif) and
+        info.adobeTransform == (if ycck: 2 else: 0) and info.hSamp == expectedH and
+        info.vSamp == expectedV and info.restartInterval == 300,
+        "header facts for " & $colour & " " & $sampling
+
+block clampedDqt:
+  for q in [0, -5, 101]:
+    var data: seq[byte]
+    doAssert writeJpegTables(JpegEncodeOptions(quality: q), data) == jsOk
+    let expected =
+      if q < 1:
+        Steps[0]
+      else:
+        Steps[^1]
+    doAssert data[7 .. 70] == @(expected.luma) and data[76 .. 139] == @(expected.chroma),
+      "clamped DQT at quality " & $q

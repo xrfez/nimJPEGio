@@ -3,7 +3,8 @@
 ## Bypassed scan geometry and symbol checks, altered restart boundaries and DC
 ## reset, used zero DC for dummy blocks, and changed run and EOB handling.
 ## Grew the spare by the caller's whole buffer, accepted 11 blocks in an
-## interleaved MCU, and removed writeRestart's four-byte reserve.
+## interleaved MCU, removed writeRestart's four-byte reserve, and counted
+## padded blocks in a non-interleaved scan.
 
 import std/[assertions, importutils, random]
 import nimJPEGio
@@ -486,6 +487,9 @@ block mcuBlocks:
   let alone = [ScanComponent(hSamp: 4, vSamp: 4, blocks: newSeq[QuantizedBlock](16))]
   var single: seq[byte]
   doAssert writeScan(single, alone, 8, 8, 0, codes), "non-interleaved 4x4 refused"
+  var singleCounts: ScanCounts
+  doAssert countScan(alone, 8, 8, 0, singleCounts) and singleCounts[hcDc][0][0] == 1,
+    "non-interleaved 4x4 must count one DC symbol"
 
 block invalidScans:
   var f = fixture(16, 8, 1, 1, 1)

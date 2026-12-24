@@ -20,6 +20,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `downsampling` averages horizontal pairs or 2x2 boxes of padded chroma samples. It has no decoder imports.
 - `fdct` transforms level-shifted 8x8 blocks into natural-order coefficients scaled by eight. Imports `dctconsts`.
 - `quant` holds the Annex K quantisation tables, scales them to libjpeg quality, and uses precomputed reciprocals to quantise these coefficients in zigzag order, rounding ties away from zero. Imports `tables`.
+- `segments` writes baseline JPEG headers and tables-only streams. Imports `huffcode`, `quant`, `scanwriter`, `tables`, and `types`.
 - `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
 - `reducedidct` transforms an 8x8 block of dequantised coefficients directly into 4x4, 2x2 or 1x1 samples. It has no decoder imports.
 - `blocks` reads sequential and progressive coefficients from the entropy stream. Imports `bitreader`, `tables`, and `types`.
@@ -69,6 +70,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegentropy.nim` checks Annex K codes, bit packing, stuffing and restart markers,
   and round-trips sequential scans while comparing counted and emitted symbols.
 - `tests/tjpeghuffopt.nim` checks Huffman tie order, length limiting, prefix codes and bit costs.
+- `tests/tjpegsegments.nim` checks quantisation steps, header bytes and metadata, and
+  decoding abbreviated pictures with a separate tables stream.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,

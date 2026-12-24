@@ -1,0 +1,174 @@
+## Baseline JPEG markers and standalone tables streams.
+
+from ./tables import Zigzag
+from ./scanwriter import HuffClass, hcDc, hcAc
+import ./[huffcode, quant, types]
+
+{.push raises: [].}
+
+type
+  TableSlot* = range[0'u8 .. 3'u8] ## Identifier of a quantisation or Huffman table.
+
+  FrameComponent* = object
+    ## Baseline component identifier, sampling, and quantisation and Huffman table slot.
+    id*: byte
+    hSamp*: range[1'u8 .. 4'u8] = 1
+    vSamp*: range[1'u8 .. 4'u8] = 1
+    table*: TableSlot
+
+  FrameComponents* = object ## Components in frame and interleaved scan order.
+    count*: range[1 .. 4]
+    entries*: array[4, FrameComponent]
+
+func storedColour*(opts: JpegEncodeOptions): JpegColour =
+  ## Resolves the default stored model. Returns `jcDefault` for an incompatible option.
+  let allowed =
+    case opts.layout
+    of jlGrey:
+      {jcGrey}
+    of jlRgb, jlRgba:
+      {jcYCbCr, jcRgb}
+    of jlCmyk:
+      {jcCmyk, jcYcck}
+  if opts.colour in allowed:
+    result = opts.colour
+  elif opts.colour == jcDefault:
+    result =
+      case opts.layout
+      of jlGrey: jcGrey
+      of jlRgb, jlRgba: jcYCbCr
+      of jlCmyk: jcCmyk
+
+func frameComponents*(
+    colour: range[jcGrey .. jcYcck], subsampling: JpegSubsampling
+): FrameComponents =
+  ## Gives the baseline component IDs, sampling factors and table slots for a stored model.
+  let
+    ids =
+      case colour
+      of jcGrey:
+        [1'u8, 0, 0, 0]
+      of jcYCbCr:
+        [1'u8, 2, 3, 0]
+      of jcRgb:
+        [byte('R'), byte('G'), byte('B'), 0]
+      of jcCmyk:
+        [byte('C'), byte('M'), byte('Y'), byte('K')]
+      of jcYcck:
+        [1'u8, 2, 3, 4]
+    hasChroma = colour in {jcYCbCr, jcYcck}
+  let count =
+    case colour
+    of jcGrey: 1
+    of jcYCbCr, jcRgb: 3
+    of jcCmyk, jcYcck: 4
+  result = FrameComponents(count: count)
+  for i in 0 ..< result.count:
+    result.entries[i] = FrameComponent(id: ids[i])
+  if hasChroma:
+    result.entries[1].table = 1
+    result.entries[2].table = 1
+    let (h, v) =
+      case subsampling
+      of jss420:
+        (2'u8, 2'u8)
+      of jss422:
+        (2'u8, 1'u8)
+      of jss444:
+        (1'u8, 1'u8)
+    result.entries[0].hSamp = h
+    result.entries[0].vSamp = v
+    if colour == jcYcck:
+      result.entries[3].hSamp = h
+      result.entries[3].vSamp = v
+
+proc addWord(dst: var seq[byte], value: uint16) {.inline.} =
+  dst.add [byte(value shr 8), byte(value and 0xff)]
+
+proc startSegment(dst: var seq[byte], marker: byte, payloadSize: uint16) {.inline.} =
+  dst.add [0xff'u8, marker]
+  dst.addWord(payloadSize + 2)
+
+proc writeSoi*(dst: var seq[byte]) =
+  ## Appends the start-of-image marker.
+  dst.add [0xff'u8, 0xd8]
+
+proc writeApp0*(dst: var seq[byte]) =
+  ## Appends JFIF 1.01 with unitless 1:1 density and no thumbnail.
+  dst.add [0xff'u8, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]
+
+proc writeApp14*(dst: var seq[byte], ycck: bool) =
+  ## Appends Adobe APP14 with transform 2 for YCCK or 0 otherwise.
+  let transform = if ycck: 2'u8 else: 0'u8
+  dst.add [
+    0xff'u8, 0xee, 0, 14, 0x41, 0x64, 0x6f, 0x62, 0x65, 0, 100, 0, 0, 0, 0, transform
+  ]
+
+proc writeDqt*(dst: var seq[byte], slot: TableSlot, steps: array[64, byte]) =
+  ## Appends one 8-bit quantisation table, taking the steps in natural order.
+  dst.startSegment(0xdb, 65)
+  dst.add byte(slot)
+  for i in Zigzag:
+    dst.add steps[i]
+
+proc writeSof0*(dst: var seq[byte], width, height: uint16, frame: FrameComponents) =
+  ## Appends an 8-bit baseline frame header for validated positive dimensions.
+  dst.startSegment(0xc0, uint16(6 + 3 * frame.count))
+  dst.add 8
+  dst.addWord(height)
+  dst.addWord(width)
+  dst.add byte(frame.count)
+  for i in 0 ..< frame.count:
+    let c = frame.entries[i]
+    dst.add [c.id, byte(c.hSamp shl 4 or c.vSamp), byte(c.table)]
+
+proc writeDht*(dst: var seq[byte], kind: HuffClass, slot: TableSlot, spec: HuffSpec) =
+  ## Appends one validated Huffman specification, in length then code order.
+  var symbols = 0
+  for count in spec.counts:
+    symbols += int(count)
+  dst.startSegment(0xc4, uint16(17 + symbols))
+  dst.add (byte(ord(kind)) shl 4 or byte(slot))
+  dst.add spec.counts
+  for i in 0 ..< symbols:
+    dst.add spec.values[i]
+
+proc writeDri*(dst: var seq[byte], interval: uint16) =
+  ## Appends a restart interval in MCUs (zero disables restart markers).
+  dst.startSegment(0xdd, 2)
+  dst.addWord(interval)
+
+proc writeSos*(dst: var seq[byte], frame: FrameComponents) =
+  ## Appends a baseline scan header for all frame components.
+  dst.startSegment(0xda, uint16(4 + 2 * frame.count))
+  dst.add byte(frame.count)
+  for i in 0 ..< frame.count:
+    let c = frame.entries[i]
+    dst.add [c.id, byte(c.table shl 4 or c.table)]
+  dst.add [0'u8, 63, 0]
+
+proc writeEoi*(dst: var seq[byte]) =
+  ## Appends the end-of-image marker.
+  dst.add [0xff'u8, 0xd9]
+
+proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
+  ## Appends a tables-only stream with baseline quantisation tables and, for
+  ## `jhStandard`, Annex K Huffman tables. Returns `jsBadColour` without writing
+  ## any bytes when the stored model is incompatible with the input layout.
+  let colour = storedColour(opts)
+  if colour == jcDefault:
+    result = jsBadColour
+  else:
+    let hasChroma = colour in {jcYCbCr, jcYcck}
+    dst.writeSoi()
+    dst.writeDqt(0, scaleQuantTable(AnnexKLumaQuant, opts.quality))
+    if hasChroma:
+      dst.writeDqt(1, scaleQuantTable(AnnexKChromaQuant, opts.quality))
+    if opts.huffman == jhStandard:
+      dst.writeDht(hcDc, 0, AnnexKLumaDc)
+      dst.writeDht(hcAc, 0, AnnexKLumaAc)
+      if hasChroma:
+        dst.writeDht(hcDc, 1, AnnexKChromaDc)
+        dst.writeDht(hcAc, 1, AnnexKChromaAc)
+    dst.writeEoi()
+    result = jsOk
