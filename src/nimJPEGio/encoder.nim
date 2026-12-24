@@ -29,7 +29,7 @@ type
     width, height, rowBytes, stride: int
     padded, lines, mcuRows: int
     restart: uint16
-    rgba, adobe, invert, fastDct: bool
+    rgba, adobe, invert: bool
     density: JfifDensity
 
   ProgressiveScan = object
@@ -180,7 +180,6 @@ func planEncoding(
         density: density,
         rgba: opts.layout == jlRgba,
         adobe: adobe,
-        fastDct: colour == jcYcck and opts.quality < 96,
         invert:
           case opts.inverted
           of jiAuto: adobe
@@ -205,7 +204,7 @@ proc prepare(enc: var JpegEncoder, p: EncodePlan, quality: int) =
   enc.steps[0] = scaleQuantTable(AnnexKLumaQuant, quality)
   enc.steps[1] = scaleQuantTable(AnnexKChromaQuant, quality)
   for slot in 0 .. 1:
-    enc.quantisers[slot] = initQuantiser(enc.steps[slot], p.fastDct)
+    enc.quantisers[slot] = initQuantiser(enc.steps[slot])
 
 proc readRows(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan, my: int) =
   for line in 0 ..< p.lines:
@@ -259,20 +258,13 @@ proc reduceChroma(rows: var openArray[byte], padded, lines, visibleLines: int) =
       rows[pos + x] = rows[last + x]
 
 proc transform(
-    rows: openArray[byte],
-    stride, pos: int,
-    q: Quantiser,
-    fastDct: bool,
-    dest: var QuantizedBlock,
+    rows: openArray[byte], stride, pos: int, q: Quantiser, dest: var QuantizedBlock
 ) =
   var data: array[64, int32]
   for y in 0 ..< 8:
     for x in 0 ..< 8:
       data[y * 8 + x] = int32(rows[pos + y * stride + x]) - 128
-  if fastDct:
-    fdctFast(data)
-  else:
-    fdct(data)
+  fdct(data)
   q.quantise(data, dest)
 
 proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) =
@@ -300,7 +292,6 @@ proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) 
             stride,
             row + x * 8,
             enc.quantisers[slot],
-            p.fastDct,
             enc.components[i].blocks[index],
           )
 
@@ -422,8 +413,7 @@ proc encodeJpeg*(
   ## complete streams. CMYK input is ink amounts, with zero meaning no ink.
   ## Explicit `colour: jcYcck` subsamples the colour and writes Adobe transform 2
   ## in complete streams. By default both CMYK models use inverted ink when
-  ## the Adobe marker is present. YCCK uses libjpeg's fast integer DCT below
-  ## quality 96 and the accurate integer DCT at quality 96 and above.
+  ## the Adobe marker is present.
   ## In 4:2:0, padding below the image repeats the last downsampled chroma row.
   ## Baseline uses picture-specific Huffman tables by default. Use `jhStandard`
   ## for the Annex K tables without a counting pass. With `progressive`, libjpeg's

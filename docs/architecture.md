@@ -63,10 +63,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   same RGB-to-YCbCr equations as YCbCr, on the complement of the CMY samples
   after the storage polarity is applied. K keeps that polarity.
 - `downsampling` averages horizontal pairs or 2x2 boxes of padded chroma samples. It has no decoder imports.
-- `fdct` transforms level-shifted 8x8 blocks into natural-order coefficients.
-  YCCK below quality 96 uses libjpeg's fast integer DCT, which also scales each
-  frequency by its AAN factor. Other encodes use the accurate integer DCT.
-  Imports `dctconsts`.
+- `fdct` uses the accurate integer DCT to transform level-shifted 8x8 blocks
+  into natural-order coefficients. Imports `dctconsts`.
 - `quant` holds the Annex K quantisation tables and scales them to libjpeg
   quality. Its precomputed divisors account for DCT scaling. It quantises in
   zigzag order, rounding ties away from zero. Imports `tables`.

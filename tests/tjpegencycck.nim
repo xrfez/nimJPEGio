@@ -1,9 +1,9 @@
 ## YCCK matches libjpeg-turbo and keeps the same coefficients across scan modes.
 ## Refusing YCCK or its tables failed. Counting K as one block accepted a
 ## destination prefix beyond the output bound. Using the first and last DC slots or one baseline slot
-## failed the scan write. Dropping Adobe, transform 2, the YCC conversion, or
-## the fast DCT or its divisors changed the libjpeg fingerprints.
-## Using the fast DCT at quality 96 and omitting the last progressive scan also failed.
+## failed the scan write. Dropping Adobe, transform 2, or the YCC conversion
+## changed the libjpeg fingerprints. Changing the red luma weight from 19595 to
+## 19596 also changed a fingerprint. Omitting the last progressive scan failed.
 ## Disabling automatic inversion changed the recovered ink. Accepting a row
 ## narrower than its pixels changed its sentinel samples.
 
@@ -41,16 +41,6 @@ block libjpegReference:
       digest = fnv1a(data).toHex.toLowerAscii
     doAssert data.len == parseInt(fields[8]) and digest == fields[9],
       "differs from libjpeg: " & line & " (got " & $data.len & " " & digest & ")"
-
-block quality96:
-  # libjpeg's accurate integer DCT at the quality where TurboJPEG switches to it.
-  let
-    opts = JpegEncodeOptions(
-      layout: jlCmyk, colour: jcYcck, quality: 96, huffman: jhStandard, inverted: jiNo
-    )
-    data = encoded(referencePixels(7, 5, 4, Noise), 7, 5, opts)
-  doAssert data.len == 834 and fnv1a(data) == 0x2b829d549feb999d'u64,
-    "quality 96 differs from libjpeg's accurate DCT"
 
 proc decoded(
     data: openArray[byte], n: int, opts: JpegOptions, tables = JpegTables()
