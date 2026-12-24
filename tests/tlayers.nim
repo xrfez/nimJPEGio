@@ -9,8 +9,8 @@
 ## decoder reports a forbidden module. Removing `progwriter` from Writers
 ## reports it as unlisted.
 ## Removing `writefile` from Writers reports it as unlisted.
-## Removing `decoderstate` from Readers or `encodeoptions` from Writers reports
-## the omitted module as unlisted.
+## Removing `decoderstate` or `scanheader` from Readers or `encodeoptions` from Writers
+## reports the omitted module as unlisted.
 
 import std/[assertions, os, strutils]
 
@@ -19,7 +19,7 @@ const
   Readers = [
     "bitreader", "blocks", "colour", "decoder", "decoderstate", "exif", "files", "idct",
     "layout", "markers", "metadata", "output", "progressive", "reducedidct",
-    "sequential", "upsampling",
+    "scanheader", "sequential", "upsampling",
   ]
   #!fmt: off
   Writers = [

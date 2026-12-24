@@ -97,10 +97,14 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
 - `reducedidct` transforms an 8x8 block of dequantised coefficients directly into 4x4, 2x2 or 1x1 samples. It has no decoder imports.
 - `blocks` reads sequential and progressive coefficients from the entropy stream. Imports `bitreader`, `tables`, and `types`.
+- `scanheader` reads the component and table selectors of a scan header, counts the scan's
+  MCUs, and gives and marks the blocks each component has in an MCU, for interleaved and
+  single-component scans. Imports `decoderstate` and `types`.
 - `sequential` validates and decodes sequential scans. Imports `bitreader`, `blocks`,
-  `decoderstate`, `idct`, `reducedidct`, and `types`.
+  `decoderstate`, `idct`, `reducedidct`, `scanheader`, and `types`.
 - `progressive` validates scan scripts, assembles coefficient planes, and transforms the completed
-  blocks. Imports `bitreader`, `blocks`, `decoderstate`, `idct`, `reducedidct`, `tables`, and `types`.
+  blocks. Imports `bitreader`, `blocks`, `decoderstate`, `idct`, `reducedidct`,
+  `scanheader`, `tables`, and `types`.
 - `upsampling` scales component planes to rows at the selected output width. Imports `decoderstate`.
 - `colour` converts rows between colour models. It has no decoder imports.
 - `output` writes rows to the caller's buffer and fills damaged regions. Imports `colour`,
