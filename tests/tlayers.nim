@@ -11,6 +11,7 @@
 ## Removing `writefile` from Writers reports it as unlisted.
 ## Removing `decoderstate` or `scanheader` from Readers or `encodeoptions` from Writers
 ## reports the omitted module as unlisted.
+## Removing `enctables` from Writers reports it as unlisted.
 
 import std/[assertions, os, strutils]
 
@@ -25,7 +26,7 @@ const
   Writers = [
     "bitwriter", "downsampling", "encodeoptions", "fdct", "huffcode", "input", "quant", "scanwriter",
     "segments",
-    "encoder", "progwriter", "writefile",
+    "encoder", "enctables", "progwriter", "writefile",
   ]
   #!fmt: on
 

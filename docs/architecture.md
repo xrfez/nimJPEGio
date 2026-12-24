@@ -80,12 +80,17 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `quant` holds the Annex K quantisation tables and scales them to libjpeg
   quality. Its precomputed divisors account for DCT scaling. It quantises in
   zigzag order, rounding ties away from zero. Imports `tables`.
+- `enctables` prepares the image's quantisation divisors and entropy codes,
+  validates caller-supplied tables, and writes the local table definitions.
+  It counts baseline symbols unless standard tables are requested. Before each
+  Huffman-coded progressive scan, it keeps a caller's definition if it covers
+  the counted symbols, or installs a local replacement. Imports `encodeoptions`,
+  `huffcode`, `quant`, `scanwriter`, `segments`, `tables` and `types`.
 - `encoder` checks metadata, image geometry and input span, fills component rows, transforms
   visible blocks and writes baseline or progressive scans from the same coefficient
-  store. Baseline counts symbols before writing unless standard tables are requested.
+  store.
   Progressive follows libjpeg's default script for the stored colour model, using the
-  same four-component script for CMYK and YCCK. It builds
-  tables before every Huffman-coded scan, and puts DRI before the first SOS after its
+  same four-component script for CMYK and YCCK. It puts DRI before the first SOS after its
   DHT segments. Stored RGB and CMYK use full-size components, letter IDs
   and table slot zero throughout. YCCK uses IDs 1–4 and slots 0, 1, 1, 0. Y and K
   are full size, and subsampling applies to Cb and Cr. Complete streams use
@@ -95,8 +100,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   requires default density and empty segments, omits APP markers and quantisation
   tables, and carries only picture-specific Huffman tables. Automatic CMYK and
   YCCK inversion follows the Adobe marker.
-  Imports `bitwriter`, `downsampling`, `encodeoptions`, `fdct`,
-  `huffcode`, `input`, `progwriter`, `quant`, `scanwriter`, `segments` and `types`.
+  Imports `bitwriter`, `downsampling`, `encodeoptions`, `enctables`, `fdct`,
+  `input`, `progwriter`, `quant`, `scanwriter`, `segments` and `types`.
 - `segments` checks metadata options for both writers and writes baseline and progressive headers
   and tables-only streams. Imports `encodeoptions`, `huffcode`, `quant`, `scanwriter`, `segmentbuild`,
   `tables`, and `types`.
