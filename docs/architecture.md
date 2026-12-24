@@ -33,7 +33,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   Imports `exif`, `layout`, `segmentwalk`, `tables` and `types`.
 - `exif` reads orientation, both resolutions and the unit from TIFF IFD0 in either
   byte order and reports readable facts from damaged directories. Imports `types`.
-- `metadata` joins the chunks of an ICC profile found by `jpegSegments`. Imports `segmentwalk` and `types`.
+- `metadata` joins ICC profile chunks and copies selected APPn and COM segments before
+  the first scan or EOI. Imports `segmentwalk` and `types`.
 - `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
 - `files` reads a path in growing chunks with a byte limit and an EOF probe. It provides
   `readJpeg`, which passes the resulting bytes to the decoder. Imports `decoder` and `types`.
