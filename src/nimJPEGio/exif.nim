@@ -17,6 +17,11 @@ type
     etYResolution
     etUnit
 
+const
+  TiffShort = 3'u32
+  TiffLong = 4'u32
+  TiffRational = 5'u32
+
 func read16(data: openArray[byte], offset: int64, order: ByteOrder): uint32 =
   let i = int(offset)
   if order == littleEndianTiff:
@@ -56,14 +61,11 @@ func entryTag(number: uint32): ExifTag =
 func validType(tag: ExifTag, kind: uint32): bool =
   case tag
   of etOrientation:
-    kind == 3 or kind == 4
-  # SHORT or LONG
+    kind == TiffShort or kind == TiffLong
   of etUnit:
-    kind == 3
-  # SHORT
+    kind == TiffShort
   of etXResolution, etYResolution:
-    kind == 5
-  # RATIONAL
+    kind == TiffRational
   of etOther:
     false
 
@@ -82,7 +84,7 @@ func readEntry(
     case tag
     of etOrientation:
       let value =
-        if kind == 3:
+        if kind == TiffShort:
           read16(data, valueOffset, order)
         else:
           read32(data, valueOffset, order)

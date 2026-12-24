@@ -113,8 +113,10 @@
 ## the caller owns: the components as stored (`joStored`, chroma upsampled to
 ## full size, no colour conversion), grey, RGB, RGBA (alpha 255) or CMYK.
 ## In a partly decoded picture the alpha of the filled MCUs is
-## `JpegOptions.fillAlpha` (0, transparent, by default). Decoding keeps the
-## stored orientation. `JpegInfo.orientation` reports the EXIF value.
+## `JpegOptions.fillAlpha` (0, transparent, by default). The pixels are not
+## turned: a caller that shows the picture must apply it. 1 is upright, 2..8
+## are the EXIF turns and mirrors, 5..8 swap width and height (and the density
+## axes). `JpegInfo.orientation` reports the EXIF value.
 ##
 ## Colour: the caller may state the colour model (TIFF and PDF say it
 ## themselves) or leave `jcDefault`, which uses the rule of libjpeg and the

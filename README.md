@@ -46,8 +46,10 @@ axes have a value and the unit is inches or centimetres. It falls back to EXIF,
 converts pixels per centimetre to pixels per inch and returns zero density when
 neither source qualifies.
 
-`info.orientation` is the EXIF value 1–8, or zero if unavailable. Decoding keeps
-the stored orientation. The last complete JFIF header and the first EXIF segment
+`info.orientation` is the EXIF value 1–8, or zero if unavailable. The pixels are
+not turned: a caller that shows the picture must apply it. 1 is upright, 2..8
+are the EXIF turns and mirrors, 5..8 swap width and height (and the density
+axes). The last complete JFIF header and the first EXIF segment
 before the first scan count. `info.exif` distinguishes absent, read and damaged
 EXIF. Damage inside metadata leaves the decoded pixels and JPEG status unaffected.
 `info.icc` and `info.xmp` indicate segment presence before the first scan.

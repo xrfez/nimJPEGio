@@ -179,7 +179,9 @@ type
 
   JpegExifState* = enum
     jeNone ## No EXIF segment before the first scan.
-    jeRead ## IFD0 read successfully. Unstated values are zero.
+    jeRead
+      ## IFD0 read successfully. Unstated values are zero; an unstated unit is
+      ## inch, also in a damaged block.
     jeDamaged ## Broken directory or value. Readable facts are still reported.
 
   JpegInfo* = object ## What the headers say, without decoding the picture.
@@ -205,10 +207,14 @@ type
 
     density*: JpegDensity ## Density from the last JFIF header before the first scan.
     exif*: JpegExifState ## State of the first EXIF header before the first scan.
-    exifDensity*: JpegDensity ## Density from that EXIF header.
+    exifDensity*: JpegDensity
+      ## Density from that EXIF header; an unstated unit is inch, also in a
+      ## damaged block.
     orientation*: int
       ## EXIF orientation (1..8), or zero if unavailable or invalid.
-      ## The decoder returns pixels in their stored orientation.
+      ## The pixels are not turned: a caller that shows the picture must apply
+      ## it. 1 is upright, 2..8 are the EXIF turns and mirrors, 5..8 swap width
+      ## and height (and the density axes).
     icc*: bool ## An ICC segment was seen before the first scan.
     xmp*: bool ## A standard or extended XMP segment was seen before the first scan.
 
