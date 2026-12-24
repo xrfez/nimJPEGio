@@ -242,6 +242,38 @@ type
     dc: array[4, Huff]
     ac: array[4, Huff]
 
+func describe*(s: JpegStatus): string =
+  ## A short phrase for a status, for a caller's message.
+  case s
+  of jsOk: "no problem"
+  of jsDamaged: "the image data is damaged"
+  of jsTruncated: "the image data ends too soon"
+  of jsNotJpeg: "not a JPEG stream"
+  of jsBadMarker: "a marker or segment is not valid"
+  of jsBadFrame: "the frame header is not valid"
+  of jsBadTable: "a quantisation or Huffman table is not valid"
+  of jsMissingTable: "a table used by the image was never defined"
+  of jsBadScan: "a scan header is not valid"
+  of jsNoScan: "the stream has no image data"
+  of jsNoFrame: "the stream has no frame header"
+  of jsArithmetic: "arithmetic coding is not supported"
+  of jsLossless: "lossless JPEG is not supported"
+  of jsHierarchical: "hierarchical JPEG is not supported"
+  of jsPrecision: "only 8-bit samples are supported"
+  of jsDnl: "a frame height defined by a DNL marker is not supported"
+  of jsComponents: "only 1, 3 or 4 components are supported"
+  of jsBadSampling: "a sampling factor is not in 1..4"
+  of jsTooLarge: "the picture, metadata or file exceeds the configured limit"
+  of jsBufferSize: "the buffer is smaller than the picture"
+  of jsBadColour: "the colour model or output does not fit the components"
+  of jsBadSize: "invalid dimensions, stride, channels or orientation"
+  of jsAbsent: "the stream does not hold what was asked for"
+  of jsBadMetadata: "the pieces of the metadata are missing, repeated or not valid"
+
+func ok*(r: JpegResult): bool {.inline.} =
+  ## True for `jsOk`, including a successful header peek or an incomplete progressive script.
+  r.status == jsOk
+
 type
   Comp* = object
     ## One frame component. Its plane is `stride` by `rows`, padded to whole MCUs.

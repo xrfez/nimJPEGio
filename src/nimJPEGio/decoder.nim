@@ -1,0 +1,291 @@
+## JPEG header peeking and decoding into interleaved rows.
+
+import std/importutils
+import ./[layout, markers, output, progressive, segmentwalk, sequential, types]
+
+{.push raises: [].}
+
+privateAccess(JpegDecoder)
+
+# ------------------------------------------------------------------ small helpers
+
+func pixelsPerInch*(info: JpegInfo): JpegDensity =
+  ## Uses JFIF density first, then EXIF, if both axes have a value and a physical
+  ## unit. Converts pixels per centimetre to pixels per inch. Returns zero
+  ## density if neither source gives both axes in a physical unit.
+  for density in [info.density, info.exifDensity]:
+    if density.unit in {juInch, juCm} and density.x > 0 and density.y > 0:
+      let scale = if density.unit == juCm: 2.54 else: 1.0
+      return JpegDensity(x: density.x * scale, y: density.y * scale, unit: juInch)
+
+func outputBytes(w, h, ch: int): int =
+  result = 0
+  if w > 0 and h > 0 and ch > 0:
+    if w <= high(int) div h div ch:
+      result = w * h * ch
+
+func outputWidth*(info: JpegInfo, scale: JpegScale): int {.inline.} =
+  ## Output width at `scale`, rounded up, or zero for a nonpositive source width.
+  scaledAxis(info.width, scale)
+
+func outputHeight*(info: JpegInfo, scale: JpegScale): int {.inline.} =
+  ## Output height at `scale`, rounded up, or zero for a nonpositive source height.
+  scaledAxis(info.height, scale)
+
+func outputSize*(info: JpegInfo, output: JpegOutput): int {.inline.} =
+  ## Full-size output bytes, or zero for an invalid, impossible or unrepresentable size.
+  outputBytes(info.width, info.height, outputChannels(info, output))
+
+func outputSize*(info: JpegInfo, opts: JpegOptions): int {.inline.} =
+  ## Output bytes at `opts.scale`, or zero for an invalid, impossible or
+  ## unrepresentable size. Use `peekJpeg` with `opts` to check decode limits.
+  outputBytes(
+    info.outputWidth(opts.scale),
+    info.outputHeight(opts.scale),
+    outputChannels(info, opts.output),
+  )
+
+func outputSize(d: JpegDecoder): int {.inline.} =
+  outputBytes(d.outW, d.outH, outputChannels(d.info, d.opts.output))
+
+proc allDone(d: JpegDecoder): bool =
+  if d.info.progressive:
+    return progressiveComplete(d)
+  result = d.hasFrame
+  for i in 0 ..< d.ncomp:
+    for v in d.done[i]:
+      if not v:
+        return false
+
+# ------------------------------------------------------------------ public procs
+
+func planesFit(d: JpegDecoder): bool =
+  ## Whether the full-size planes, padded to whole MCUs, are within their cap.
+  ## Reduced decodes check theirs when the layout is planned.
+  var padded = 0'i64
+  for i in 0 ..< d.ncomp:
+    padded += int64(d.comps[i].stride) * int64(d.comps[i].rows)
+  # twice the limit plus slack for the rounding up to whole MCUs, saturated
+  let room =
+    if int64(d.opts.maxSamples) > (high(int64) - (1 shl 22)) div 2:
+      high(int64)
+    else:
+      int64(d.opts.maxSamples) * 2 + (1 shl 22)
+  result = padded <= room and padded <= int64(high(int)) div 2
+
+proc checkOutput(d: JpegDecoder): JpegStatus =
+  ## Whether the colour model and the output fit the stream and the output and
+  ## the planes are within their limits; peek and decode agree through this one test.
+  let model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
+  let need =
+    case model
+    of jcGrey: 1
+    of jcYCbCr, jcRgb: 3
+    else: 4
+  let size = outputSize(d)
+  if need != d.info.components or size == 0:
+    result = jsBadColour
+  elif size > d.opts.maxSamples:
+    result = jsTooLarge # the output counts against the sample limit too
+  elif d.opts.scale == jscFull and not planesFit(d):
+    result = jsTooLarge
+  else:
+    result = jsOk
+
+proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegResult =
+  ## Reads through the first scan header without decoding samples. Once the
+  ## frame and output options are accepted, a cut or damaged stream returns
+  ## `jsOk` with the first frame and the marker information read so far,
+  ## including density, orientation, ICC and XMP presence, and restart
+  ## interval. `colour` and `inverted` follow from it, so on a cut
+  ## stream they may differ from a decode of the whole file.
+  ## A progressive stream gives `jsOk` (and `info.progressive`); the kinds that
+  ## are not supported give their own status.
+  ## Checks the frame, limits, output and colour model of `opts` as `decodeJpeg`
+  ## does, including the plane, source-block and progressive memory limits.
+  ## A frame refused for its size still reports its claimed width, height and
+  ## component count.
+  var d = JpegDecoder(opts: opts, peeking: true)
+  if not hasSoi(data):
+    result.status = jsNotJpeg
+  else:
+    d.pos = 2
+    let s = walk(d, data)
+    result.info = d.info
+    if d.hasFrame:
+      result.status = checkOutput(d)
+      result.mcusTotal = d.mcusX * d.mcusY
+    elif s == jsOk:
+      result.status = jsNoFrame
+    else:
+      result.status = s
+
+proc prepare(d: var JpegDecoder, dstLen: int): JpegStatus =
+  ## Colour, output and buffer checks, then the planes: before the first scan.
+  d.model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
+  result = checkOutput(d)
+  if result != jsOk:
+    return
+  let size = outputSize(d)
+  if dstLen < size:
+    return jsBufferSize
+  d.inverted =
+    case d.opts.inverted
+    of jiAuto: d.info.inverted
+    of jiYes: true
+    of jiNo: false
+  for i in 0 ..< d.ncomp:
+    let c = d.comps[i]
+    d.planes[i].setLen(c.stride * c.rows)
+    d.done[i].setLen(c.gridW * c.gridH)
+    for y in 0 ..< c.gridH:
+      for x in 0 ..< c.gridW:
+        d.done[i][y * c.gridW + x] = x >= c.bw or y >= c.bh
+  if d.info.progressive:
+    # Each padded source block holds 64 coefficients, zeroed between pictures.
+    for i in 0 ..< d.ncomp:
+      let n = d.comps[i].gridW * d.comps[i].gridH * 64
+      d.coefs[i].setLen(n)
+      if n > 0:
+        zeroMem(addr d.coefs[i][0], n * sizeof(int16))
+      for k in 0 ..< 64:
+        d.coefAl[i][k] = -1
+      d.pquantSet[i] = false
+    d.scans = 0
+  result = jsOk
+
+proc reset(d: var JpegDecoder, tables: JpegTables, opts: JpegOptions) =
+  ## A decoder ready for a new stream, keeping its memory.
+  d.tabs = tables
+  d.info = JpegInfo()
+  d.opts = opts
+  d.pos = 0
+  d.sosA = 0
+  d.sosB = 0
+  d.hasFrame = false
+  d.eoi = false
+  d.sawEoi = false
+  d.started = false
+  d.ri = 0
+  d.ncomp = 0
+  d.outW = 0
+  d.outH = 0
+  d.mcuW = 0
+  d.mcuH = 0
+  d.mcusX = 0
+  d.mcusY = 0
+  d.comps = default(array[4, Comp])
+  d.model = jcGrey
+  d.peeking = false
+  d.inverted = false
+
+proc decodeImpl(
+    d: var JpegDecoder,
+    data: openArray[byte],
+    tables: JpegTables,
+    dst: var openArray[byte],
+    opts: JpegOptions,
+): JpegResult =
+  reset(d, tables, opts)
+  if not hasSoi(data):
+    result.status = jsNotJpeg
+    return
+  d.pos = 2
+  var status = jsOk
+  var prepared = false
+  var running = true
+  while running:
+    status = walk(d, data)
+    if status != jsOk:
+      running = false
+    elif d.eoi:
+      if not d.hasFrame:
+        status = jsNoFrame
+      elif not d.started:
+        status = jsNoScan
+      running = false
+    else:
+      if not prepared:
+        status = prepare(d, dst.len)
+        prepared = true
+      if status == jsOk:
+        status =
+          if d.info.progressive:
+            runProgScan(d, data)
+          else:
+            runScan(d, data)
+      if status != jsOk or allDone(d):
+        running = false
+  result.info = d.info
+  if d.hasFrame:
+    result.mcusTotal = d.mcusX * d.mcusY
+  if d.started:
+    if d.info.progressive:
+      finishProgressive(d)
+    if d.info.progressive:
+      d.info.incomplete = not progressiveComplete(d)
+      result.info.incomplete = d.info.incomplete
+    if status == jsOk and not allDone(d):
+      # whole scans and an end of image, with every DC sent: the script stopped there
+      var dcSent = true
+      for i in 0 ..< d.ncomp:
+        dcSent = dcSent and d.coefAl[i][0] >= 0
+      if not (d.info.progressive and d.sawEoi and dcSent):
+        status = jsTruncated
+    result.mcus = emit(d, dst)
+    result.written = outputSize(d)
+    if status == jsOk and result.mcus != result.mcusTotal:
+      status = jsDamaged
+  result.status = status
+
+proc decodeJpeg*(
+    dec: var JpegDecoder,
+    data: openArray[byte],
+    tables: JpegTables,
+    dst: var openArray[byte],
+    opts: JpegOptions = JpegOptions(),
+): JpegResult =
+  ## Decodes the image stream `data`, using `tables` for any table the stream
+  ## does not define itself, into `dst` as interleaved 8-bit samples in the
+  ## layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must
+  ## hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written). A
+  ## picture that decodes only in part still fills the whole picture area (see
+  ## the module description); `result.written` is 0 when no picture was
+  ## started. The result's `info` is valid from the frame header on. It reports
+  ## marker information at the first scan header, including density and EXIF
+  ## orientation. The decoder writes the pixels in the stored orientation.
+  ## Apply `orientPixels` to turn them for display.
+  ## `dec` keeps its memory between calls, so decoding many
+  ## pictures of one size allocates only the first time.
+  decodeImpl(dec, data, tables, dst, opts)
+
+proc decodeJpeg*(
+    dec: var JpegDecoder,
+    data: openArray[byte],
+    dst: var openArray[byte],
+    opts: JpegOptions = JpegOptions(),
+): JpegResult =
+  ## Decodes a whole JPEG file or stream that carries its own tables, with the
+  ## memory of `dec`; see the overload with `tables`.
+  let none = JpegTables()
+  decodeImpl(dec, data, none, dst, opts)
+
+proc decodeJpeg*(
+    data: openArray[byte],
+    tables: JpegTables,
+    dst: var openArray[byte],
+    opts: JpegOptions = JpegOptions(),
+): JpegResult =
+  ## Decodes the image stream `data` against `tables` with a decoder of its
+  ## own (see the overload taking a `JpegDecoder` for repeated decodes).
+  var dec: JpegDecoder
+  decodeImpl(dec, data, tables, dst, opts)
+
+proc decodeJpeg*(
+    data: openArray[byte], dst: var openArray[byte], opts: JpegOptions = JpegOptions()
+): JpegResult =
+  ## Decodes a whole JPEG file or stream that carries its own tables; see the
+  ## overload with `tables`.
+  let none = JpegTables()
+  var dec: JpegDecoder
+  decodeImpl(dec, data, none, dst, opts)

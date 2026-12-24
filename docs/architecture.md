@@ -6,9 +6,13 @@ How the code is laid out and why. Keep it true: change it in the same commit as 
 
 Internal modules live under `src/nimJPEGio/`. The imports below list internal modules.
 
-- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `files`, `layout`, `markers`, `metadata`, `orient`, `output`, `progressive`, `segmentwalk`, `sequential`, and `types`.
-  It also imports `encoder` for writing.
-- `types` defines the API data types, encoder options and shared decoder state. It has no decoder imports.
+- `src/nimJPEGio.nim` holds the public module documentation and re-exports the API.
+  Imports `decoder`, `encoder`, `files`, `markers`, `metadata`, `orient`, `segmentwalk`, and `types`.
+- `types` defines the API data types, encoder options, shared decoder state, and the status
+  helpers `describe` and `ok`.
+- `decoder` peeks at headers, drives sequential and progressive decoding, and provides the
+  output size and pixel density helpers. Imports `layout`, `markers`, `output`, `progressive`,
+  `segmentwalk`, `sequential`, and `types`.
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
 - `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
 - `segmentwalk` finds markers and checks segment lengths for image headers and standalone tables.
@@ -22,7 +26,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   byte order and reports readable facts from damaged directories. Imports `types`.
 - `metadata` joins the chunks of an ICC profile found by `jpegSegments`. Imports `segmentwalk` and `types`.
 - `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
-- `files` reads a path in growing chunks with a byte limit and an EOF probe. Imports `types`.
+- `files` reads a path in growing chunks with a byte limit and an EOF probe. It provides
+  `readJpeg`, which passes the resulting bytes to the decoder. Imports `decoder` and `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
   It also builds optimal specifications from symbol counts.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
@@ -69,10 +74,10 @@ the selected scale. Progressive scans retain all 64 coefficients per padded bloc
 
 ## Layers and import rules
 
-`decodeJpeg` takes in-memory input and a caller-owned output buffer. `readJpeg`
-delegates file access to `files`, then uses the same decoder. It sizes the pixel
-buffer when the decoder reaches its output buffer check. The file is closed
-before decoding begins. File reads can block the calling thread.
+`decodeJpeg` takes in-memory input and a caller-owned output buffer. In `files`,
+`readJpeg` uses the bounded file reader, then calls `decodeJpeg`. It sizes the pixel
+buffer when the decoder reaches its output buffer check. The file is closed before
+decoding begins. File reads can block the calling thread.
 
 ## Threads and data ownership
 The library starts no thread and holds no global mutable state. A `JpegDecoder` owns its
