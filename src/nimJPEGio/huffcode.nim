@@ -1,5 +1,7 @@
 ## Canonical Huffman codes for JPEG entropy writing.
 
+import std/heapqueue
+
 {.push raises: [].}
 
 type
@@ -39,6 +41,84 @@ func buildCodes*(spec: HuffSpec, codes: var HuffCodes): bool =
     code = (code + n) shl 1
   codes = table
   result = true
+
+const Reserved = 256
+
+type
+  # Heap order is by exact weight (up to 71 bits), then by decreasing symbol.
+  Subtree = tuple[upper, lower: uint64, negSymbol, node: int]
+  Lengths = array[257, int]
+
+func codeLengths(freq: array[257, int64]): Lengths =
+  var trees: HeapQueue[Subtree]
+  for symbol in 0 ..< Reserved:
+    if freq[symbol] > 0:
+      trees.push((0'u64, uint64(freq[symbol]), -symbol, symbol))
+  trees.push((0'u64, 1'u64, -Reserved, Reserved))
+
+  # Number parents after their children. The first minimum represents the
+  # merged tree in subsequent ties (T.81 Figure K.2).
+  var
+    children: array[257 .. 512, tuple[left, right: int]]
+    root = Reserved
+  while trees.len > 1:
+    let
+      a = trees.pop()
+      b = trees.pop()
+      lower = a.lower + b.lower
+      upper = a.upper + b.upper + uint64(lower < a.lower)
+    inc root
+    children[root] = (a.node, b.node)
+    trees.push((upper, lower, a.negSymbol, root))
+
+  # Walk the merges backwards so even a depth of 256 needs no recursion.
+  var depth: array[513, int]
+  for node in countdown(root, 257):
+    let (left, right) = children[node]
+    depth[left] = depth[node] + 1
+    depth[right] = depth[node] + 1
+  for symbol in 0 .. Reserved:
+    result[symbol] = depth[symbol]
+
+func shorten(counts: var array[257, int]) =
+  # Figure K.3 replaces two deepest siblings by their parent and splits
+  # a shallower leaf to keep both the leaf count and the prefix space.
+  for length in countdown(256, 17):
+    while counts[length] > 0:
+      var donor = length - 2
+      while counts[donor] == 0:
+        dec donor
+      counts[length] -= 2
+      inc counts[length - 1]
+      dec counts[donor]
+      counts[donor + 1] += 2
+
+func optimalSpec*(freq: array[257, int64]): HuffSpec =
+  ## Builds a T.81 K.2 table for the positive counts in slots 0..255.
+  ## Slot 256 always has weight one. Returns an empty table if no symbol occurs.
+  let lengths = codeLengths(freq)
+  var counts: array[257, int]
+  for length in lengths:
+    inc counts[length]
+
+  # K.3 changes the boundaries between lengths, preserving the original
+  # order by depth and then by symbol.
+  result = HuffSpec()
+  var pos = 0
+  for length in 1 .. max(lengths):
+    for symbol in 0 ..< Reserved:
+      if lengths[symbol] == length:
+        result.values[pos] = byte(symbol)
+        inc pos
+
+  shorten(counts)
+  # Remove the all-ones code. With only the reserved leaf its depth is zero.
+  var longest = 16
+  while counts[longest] == 0:
+    dec longest
+  dec counts[longest]
+  for length in 1 .. 16:
+    result.counts[length] = byte(counts[length])
 
 func annexSpec(counts: array[1 .. 16, byte], values: openArray[byte]): HuffSpec =
   result = HuffSpec(counts: counts)
