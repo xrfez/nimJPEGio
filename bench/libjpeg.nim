@@ -1,23 +1,28 @@
-## Runs the libjpeg v62 memory API on the benchmark's generated pictures.
+## Loads the libjpeg v62 memory API for benchmarks and file comparison.
 ## A libjpeg error prints its message and ends the program via the standard error handler.
 
 import std/[dynlib, os]
 
 type
   ColorSpace = distinct cint
+  DctMethod = distinct cint
 
   # LP64 layouts from jpeglib.h for JPEG_LIB_VERSION 62. The Create calls check
-  # the full object sizes. Only the fields the benchmark uses are named.
+  # the full object sizes. Only fields used by the wrappers are named.
   ErrorMgr = object
     storage: array[21, uint64]
 
   Decompress = object
     err: ptr ErrorMgr
     commonAndSource: array[40, byte]
-    imageFields: array[16, byte]
-    outColorSpace: ColorSpace
+    imageFields: array[12, byte]
+    jpegColorSpace, outColorSpace: ColorSpace
     scaleNum, scaleDenom: cuint
-    decodeOptions: array[60, byte]
+    gammaAndMode: array[20, byte]
+    dctMethod: DctMethod
+    fancyUpsampling: cint
+    blockSmoothing: cint
+    remainingOptions: array[28, byte]
     outputWidth, outputHeight: cuint
     outColorComponents: cint
     outputComponents: cint
@@ -70,6 +75,12 @@ type
     err: ErrorMgr
     raw: Decompress
 
+  StoredSize* = object
+    ## Dimensions and interleaved components of libjpeg's unconverted output.
+    width*: int ## Pixels per output row after scaling.
+    height*: int ## Number of output rows after scaling.
+    components*: int ## Interleaved samples per pixel.
+
   Encoder* = object ## Workspace and memory destination kept from open through close.
     err: ErrorMgr
     raw: Compress
@@ -81,15 +92,27 @@ const
   JcsGrayscale = ColorSpace(1)
   JcsRgb = ColorSpace(2)
   JcsExtRgba = ColorSpace(12)
+  JdctIslow = DctMethod(0)
+  DefaultLibrary = when defined(macosx): "libjpeg.62.dylib" else: "libjpeg.so.62"
+
+when sizeof(pointer) == 8 and sizeof(clong) == 8:
+  static:
+    doAssert sizeof(Decompress) == 632
+    doAssert offsetOf(Decompress, jpegColorSpace) == 60
+    doAssert offsetOf(Decompress, dctMethod) == 96
+    doAssert offsetOf(Decompress, fancyUpsampling) == 100
+    doAssert offsetOf(Decompress, blockSmoothing) == 104
+    doAssert offsetOf(Decompress, outputWidth) == 136
 
 proc malloc(size: csize_t): pointer {.importc, cdecl, header: "<stdlib.h>".}
 proc free(data: pointer) {.importc, cdecl, header: "<stdlib.h>".}
 
 proc load*(): LibJpeg =
-  ## Loads LIBJPEG, or libjpeg.so.62 by default. Returns nil if unavailable.
+  ## Loads LIBJPEG, or the platform's standard LP64 v62 library name.
+  ## Returns nil if the library or its memory API is unavailable.
   result = nil
   when sizeof(pointer) == 8 and sizeof(clong) == 8:
-    let handle = loadLib(getEnv("LIBJPEG", "libjpeg.so.62"))
+    let handle = loadLib(getEnv("LIBJPEG", DefaultLibrary))
     if handle != nil:
       var api: Api
       var missing = false
@@ -114,6 +137,48 @@ proc open*(lib: LibJpeg, d: var Decoder) =
 proc close*(lib: LibJpeg, d: var Decoder) =
   ## Releases the decoder.
   lib.api.jpeg_destroy_decompress(addr d.raw)
+
+proc decodeStored*(
+    lib: LibJpeg,
+    jpeg: openArray[byte],
+    denominator: cuint,
+    onRow: proc(size: StoredSize, y: int, row: openArray[byte]),
+): StoredSize =
+  ## Decodes at 1/denominator with the accurate integer DCT and fancy upsampling.
+  ## Block smoothing is off, as in this library, which does not smooth a picture
+  ## whose scans are not all there.
+  ## Calls `onRow` with each borrowed row in the JPEG's colour space. Fatal
+  ## errors use libjpeg's standard handler, which prints to stderr and exits.
+  var d: Decoder
+  lib.open(d)
+  defer:
+    lib.close(d)
+  let raw = addr d.raw
+  let source =
+    if jpeg.len == 0:
+      nil
+    else:
+      addr jpeg[0]
+  lib.api.jpeg_mem_src(raw, source, culong(jpeg.len))
+  discard lib.api.jpeg_read_header(raw, 1)
+  raw.outColorSpace = raw.jpegColorSpace
+  raw.scaleNum = 1
+  raw.scaleDenom = denominator
+  raw.dctMethod = JdctIslow
+  raw.fancyUpsampling = 1
+  raw.blockSmoothing = 0
+  discard lib.api.jpeg_start_decompress(raw)
+  result = StoredSize(
+    width: int(raw.outputWidth),
+    height: int(raw.outputHeight),
+    components: int(raw.outputComponents),
+  )
+  var row = newSeq[byte](result.width * result.components)
+  for y in 0 ..< result.height:
+    var scanline = addr row[0]
+    discard lib.api.jpeg_read_scanlines(raw, addr scanline, 1)
+    onRow(result, y, row)
+  discard lib.api.jpeg_finish_decompress(raw)
 
 proc decode*(
     lib: LibJpeg,
