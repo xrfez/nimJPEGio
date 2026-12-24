@@ -40,7 +40,14 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
   It also builds optimal specifications from symbol counts.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
-- `scanwriter` shares sequential block and MCU traversal between symbol counting and bit emission. Imports `bitwriter` and `huffcode`.
+- `scanwriter` counts or writes sequential entropy and provides scan geometry,
+  MCU traversal and Huffman symbol output for both scan writers. Imports
+  `bitwriter` and `huffcode`.
+- `progwriter` counts or writes the entropy of a first progressive DC or AC scan
+  from the zigzag coefficient store. A DC scan may interleave components. An AC
+  scan visits one component's visible blocks and collects end-of-band runs across
+  them. Both paths support point transforms and restart intervals. Imports
+  `bitwriter` and `scanwriter`.
 - `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
 - `dctconsts` defines the 13-bit fixed-point DCT weights.
 - `input` splits grey, RGB, RGBA and CMYK pixels into padded rows, with optional RGB to YCbCr conversion or CMYK inversion. It has no decoder imports.
@@ -118,6 +125,9 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpeglayout.nim` checks scaled geometry, full-size fixture parity, and buffer budgets.
 - `tests/tjpegentropy.nim` checks Annex K codes, bit packing, stuffing and restart markers,
   and round-trips sequential scans while comparing counted and emitted symbols.
+- `tests/tjpegprogscan.nim` compares first progressive scan bytes and optimized
+  Huffman tables with fixtures and checks point transforms, run boundaries and
+  transactional refusals.
 - `tests/tjpeghuffopt.nim` checks Huffman tie order, length limiting, prefix codes and bit costs.
 - `tests/tjpegsegments.nim` checks quantisation steps, header bytes and metadata, and
   decoding abbreviated pictures with a separate tables stream.
