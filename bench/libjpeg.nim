@@ -77,7 +77,9 @@ type
 
   StoredSize* = object
     ## Dimensions and interleaved components of libjpeg's unconverted output.
-    width*, height*, components*: int
+    width*: int ## Pixels per output row after scaling.
+    height*: int ## Number of output rows after scaling.
+    components*: int ## Interleaved samples per pixel.
 
   Encoder* = object ## Workspace and memory destination kept from open through close.
     err: ErrorMgr

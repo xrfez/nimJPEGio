@@ -1,72 +1,114 @@
-## The comparison tool (tools/compare.nim) with workers that are shell scripts:
-## the record a worker sends, the exit codes that count as a refusal, the last
-## diagnostic line, the links followed in a folder, the probe that ends the run.
-## Seen to fail (each by removing one guard, running this file and restoring it):
-## the exit code rule in `outcome` (an abort after the reference record counted equal);
-## the last line kept only after a nonzero exit (exit 0 showed "last"); the links left
-## out of `jpegPaths` (one path, not two); the probe's exit 1 in `compareFolder` (0).
-## Not on Windows: the workers are shell scripts.
+## Worker records at each scale and the report from the real comparison tool.
+## Seen to fail with the path sort removed, a half record left to raise ValueError,
+## and the files printed in reverse order.
+## Not on Windows: the comparison uses a POSIX shell and links to the fixtures.
 
-import std/[assertions, os, strutils, tempfiles]
-import ../src/nimJPEGio
+import std/[assertions, os, osproc, strtabs, strutils, tempfiles]
 import ../tools/compare
 
 const
-  # The record of a worker whose decode refused the file (no size, status 0).
-  OursLine =
-    """echo 'ours {"frame":{"marker":0,"components":0,"bits":0,"restart":0,""" &
-    """"sampling":[],"expected":[]},"size":{"width":0,"height":0,"components":0},""" &
-    """"status":0,"inputError":""}'"""
-
-const ReferenceLine =
-  """echo 'reference {"size":{"width":0,"height":0,"components":0},""" &
-  """"diff":{"count":0,"maxDelta":0,"row":0,"column":0,"component":0}}'"""
-
-proc worker(dir, body: string): string =
-  ## A worker that ignores its arguments and runs `body` as a shell script.
-  result = dir / "worker"
-  writeFile(result, "#!/bin/sh\n" & body & "\n")
-  setFilePermissions(result, {fpUserExec, fpUserRead, fpUserWrite})
-
-block lastLineShownAfterNonzeroExit:
-  let refused = replyText(readReply("first\nmiddle\nlast\n", 1, false), coBothRefuse, 0)
-  doAssert "\"first\"" in refused and "\"last\"" in refused, refused
-  let clean = replyText(readReply("first\nmiddle\nlast\n", 0, false), coEqual, 0)
-  doAssert "\"last\"" notin clean, clean
-
-block exitCodeOneRefuses:
-  let dir = createTempDir("tcompare-exit", "")
-  defer:
-    removeDir(dir)
-  let summary = compareAll(worker(dir, OursLine & "\nexit 1"), @["a.jpg"], 1)
-  doAssert summary.byScale[jscFull][coBothRefuse] == 1, "exit 1 is libjpeg's refusal"
-
-block exitCodeOtherThanOneFails:
-  # Also after a reference record: a worker that aborts after sending it is not equal.
-  let dir = createTempDir("tcompare-exit", "")
-  defer:
-    removeDir(dir)
-  let summary = compareAll(worker(dir, OursLine & "\nexit 134"), @["a.jpg"], 1)
-  doAssert summary.byScale[jscFull][coFailed] == 1,
-    "exit 134 (an abort) must be comparison failed"
-  let sent = compareAll(
-    worker(dir, OursLine & "\n" & ReferenceLine & "\nexit 134"), @["a.jpg"], 1
+  Ours =
+    """ours {"frame":{"marker":0,"components":1,"bits":8,"restart":0,""" &
+    """"sampling":[],"expected":[]},"size":{"width":1,"height":1,"components":1},""" &
+    """"status":0,"inputError":""}""" & "\n"
+  Reference =
+    """reference {"size":{"width":1,"height":1,"components":1},""" &
+    """"diff":{"count":0,"maxDelta":0,"row":0,"column":0,"component":0}}"""
+  Refused = Ours.multiReplace(
+    ("\"width\":1", "\"width\":0"),
+    ("\"height\":1", "\"height\":0"),
+    ("\"components\":1", "\"components\":0"),
+    ("\"status\":0", "\"status\":2"),
   )
-  doAssert sent.byScale[jscFull][coFailed] == 1,
-    "exit 134 after the reference record must be comparison failed"
+  Different = Reference.replace("\"count\":0", "\"count\":1")
 
-block symlinkedFilesCounted:
+proc checkReply(output: string, code: int, expected: Outcome, detail: string) =
+  let reply = readReply(output, code)
+  doAssert reply.outcome == expected, $reply.outcome & " for " & output
+  for scale, denominator in [1, 2, 4, 8]:
+    let text = reply.replyText(expected, scale)
+    doAssert text.startsWith("1/" & $denominator & " " & $expected), text
+    doAssert detail in text, text
+
+block workerResults:
+  checkReply("", 134, coFailed, "worker=exit(134)")
+  let unreadable =
+    Refused.replace("\"inputError\":\"\"", "\"inputError\":\"read error\"")
+  checkReply(unreadable, 0, coFailed, "libjpeg=skipped")
+  checkReply(Refused & Reference, 0, coOurRefusal, "libjpeg=ok")
+  checkReply(Refused, 1, coBothRefuse, "libjpeg=exit(1)")
+  checkReply(Ours & "first\nmiddle\nlast\n", 1, coTheirRefusal, "\"first\" \"last\"")
+  checkReply(Ours, 134, coFailed, "libjpeg=exit(134)")
+  checkReply(Ours & Reference, 134, coFailed, "libjpeg=exit(134)")
+  checkReply(Ours & Reference, 0, coEqual, "libjpeg=ok")
+  checkReply(Ours & Different, 0, coPixels, "differing=1")
+  let warning = readReply(Ours & "first\nlast\n" & Reference, 0)
+  doAssert "\"last\"" notin warning.replyText(warning.outcome, 0)
+
+block incompleteRecords:
+  checkReply("ours {\"frame\":", 0, coFailed, "comparison failed")
+  checkReply(Ours & "reference {", 1, coFailed, "comparison failed")
+
+block sortedPathsWithLinks:
   let dir = createTempDir("tcompare-links", "")
   defer:
     removeDir(dir)
-  writeFile(dir / "a.jpg", "not a picture")
-  createSymlink(dir / "a.jpg", dir / "b.jpg")
+  let
+    file = dir / "z.jpg"
+    link = dir / "a" / "link.JPE"
+  createDir(link.parentDir)
+  writeFile(file, "not a picture")
+  createSymlink(file, link)
   writeFile(dir / "c.txt", "not a picture")
-  doAssert jpegPaths(dir).len == 2, "paths: " & $jpegPaths(dir)
+  let paths = jpegPaths(dir)
+  doAssert paths == @[link, file], $paths
 
-block probeFailureEndsWithOne:
-  let dir = createTempDir("tcompare-probe", "")
+block realTool:
+  let
+    dir = createTempDir("tcompare-tool", "")
+    root = currentSourcePath().parentDir.parentDir
+    tool = dir / "compare"
   defer:
     removeDir(dir)
-  doAssert compareFolder(worker(dir, "exit 2"), dir, 1) == 1,
-    "a failing probe ends the run with 1"
+  let build = execCmdEx(
+    quoteShellCommand(
+      [
+        getCurrentCompilerExe(),
+        "c",
+        "--hints:off",
+        "--warnings:off",
+        "--nimcache:" & dir / "cache",
+        "-o:" & tool,
+        root / "tools" / "compare.nim",
+      ]
+    )
+  )
+  doAssert build.exitCode == 0, build.output
+
+  let command = quoteShellCommand([tool, dir, "--scales"])
+  let missing = execCmdEx(command, env = {"LIBJPEG": dir / "missing.so"}.newStringTable)
+  doAssert missing.exitCode == 1 and "No compatible libjpeg" in missing.output,
+    missing.output
+
+  if execCmdEx(quoteShellCommand([tool, "--probe"])).exitCode != 0:
+    echo "skipped: no compatible libjpeg v62 found (set LIBJPEG to one)"
+  else:
+    let
+      fixtures = jpegPaths(root / "tests" / "data" / "jpeg")
+      cut = dir / "z cut's.jpg"
+      link = dir / "a.jpeg"
+    for path in fixtures:
+      createSymlink(path, dir / path.extractFilename)
+    writeFile(cut, readFile(fixtures[0]).substr(0, 1))
+    createSymlink(cut, link)
+    let report = execCmdEx(command)
+    doAssert report.exitCode == 0, report.output
+    let lines = report.output.splitLines()
+    for i, path in [link, cut]:
+      doAssert lines[i].startsWith(escape(path)), lines[i]
+      for scale in ["1/1", "1/2", "1/4", "1/8"]:
+        doAssert scale & " both refuse" in lines[i], lines[i]
+    let n = fixtures.len
+    doAssert lines[2] ==
+      "Summary: " & $(n + 2) & " files, " & $n & " equal, 2 with differences",
+      report.output
