@@ -1,4 +1,73 @@
-# Read, set and copy JPEG metadata
+# Read, strip and replace JPEG metadata
+
+## Take out what is private
+
+Use `stripMetadata` with a fresh byte sequence before sharing a JPEG. It drops
+GPS tags, camera details, previews, XMP, comments and other optional metadata.
+It also drops metadata between scans and everything after the first
+end-of-image marker (EOI).
+The coded picture is copied byte for byte. The output keeps JFIF density, Adobe
+colour markers, a complete ICC profile and only the EXIF orientation needed
+to display the image as before. Damaged ICC chunk sets are dropped.
+
+Both `stripMetadata` and `replaceMetadata` can return `jsOk` without EOI.
+Without that marker, unmarked bytes after the picture look like coded scan
+data and stay in the copy. If you must be sure the trailer is gone, reject
+photos without EOI or decode the pixels and write a new JPEG.
+
+```nim
+import nimJPEGio
+
+let photo = readFile("camera.jpg")
+var shared: seq[byte]
+let status = stripMetadata(photo.toOpenArrayByte(0, photo.high), shared)
+if not status.ok: quit describe(status)
+writeFile("share.jpg", shared)
+```
+
+Inspect the photo itself before sharing it. Faces, signs and other visible
+details are still there. Retained headers, profile contents and coding choices
+can also identify a source.
+
+## Replace a profile without re-encoding
+
+Use `replaceMetadata` to provide a new set of APP and comment segments.
+It keeps the source JFIF and Adobe headers and rejects either in the
+replacement list with `jsBadMetadata`. An empty list keeps only those headers.
+
+Supply at most one ICC profile. If you use `copySegments` before
+`addIccProfile`, leave `jkIcc` out of `kinds`. Copying the old profile and
+adding another can succeed but leave duplicate chunks that make
+`readIccProfile` return `jsBadMetadata`.
+
+Check any copied XMP orientation against EXIF. `setOrientation` changes only
+EXIF. If XMP gives a different orientation, update or omit it so viewers
+agree on how to turn the photo.
+
+Choose a profile that describes the stored samples. This example also keeps
+the display orientation in a minimal EXIF block.
+
+```nim
+import nimJPEGio
+
+let photo = readFile("camera.jpg")
+let profile = readFile("profile.icc")
+let header = peekJpeg(photo)
+if not header.ok: quit describe(header.status)
+var segments, profiled: seq[byte]
+var status = setOrientation(segments, max(1, header.info.orientation))
+if not status.ok: quit describe(status)
+status = addIccProfile(segments, profile.toOpenArrayByte(0, profile.high))
+if not status.ok: quit describe(status)
+status = replaceMetadata(photo.toOpenArrayByte(0, photo.high), profiled, segments)
+if not status.ok: quit describe(status)
+writeFile("profiled.jpg", profiled)
+```
+
+Both calls append to the output sequence. Check the status before saving it.
+See [the framing rules](../limits.md#editing-metadata) for what success means.
+
+## Read resolution and profiles
 
 Use `pixelsPerInch` for resolution in both axes. It uses JFIF first and
 EXIF if JFIF has no physical density. Zero means no physical density was

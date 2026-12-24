@@ -8,7 +8,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 
 - `src/nimJPEGio.nim` holds the public module documentation and re-exports the API.
   Imports `decoder`, `decoderstate`, `encodeoptions`, `encoder`, `files`, `markers`,
-  `metadata`, `orient`, `segmentbuild`, `segmentwalk`, `types`, and `writefile`.
+  `metacopy`, `metadata`, `orient`, `segmentbuild`, `segmentwalk`, `types`, and `writefile`.
 - `types` defines the shared tables, colour, status and metadata types, as well as
   the decode options and results. It provides the status helpers `describe` and `ok`.
   Construct decode settings with `JpegOptions()` to initialize their defaults.
@@ -48,6 +48,11 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   byte order and reports readable facts from damaged directories. Imports `types`.
 - `metadata` joins ICC profile chunks and copies selected APPn and COM segments before
   the first scan or EOI. Imports `segmentwalk` and `types`.
+- `metacopy` checks JPEG framing through the first EOI or the end of a stream with a scan.
+  It measures the retained bytes, then copies them and the replacement segments into a
+  temporary buffer before appending to the destination. The strip call reads orientation
+  and ICC chunks from the headers first. Imports `exif`, `metadata`, `segmentbuild`,
+  `segmentwalk`, `tables` and `types`.
 - `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
 - `files` reads a path in growing chunks with a byte limit and an EOF probe. It provides
   `readJpeg`, which passes the resulting bytes to `picture`. Imports `picture` and `types`.
@@ -242,6 +247,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   copied from one JPEG to another through the public API.
 - `tests/tjpegcopy.nim` checks `copySegments`: selection, byte preservation, framing
   and size limits.
+- `tests/tjpegmetacopy.nim` checks preservation of coded bytes and decoded samples,
+  removal of private segments and trailers, framing, damage and aliased inputs.
 - `tests/tjpegorientset.nim` checks `setOrientation` on readable and damaged EXIF.
 - `tests/tjpegparity.nim` compares 1,500 streams with `tests/data/jpeg/parity.txt`
   to catch changes in decode status, image metadata or output bytes.
