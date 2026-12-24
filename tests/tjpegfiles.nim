@@ -3,11 +3,17 @@
 ## the default options changed, or the decoder's status or pixels dropped;
 ## the empty `pixels` of a refused picture left as it was or only shortened to
 ## length 0; `close(file)` removed; a FIFO read with one `read` call per chunk.
+## The FIFO test hung with an immediate child exit when the reader was in the
+## parent. Blocking I/O, no deadline, no writer close and no forced kill each
+## caused a stall. With SIGPIPE protection removed and runtime signal handling
+## disabled, an interrupted write killed the parent.
 
 import std/[assertions, os, strutils, tempfiles]
 when defined(posix):
-  from std/posix import access, mkfifo, F_OK
-  import std/[osproc, streams]
+  import std/[monotimes, osproc, times]
+  from std/posix import
+    access, close, mkfifo, open, signal, write, EAGAIN, EINTR, ENXIO, F_OK, O_NONBLOCK,
+    O_WRONLY, SIG_IGN, SIGPIPE
 
 import nimJPEGio
 
@@ -43,38 +49,69 @@ proc checkDecode(
       label & " empty output dimensions"
 
 when defined(posix):
-  const Feeder = "feed"
+  const PipeReader = "pipe-reader"
 
-  proc feed(source, fifo: string) =
-    ## Writes `source` into `fifo` a few bytes at a time, pausing so that the
-    ## reader meets a partly filled pipe.
-    let pipe = newFileStream(fifo, fmWrite)
-    let data = readFile(source)
-    for start in countup(0, data.high, 97):
-      pipe.write(data[start .. min(start + 96, data.high)])
-      pipe.flush()
-      sleep(1)
-    pipe.close()
+  proc pausePipe(deadline: MonoTime, stage: string) =
+    if getMonoTime() >= deadline:
+      raise newException(IOError, "JPEG pipe timed out " & stage)
+    sleep(1)
+
+  proc openPipe(fifo: string, child: Process, deadline: MonoTime): cint =
+    while true:
+      let fd = open(fifo.cstring, O_WRONLY or O_NONBLOCK)
+      if fd >= 0:
+        return fd
+      let err = osLastError()
+      if err notin [OSErrorCode(ENXIO), OSErrorCode(EINTR)]:
+        raiseOSError(err, "opening the JPEG pipe")
+      let code = child.peekExitCode()
+      if code != -1:
+        raise newException(IOError, "JPEG pipe reader exited before opening: " & $code)
+      pausePipe(deadline, "opening the writer")
+
+  proc writePipe(fd: cint, data: string, deadline: MonoTime) =
+    var offset = 0
+    while offset < data.len:
+      # Feed small pieces so the reader has to handle a partly filled pipe.
+      let count = write(fd, addr data[offset], min(97, data.len - offset))
+      if count > 0:
+        offset += count
+      else:
+        let err = osLastError()
+        if err notin [OSErrorCode(EAGAIN), OSErrorCode(EINTR)]:
+          raiseOSError(err, "writing to the JPEG pipe")
+      pausePipe(deadline, "writing")
 
   proc checkPipe(dir: string) =
     let fifo = dir / "fifo.jpg"
-    doAssert mkfifo(fifo.cstring, 0o600) == 0, "mkfifo"
-    # a child process can be stopped if the reader never takes all it writes
+    if mkfifo(fifo.cstring, 0o600) != 0:
+      raiseOSError(osLastError(), "creating the JPEG pipe")
+    let data = readFile(Camera)
+    let deadline = getMonoTime() + initDuration(seconds = 10)
     let child = startProcess(
-      getAppFilename(), args = [Feeder, Camera, fifo], options = {poParentStreams}
+      getAppFilename(), args = [PipeReader, fifo], options = {poParentStreams}
     )
+    # A reader that exits mid-write must report EPIPE so cleanup can run.
+    signal(SIGPIPE, SIG_IGN)
     try:
-      doAssert readJpeg(fifo) == readJpeg(Camera), "a pipe in small pieces"
-      doAssert child.waitForExit(10_000) == 0, "the pipe's writer failed"
+      let fd = openPipe(fifo, child, deadline)
+      try:
+        writePipe(fd, data, deadline)
+      finally:
+        discard close(fd) # EOF lets the child finish reading.
+      while child.running:
+        pausePipe(deadline, "waiting for the reader")
+      let code = child.peekExitCode()
+      if code != 0:
+        raise newException(IOError, "JPEG pipe reader failed: " & $code)
     finally:
       if child.running:
-        child.terminate()
+        child.kill()
       discard child.waitForExit()
       child.close()
 
-when defined(posix):
-  if paramCount() == 3 and paramStr(1) == Feeder:
-    feed(paramStr(2), paramStr(3))
+  if paramCount() == 2 and paramStr(1) == PipeReader:
+    doAssert readJpeg(paramStr(2)) == readJpeg(Camera), "a pipe in small pieces"
     quit()
 
 block fixtures:

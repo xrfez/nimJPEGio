@@ -39,9 +39,9 @@ proc readJpeg*(
   ## Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`.
   ## The default output is RGB. Supplied options replace the default object,
   ## so `JpegOptions(scale: jscHalf)` selects half-size stored components.
-  ## File reads can block. The input buffer grows as it is read, so reading
-  ## may hold about twice `maxBytes` for a moment. A picture whose decode
-  ## wrote nothing has an empty `pixels` that holds no memory.
+  ## File reads can block. The input buffer's capacity can reach about twice
+  ## `maxBytes`. Process memory can briefly exceed that as the buffer moves.
+  ## A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
   var data: seq[byte] = @[]
   result.status = readJpegBytes(path, maxBytes, data)
   if result.status == jsOk:
