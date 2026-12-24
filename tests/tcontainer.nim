@@ -1,0 +1,60 @@
+## Guard test: contrib/devcontainer, the container for people who use this repository, keeps up with
+## CI. It fails when the Dockerfile's Nim or nph differs from ci.yml's, when CI installs a system
+## package the Dockerfile lacks (a line of ci.yml that ends in `# container: not needed` is left out:
+## a job the container does not do), or when a README no longer names what is there. CI's job
+## `container` proves that the image builds and that the suite passes in it.
+##
+## Seen to fail: the Dockerfile's `ARG NIM_VERSION` changed by hand ("ci.yml uses Nim 2.4.2, the
+## Dockerfile 2.4.0").
+
+import std/[os, strutils]
+
+proc installed(text: string): seq[string] =
+  ## The packages of every `apt-get install` in `text`, continuation lines included.
+  for line in text.replace("\\\n", " ").splitLines:
+    if "# container: not needed" in line:
+      continue
+    for command in line.split("&&"):
+      let at = command.find("apt-get install")
+      if at >= 0:
+        for word in command[at + "apt-get install".len .. ^1].splitWhitespace:
+          if not word.startsWith("-"):
+            result.add word
+
+proc main() =
+  let root = currentSourcePath().parentDir.parentDir
+  let folder = root / "contrib" / "devcontainer"
+  let dockerfile = readFile(folder / "Dockerfile")
+  let ci = readFile(root / ".github" / "workflows" / "ci.yml")
+
+  var nim, nph = ""
+  for line in dockerfile.splitLines:
+    if line.startsWith("ARG NIM_VERSION="):
+      nim = line.split('=')[1].strip
+    elif line.startsWith("ARG NPH_VERSION="):
+      nph = line.split('=')[1].strip
+  doAssert nim.len > 0, "the Dockerfile has no ARG NIM_VERSION"
+  doAssert nph.len > 0, "the Dockerfile has no ARG NPH_VERSION"
+  doAssert "nph/releases/download/v" & nph & "/" in ci,
+    "ci.yml does not use nph " & nph & ", the Dockerfile does"
+  var seen = 0
+  for line in ci.splitLines:
+    let at = line.find("nim-version:")
+    if at >= 0:
+      let version =
+        line[at + "nim-version:".len .. ^1].strip(chars = {' ', '\'', '"', '}'})
+      doAssert version == nim, "ci.yml uses Nim " & version & ", the Dockerfile " & nim
+      inc seen
+  doAssert seen > 0, "ci.yml names no nim-version"
+
+  let there = dockerfile.installed
+  for package in ci.installed:
+    doAssert package in there, "CI installs " & package & ", the Dockerfile does not"
+
+  doAssert nim in readFile(folder / "README.md"),
+    "contrib/devcontainer/README.md does not name Nim " & nim
+  doAssert "contrib/devcontainer" in readFile(root / "README.md"),
+    "README.md does not tell of contrib/devcontainer"
+  doAssert "contrib/devcontainer" in ci, "CI does not build contrib/devcontainer"
+
+main()
