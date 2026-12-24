@@ -2,11 +2,12 @@
 ## Seen to fail with the open/read skipped, the byte cap or EOF checks removed,
 ## the default options changed, or the decoder's status or pixels dropped;
 ## the empty `pixels` of a refused picture left as it was or only shortened to
-## length 0.
+## length 0; `close(file)` removed; a FIFO read with one `read` call per chunk.
 
 import std/[assertions, os, strutils, tempfiles]
 when defined(posix):
-  from std/posix import access, F_OK
+  from std/posix import access, mkfifo, F_OK
+  import std/[osproc, streams]
 
 import nimJPEGio
 
@@ -40,6 +41,41 @@ proc checkDecode(
   else:
     doAssert (picture.width, picture.height, picture.channels) == (0, 0, 0),
       label & " empty output dimensions"
+
+when defined(posix):
+  const Feeder = "feed"
+
+  proc feed(source, fifo: string) =
+    ## Writes `source` into `fifo` a few bytes at a time, pausing so that the
+    ## reader meets a partly filled pipe.
+    let pipe = newFileStream(fifo, fmWrite)
+    let data = readFile(source)
+    for start in countup(0, data.high, 97):
+      pipe.write(data[start .. min(start + 96, data.high)])
+      pipe.flush()
+      sleep(1)
+    pipe.close()
+
+  proc checkPipe(dir: string) =
+    let fifo = dir / "fifo.jpg"
+    doAssert mkfifo(fifo.cstring, 0o600) == 0, "mkfifo"
+    # a child process can be stopped if the reader never takes all it writes
+    let child = startProcess(
+      getAppFilename(), args = [Feeder, Camera, fifo], options = {poParentStreams}
+    )
+    try:
+      doAssert readJpeg(fifo) == readJpeg(Camera), "a pipe in small pieces"
+      doAssert child.waitForExit(10_000) == 0, "the pipe's writer failed"
+    finally:
+      if child.running:
+        child.terminate()
+      discard child.waitForExit()
+      child.close()
+
+when defined(posix):
+  if paramCount() == 3 and paramStr(1) == Feeder:
+    feed(paramStr(2), paramStr(3))
+    quit()
 
 block fixtures:
   let cameraPicture = readJpeg(Camera)
@@ -83,6 +119,22 @@ proc checkRefusedPixels(dir: string) =
     doAssert refused.pixels.len == 0 and refused.width == 0, "no pixels"
     doAssert refused.pixels.capacity == 0,
       "a refused picture keeps " & $refused.pixels.capacity & " bytes"
+
+when defined(linux):
+  proc openHandles(): int =
+    for _ in walkDir("/proc/self/fd"):
+      inc result
+
+  proc checkHandles() =
+    let before = openHandles()
+    doAssert readJpeg(Grey).status == jsOk, "sound read"
+    doAssert openHandles() == before, "a sound read leaves a file open"
+    doAssert readJpeg(Grey, maxBytes = 1).status == jsTooLarge, "too large read"
+    doAssert openHandles() == before, "a too large read leaves a file open"
+    # opens, then fails on the first read: nothing is mapped at address 0
+    doAssertRaises IOError:
+      discard readJpeg("/proc/self/mem")
+    doAssert openHandles() == before, "a failed read leaves a file open"
 
 proc checkFiles(dir: string) =
   doAssertRaises IOError:
@@ -140,6 +192,10 @@ proc checkAll() =
   try:
     checkFiles(dir)
     checkRefusedPixels(dir)
+    when defined(posix):
+      checkPipe(dir)
+    when defined(linux):
+      checkHandles()
   finally:
     removeDir(dir)
 
