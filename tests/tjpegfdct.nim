@@ -3,7 +3,10 @@
 ## before dividing it back out overflowed with -d:jpegChecked. Dropping the
 ## sign broke the DC bound and swapping adjacent outputs broke the AC bound.
 ## Replacing F1501 with F1175 failed the cosine comparison. Columns first
-## changed the impulse rounding. Rounding the reciprocal down failed at Q=23.
+## changed the impulse rounding. Rounding the reciprocal down failed at Q=6,
+## c=-8184. Removing the checked coefficient assertion accepted -8193.
+## Duplicating Zigzag's last index failed the compile-time permutation check.
+## With that check removed, the duplicate broke the first round-trip sample.
 ## Reading coefficients in scan order broke the first round-trip sample.
 
 import std/[algorithm, assertions, math, random]
@@ -84,8 +87,9 @@ proc checkAccuracy() =
   doAssert impulse[1] == 2 and impulse[8] == 1, "row pass rounding"
 
 proc checkDivision() =
-  # Test 64 different steps in one call so a step addressed in zigzag
-  # order instead of natural order also disagrees with the reference.
+  # Each slot visits the full coefficient range. Vary both the step and the
+  # coefficient across slots to catch a permutation at either input.
+  const limit = 8192
   var
     table: array[64, byte]
     data: Block
@@ -94,14 +98,27 @@ proc checkDivision() =
     for i in 0 ..< 64:
       table[i] = byte(min(first + i, 255))
     let q = initQuantiser(table)
-    for c in -8192 .. 8192:
-      data.fill(int32(c))
+    for start in 0 .. 2 * limit:
+      for i in 0 ..< data.len:
+        data[i] = int32((start + i) mod (2 * limit + 1) - limit)
       q.quantise(data, coded)
       for k, i in Zigzag:
         let
+          c = int(data[i])
           step = int(table[i])
           expected = (c + sgn(c) * 4 * step) div (8 * step)
         doAssert coded[k] == expected, "division at Q=" & $step & ", c=" & $c
+
+when defined(jpegChecked):
+  proc checkCoefficientBounds() =
+    let q = initQuantiser(unitTable())
+    var
+      data: Block
+      coded: array[64, int16]
+    for c in [-8193'i32, 8193'i32, low(int32), high(int32)]:
+      data[Zigzag[^1]] = c
+      doAssertRaises(AssertionDefect):
+        q.quantise(data, coded)
 
 proc checkRoundTrip() =
   let q = initQuantiser(unitTable())
@@ -131,6 +148,8 @@ proc main*() =
   checkExtremes()
   checkAccuracy()
   checkDivision()
+  when defined(jpegChecked):
+    checkCoefficientBounds()
   checkRoundTrip()
 
 when isMainModule:
