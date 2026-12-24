@@ -12,8 +12,13 @@
 ## Disabling the comment cut counted the comment words and `git` in the clang case below.
 ## Joining continuations before dropping a `#` line returned no packages for the continued
 ## RUN below (`@[]`, expected `@["clang", "git"]`).
+## Removing the Git configuration or moving it below USER fails the Dockerfile order check.
 
 import std/[os, strutils]
+
+proc page(path: string): string =
+  ## Reads the file with LF line endings even in a CRLF checkout.
+  readFile(path).replace("\r\n", "\n")
 
 proc installed(text: string): seq[string] =
   ## The packages of every `apt-get install` and `apt install` in `text`, with options before or
@@ -66,8 +71,14 @@ block aptPackages:
 proc main() =
   let root = currentSourcePath().parentDir.parentDir
   let folder = root / "contrib" / "devcontainer"
-  let dockerfile = readFile(folder / "Dockerfile")
-  let ci = readFile(root / ".github" / "workflows" / "ci.yml")
+  let dockerfile = page(folder / "Dockerfile")
+  let ci = page(root / ".github" / "workflows" / "ci.yml")
+
+  let gitConfig =
+    dockerfile.find("\nRUN git config --system --add safe.directory '*'\n")
+  let user = dockerfile.find("\nUSER ")
+  doAssert gitConfig >= 0 and gitConfig < user,
+    "Dockerfile must set Git safe.directory before USER"
 
   var nim, nph = ""
   for line in dockerfile.splitLines:
