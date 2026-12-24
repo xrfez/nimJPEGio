@@ -332,15 +332,13 @@ proc reset(d: var JpegDecoder, tables: JpegTables, opts: JpegOptions) =
   d.peeking = false
   d.inverted = false
 
-proc decodeFrame(
+proc decodeImpl(
     d: var JpegDecoder,
     data: openArray[byte],
     tables: JpegTables,
     dst: var openArray[byte],
     opts: JpegOptions,
-    reduced: static bool,
 ): JpegResult =
-  privateAccess(JpegDecoder)
   reset(d, tables, opts)
   if data.len < 2 or data[0] != 0xFF or data[1] != 0xD8:
     result.status = jsNotJpeg
@@ -368,7 +366,7 @@ proc decodeFrame(
           if d.info.progressive:
             runProgScan(d, data)
           else:
-            runScan(d, data, reduced)
+            runScan(d, data)
       if status != jsOk or allDone(d):
         running = false
   result.info = d.info
@@ -376,7 +374,7 @@ proc decodeFrame(
     result.mcusTotal = d.mcusX * d.mcusY
   if d.started:
     if d.info.progressive:
-      finishProgressive(d, reduced)
+      finishProgressive(d)
     if d.info.progressive:
       d.info.incomplete = not progressiveComplete(d)
       result.info.incomplete = d.info.incomplete
@@ -392,18 +390,6 @@ proc decodeFrame(
     if status == jsOk and result.mcus != result.mcusTotal:
       status = jsDamaged
   result.status = status
-
-proc decodeImpl(
-    d: var JpegDecoder,
-    data: openArray[byte],
-    tables: JpegTables,
-    dst: var openArray[byte],
-    opts: JpegOptions,
-): JpegResult =
-  if opts.scale == jscFull:
-    result = decodeFrame(d, data, tables, dst, opts, false)
-  else:
-    result = decodeFrame(d, data, tables, dst, opts, true)
 
 proc decodeJpeg*(
     dec: var JpegDecoder,
