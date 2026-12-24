@@ -146,9 +146,6 @@ proc decodeLocal(
     result.frame.expected.incl exArithmetic
   of jsLossless:
     result.frame.expected.incl exLossless
-  of jsDamaged, jsTruncated, jsNotJpeg, jsBadMarker, jsBadFrame, jsBadTable,
-      jsMissingTable, jsBadScan, jsNoScan, jsNoFrame, jsBadSampling:
-    result.frame.expected.incl exDamaged
   else:
     discard
 
@@ -239,7 +236,9 @@ proc readReply*(output: string, code: int): Reply =
             # After a warning, the last line is the error that ended the decode.
             last = text
   except ValueError as error:
-    return Reply(exitCode: code, diagnostic: error.msg)
+    # Not `return Reply(...)`: that leaks the strings already read (Nim 2.4.2).
+    result = Reply(exitCode: code, diagnostic: error.msg)
+    last = ""
   if code != 0:
     result.lastDiagnostic = last
 
@@ -341,7 +340,9 @@ proc printFile(summary: var Summary, path: string, replies: openArray[Reply]) =
     let kind = reply.outcome()
     inc summary.byScale[JpegScale(scale)][kind]
     expected = expected + reply.ours.frame.expected
-    if reply.receivedReference and reply.diagnostic.len != 0:
+    # libjpeg's word, not ours: a sound file that we call damaged is a fault of ours.
+    let refused = reply.exitCode == 1 and reply.ours.frame.expected == {}
+    if refused or reply.receivedReference and reply.diagnostic.len != 0:
       expected.incl exDamaged
     if kind != coEqual:
       details.add reply.replyText(kind, scale)
