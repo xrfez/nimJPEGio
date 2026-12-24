@@ -1,0 +1,295 @@
+## Metadata round trips and refusals through both encoders and both tables writers.
+## Seen to fail when metadata was ignored, when the marker order changed, and
+## with each density, segment, shared-table and output-size check bypassed.
+## Appending the grown destination as metadata corrupted the aliased output.
+
+import std/[assertions, importutils, math]
+import nimJPEGio
+import nimJPEGio/bitwriter
+import nimJPEGio/encoder {.all.}
+from nimJPEGio/segments import nil
+
+const
+  Models =
+    [(jlGrey, jcGrey, 1), (jlRgb, jcYCbCr, 3), (jlRgb, jcRgb, 3), (jlCmyk, jcCmyk, 4)]
+  Prefix = @[0x12'u8, 0x34, 0x56]
+  Soi = @[0xFF'u8, 0xD8]
+  Exif = [
+    0x49'u8, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0,
+    0, 0,
+  ]
+  Xmp = [byte('<'), byte('x'), byte('/'), byte('>')]
+  Comment = [byte('h'), byte('i'), 0xFF]
+  Extra = [1'u8, 0xFF, 0xDA]
+
+proc samples(count: int): seq[byte] =
+  result = newSeq[byte](count)
+  for i in 0 ..< count:
+    result[i] = byte(i mod 251)
+
+proc encode(
+    enc: var JpegEncoder,
+    reuse: bool,
+    pixels: openArray[byte],
+    dst: var seq[byte],
+    opts: JpegEncodeOptions,
+): JpegStatus =
+  if reuse:
+    result = enc.encodeJpeg(pixels, 8, 8, dst, opts)
+  else:
+    result = encodeJpeg(pixels, 8, 8, dst, opts)
+
+proc checkTables(opts: JpegEncodeOptions, wanted: JpegStatus, label: string) =
+  for initial in [newSeq[byte](), Prefix]:
+    var baseline = initial
+    let plain = JpegEncodeOptions(layout: opts.layout, colour: opts.colour)
+    doAssert writeJpegTables(plain, baseline) == jsOk, "reference tables"
+    for internal in [false, true]:
+      var dst = initial
+      let status =
+        if internal:
+          segments.writeJpegTables(opts, dst)
+        else:
+          writeJpegTables(opts, dst)
+      doAssert status == wanted, label & " tables status: " & $status
+      let expected = if wanted == jsOk: baseline else: initial
+      doAssert dst == expected, label & " tables bytes"
+
+proc refused(opts: JpegEncodeOptions, channels: int, label: string) =
+  privateAccess(JpegEncoder)
+  var enc: JpegEncoder
+  let pixels = samples(64 * channels)
+  for reuse in [false, true]:
+    for initial in [newSeq[byte](), Prefix]:
+      var dst = initial
+      let status = enc.encode(reuse, pixels, dst, opts)
+      doAssert status == jsBadMetadata, label & " encoder status: " & $status
+      doAssert dst == initial, label & " refused write changed dst"
+  for row in enc.rows:
+    doAssert row.len == 0, label & " refused write prepared pixel rows"
+  checkTables(opts, jsBadMetadata, label)
+
+block densities:
+  for (layout, colour, channels) in Models[0 .. 1]:
+    var enc: JpegEncoder
+    let pixels = samples(64 * channels)
+    let cases = [
+      (JpegDensity(x: 1, y: 1), 1.0, 1.0),
+      (JpegDensity(x: 72, y: 72, unit: juInch), 72.0, 72.0),
+      (JpegDensity(x: 300, y: 300, unit: juInch), 300.0, 300.0),
+      (JpegDensity(x: 118, y: 100, unit: juCm), 118.0, 100.0),
+      (JpegDensity(x: 72.49, y: 72.5, unit: juInch), 72.0, 73.0),
+      (JpegDensity(x: 0.5, y: 65_535.4), 1.0, 65_535.0),
+    ]
+    for (density, x, y) in cases:
+      let opts = JpegEncodeOptions(layout: layout, colour: colour, density: density)
+      let expected = JpegDensity(x: x, y: y, unit: density.unit)
+      for reuse in [false, true]:
+        var dst: seq[byte]
+        let label = $density & " " & $colour
+        doAssert enc.encode(reuse, pixels, dst, opts) == jsOk, label & " write"
+        let header = peekJpeg(dst)
+        doAssert header.status == jsOk and header.info.jfif, label & " JFIF"
+        doAssert header.info.density == expected, label & " density readback"
+      checkTables(opts, jsOk, $density)
+
+  for value in [0.4, 0.0, -1.0, 65_535.5, 65_535.6, 65_536.0, Inf, NegInf, NaN]:
+    for (axis, density) in [
+      ("x", JpegDensity(x: value, y: 1)), ("y", JpegDensity(x: 1, y: value))
+    ]:
+      refused(JpegEncodeOptions(density: density), 3, "density " & axis & " " & $value)
+  refused(
+    JpegEncodeOptions(density: JpegDensity(x: 1, y: 1, unit: juUnknown)),
+    3,
+    "unknown density unit",
+  )
+
+block unsupportedDensity:
+  for (layout, colour, channels) in Models:
+    for shared in [false, true]:
+      if shared or colour in {jcRgb, jcCmyk}:
+        for density in [
+          JpegDensity(x: 72, y: 72, unit: juInch),
+          JpegDensity(x: 1, y: 1, unit: juCm),
+          JpegDensity(x: 1.1, y: 1),
+        ]:
+          let opts = JpegEncodeOptions(
+            layout: layout, colour: colour, sharedTables: shared, density: density
+          )
+          refused(
+            opts, channels, "density unavailable for " & $colour & " shared=" & $shared
+          )
+
+proc decoded(data: seq[byte]): seq[byte] =
+  let opts = JpegOptions()
+  let header = peekJpeg(data, opts)
+  doAssert header.status == jsOk, "peek for pixel comparison"
+  result = newSeq[byte](outputSize(header.info, opts))
+  let reply = decodeJpeg(data, result, opts)
+  doAssert reply.status == jsOk and reply.written == result.len,
+    "decode for pixel comparison"
+
+proc checkHeaders(
+    data, metadata, profile: seq[byte], colour: JpegColour, expected: JpegDensity
+) =
+  let
+    header = peekJpeg(data)
+    jfif = colour in {jcGrey, jcYCbCr}
+    first = if jfif: jkJfif else: jkAdobe
+  doAssert header.status == jsOk and header.info.colour == colour,
+    "metadata header model"
+  doAssert header.info.jfif == jfif and header.info.adobe == not jfif,
+    "metadata model marker"
+  doAssert header.info.density == expected, "metadata header density"
+  doAssert header.info.exif == jeRead and header.info.orientation == 6 and
+    header.info.icc and header.info.xmp, "metadata header facts"
+  doAssert data[0 .. 1] == Soi, "SOI before metadata"
+  var
+    joined: seq[byte]
+    kinds: seq[JpegSegmentKind]
+    endOfModel = 0
+    chunks = 0
+  for s in jpegSegments(data):
+    kinds.add s.kind
+    case s.kind
+    of jkJfif, jkAdobe:
+      doAssert s.whole.a == Soi.len, "model marker immediately after SOI"
+      endOfModel = s.whole.b + 1
+    of jkExif:
+      doAssert data[s.body] == @Exif, "Exif segment bytes"
+    of jkXmp:
+      doAssert data[s.body] == @Xmp, "XMP segment bytes"
+    of jkComment:
+      doAssert data[s.body] == @Comment, "comment segment bytes"
+    of jkIcc:
+      inc chunks
+    of jkOther, jkXmpExtended:
+      if s.marker == 0xEF:
+        doAssert data[s.body] == @Extra, "custom APP segment bytes"
+      elif s.marker == 0xDB:
+        doAssert s.whole.a == endOfModel + metadata.len, "first DQT after all metadata"
+        break
+  var expectedKinds = @[first, jkExif, jkXmp, jkIcc]
+  if profile.len == 65_520:
+    expectedKinds.add jkIcc
+  expectedKinds.add [jkComment, jkOther, jkOther]
+  doAssert kinds == expectedKinds and chunks == (profile.len + 65_518) div 65_519,
+    "metadata marker order and ICC chunk count"
+  doAssert data[endOfModel ..< endOfModel + metadata.len] == metadata,
+    "metadata wire bytes"
+  doAssert readIccProfile(data, joined) == jsOk and joined == profile, "ICC readback"
+
+block metadata:
+  var enc: JpegEncoder
+  for (layout, colour, channels) in Models:
+    let
+      pixels = samples(64 * channels)
+      jfif = colour in {jcGrey, jcYCbCr}
+      plain = JpegEncodeOptions(layout: layout, colour: colour)
+    var bare: seq[byte]
+    doAssert encodeJpeg(pixels, 8, 8, bare, plain) == jsOk, "unadorned JPEG"
+    for size in [65_519, 65_520]:
+      let profile = samples(size)
+      var opts = plain
+      if jfif:
+        opts.density = JpegDensity(x: 300, y: 72, unit: juInch)
+      doAssert addExif(opts.segments, Exif) == jsOk, "build Exif"
+      doAssert addXmp(opts.segments, Xmp) == jsOk, "build XMP"
+      doAssert addIccProfile(opts.segments, profile) == jsOk, "build ICC"
+      doAssert addComment(opts.segments, Comment) == jsOk, "build COM"
+      doAssert addSegment(opts.segments, 0xEF, Extra) == jsOk, "build APP15"
+      let expected =
+        if jfif:
+          opts.density
+        else:
+          JpegDensity()
+      for reuse in [false, true]:
+        for initial in [newSeq[byte](), Prefix]:
+          var dst = initial
+          doAssert enc.encode(reuse, pixels, dst, opts) == jsOk, "metadata write"
+          doAssert dst[0 ..< initial.len] == initial, "metadata append prefix"
+          let image = dst[initial.len .. ^1]
+          checkHeaders(image, opts.segments, profile, colour, expected)
+          doAssert decoded(image) == decoded(bare), "metadata changed decoded pixels"
+      checkTables(opts, jsOk, "complete-stream options")
+
+block sharedTables:
+  var enc: JpegEncoder
+  for (layout, colour, channels) in Models:
+    let pixels = samples(64 * channels)
+    var opts = JpegEncodeOptions(layout: layout, colour: colour, sharedTables: true)
+    for reuse in [false, true]:
+      var dst = Prefix
+      doAssert enc.encode(reuse, pixels, dst, opts) == jsOk,
+        "empty abbreviated metadata"
+      doAssert dst[0 ..< Prefix.len] == Prefix, "abbreviated append prefix"
+      var count = 0
+      for s in jpegSegments(dst.toOpenArray(Prefix.len, dst.high)):
+        inc count
+        doAssert s.marker notin 0xE0 .. 0xEF and s.marker notin [0xDB, 0xFE],
+          "abbreviated image marker"
+      doAssert count > 0, "abbreviated headers"
+    checkTables(opts, jsOk, "abbreviated options")
+    doAssert addComment(opts.segments, Comment) == jsOk, "build one comment"
+    refused(opts, channels, "shared segments " & $colour)
+    opts.sharedTables = false
+    for reuse in [false, true]:
+      var dst: seq[byte]
+      doAssert enc.encode(reuse, pixels, dst, opts) == jsOk, "single segment write"
+      var kinds: seq[JpegSegmentKind]
+      for s in jpegSegments(dst):
+        if s.kind != jkOther:
+          kinds.add s.kind
+      let first = if colour in {jcGrey, jcYCbCr}: jkJfif else: jkAdobe
+      doAssert kinds == @[first, jkComment], "single segment readback"
+    checkTables(opts, jsOk, "one valid segment")
+
+block badSegments:
+  for (label, raw) in [
+    ("cut", @[0xFF'u8, 0xFE, 0, 4, 0x41]),
+    ("JFIF", @[0xFF'u8, 0xE0, 0, 7, 74, 70, 73, 70, 0]),
+    ("Adobe", @[0xFF'u8, 0xEE, 0, 7, 65, 100, 111, 98, 101]),
+    ("DQT", @[0xFF'u8, 0xDB, 0, 3, 0x41]),
+  ]:
+    for (layout, colour, channels) in Models:
+      var opts = JpegEncodeOptions(layout: layout, colour: colour)
+      doAssert addComment(opts.segments, Comment) == jsOk,
+        "valid segment before " & label
+      opts.segments.add raw
+      refused(opts, channels, label)
+
+block segmentsAsDestination:
+  var enc: JpegEncoder
+  let pixels = samples(64)
+  for reuse in [false, true]:
+    var opts = JpegEncodeOptions(layout: jlGrey)
+    doAssert addComment(opts.segments, Comment) == jsOk, "build destination prefix"
+    let original = opts.segments
+    doAssert enc.encode(reuse, pixels, opts.segments, opts) == jsOk,
+      "write into segments"
+    doAssert opts.segments[0 ..< original.len] == original,
+      "segments destination prefix"
+    let image = opts.segments[original.len .. ^1]
+    doAssert peekJpeg(image).status == jsOk, "segments destination JPEG"
+    var count = 0
+    for segment in jpegSegments(image):
+      if segment.kind == jkComment:
+        inc count
+        doAssert image[segment.whole] == original, "segments destination comment"
+    doAssert count == 1, "segments destination comment count"
+
+block outputSize:
+  const
+    Side = 128
+    Reserve = (Side div 8) * (Side div 8) * BlockReserve + 2048
+  var
+    p: EncodePlan
+    opts = JpegEncodeOptions(layout: jlGrey)
+  doAssert addComment(opts.segments, Comment) == jsOk, "build size-limit metadata"
+  let prefix = high(int) - Reserve - opts.segments.len
+  doAssert planEncoding(opts, Side, Side, Side * Side, prefix, p) == jsOk,
+    "metadata fits remaining output capacity"
+  doAssert planEncoding(opts, Side, Side, Side * Side, prefix + 1, p) == jsTooLarge,
+    "metadata exceeds remaining output capacity"
+  doAssert planEncoding(opts, Side, Side, Side * Side, high(int), p) == jsTooLarge,
+    "full destination cannot fit metadata"

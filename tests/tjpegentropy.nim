@@ -7,7 +7,7 @@
 ## padded blocks in a non-interleaved scan.
 
 import std/[assertions, importutils, random]
-import nimJPEGio
+import nimJPEGio except addSegment
 import nimJPEGio/[bitwriter, huffcode, scanwriter]
 
 type CodeLiteral = tuple[symbol, length, bits: int]

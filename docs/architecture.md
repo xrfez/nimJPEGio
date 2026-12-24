@@ -7,7 +7,8 @@ How the code is laid out and why. Keep it true: change it in the same commit as 
 Internal modules live under `src/nimJPEGio/`. The imports below list internal modules.
 
 - `src/nimJPEGio.nim` holds the public module documentation and re-exports the API.
-  Imports `decoder`, `encoder`, `files`, `markers`, `metadata`, `orient`, `segmentwalk`, and `types`.
+  Imports `decoder`, `encoder`, `files`, `markers`, `metadata`, `orient`,
+  `segmentbuild`, `segmentwalk`, and `types`.
 - `types` defines the API data types, encoder options, shared decoder state, and the status
   helpers `describe` and `ok`. Construct settings with `JpegOptions()` or
   `JpegEncodeOptions()` to initialize their defaults. A bare `var dec: JpegDecoder`
@@ -22,7 +23,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   `jpegSegments` iterator, which yields byte ranges in the input. Imports `tables` and `types`.
 - `segmentbuild` is shared by the reader and writer layers. Its `addSegment`, `addExif`,
   `addXmp`, `addIccProfile` and `addComment` routines append whole APPn or COM segments
-  in call order and leave the destination unchanged on failure. Exif accepts up to 65,527
+  to `JpegEncodeOptions.segments` in call order and leave the destination unchanged on
+  failure. Exif accepts up to 65,527
   TIFF bytes and XMP up to 65,502 packet bytes. ICC requires a nonempty profile and can
   split it into as many as 255 chunks of up to 65,519 profile bytes. `validateSegments`
   checks that the supplied bytes are consecutive complete APPn or COM segments and
@@ -58,16 +60,20 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `downsampling` averages horizontal pairs or 2x2 boxes of padded chroma samples. It has no decoder imports.
 - `fdct` transforms level-shifted 8x8 blocks into natural-order coefficients scaled by eight. Imports `dctconsts`.
 - `quant` holds the Annex K quantisation tables, scales them to libjpeg quality, and uses precomputed reciprocals to quantise these coefficients in zigzag order, rounding ties away from zero. Imports `tables`.
-- `encoder` checks the image geometry and input span, fills component rows, transforms
+- `encoder` checks metadata, image geometry and input span, fills component rows, transforms
   visible blocks and writes a baseline scan. The default path counts symbols
   before writing. Standard tables skip this pass. Stored RGB and CMYK use full-size
   components, letter IDs and table slot zero throughout. Complete streams use
-  JFIF for grey and YCbCr and Adobe transform 0 for RGB and CMYK. With shared
-  tables the image omits APP markers and quantisation tables and carries only
-  picture-specific Huffman tables. Automatic CMYK inversion follows the Adobe marker.
+  JFIF with rounded density for grey and YCbCr and Adobe transform 0 for RGB and CMYK.
+  The caller's segments follow that marker before DQT. With shared tables the image
+  requires default density and empty segments, omits APP markers and quantisation
+  tables, and carries only picture-specific Huffman tables. Automatic CMYK inversion
+  follows the Adobe marker.
   Imports `bitwriter`, `downsampling`, `fdct`,
   `huffcode`, `input`, `quant`, `scanwriter`, `segments` and `types`.
-- `segments` writes baseline JPEG headers and tables-only streams. Imports `huffcode`, `quant`, `scanwriter`, `tables`, and `types`.
+- `segments` checks metadata options for both writers and writes baseline JPEG headers
+  and tables-only streams. Imports `huffcode`, `quant`, `scanwriter`, `segmentbuild`,
+  `tables`, and `types`.
 - `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
 - `reducedidct` transforms an 8x8 block of dequantised coefficients directly into 4x4, 2x2 or 1x1 samples. It has no decoder imports.
 - `blocks` reads sequential and progressive coefficients from the entropy stream. Imports `bitreader`, `tables`, and `types`.
@@ -158,6 +164,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   identifiers and slice offsets, and reconstruction of fixture streams.
 - `tests/tjpegmetabuild.nim` checks append order, size and marker limits, metadata readback,
   and rejection of malformed segment framing.
+- `tests/tjpegmetawrite.nim` checks JFIF density and metadata readback, marker order,
+  unchanged pixels, and refusals through the image and tables writers.
 - `tests/tjpegparity.nim` compares 1,500 streams with `tests/data/jpeg/parity.txt`
   to catch changes in decode status, image metadata or output bytes.
 - `tests/tfuzzjpeg.nim` checks that decoder internals stay private. It runs generated

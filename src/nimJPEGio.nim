@@ -19,6 +19,10 @@
 ## A different quality gives wrong colours that no status reports.
 ## Such streams omit APP markers and the shared tables.
 ## `jcYcck` returns `jsBadColour` from both writer calls.
+## Set `opts.density` for grey and YCbCr JFIF density and build metadata directly
+## in `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile` or
+## `addComment`. The encoder writes those segments in order after JFIF or Adobe.
+## With `sharedTables`, use the default density and leave `opts.segments` empty.
 ##
 ## What is decoded
 ## ===============
@@ -161,7 +165,9 @@
 ## in a physical unit, falling back to EXIF density.
 
 import
-  ./nimJPEGio/[decoder, encoder, files, markers, metadata, orient, segmentwalk, types]
+  ./nimJPEGio/[
+    decoder, encoder, files, markers, metadata, orient, segmentbuild, segmentwalk, types
+  ]
 
 export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,
@@ -171,7 +177,8 @@ export
 
 export
   JpegSegmentKind, JpegSegment, jpegSegments, readIccProfile, JpegDensityUnit,
-  JpegDensity, JpegExifState, pixelsPerInch, orientPixels, upright
+  JpegDensity, JpegExifState, pixelsPerInch, orientPixels, upright, addSegment, addExif,
+  addXmp, addIccProfile, addComment
 
 export
   JpegLayout, JpegSubsampling, JpegHuffman, JpegEncodeOptions, JpegEncoder, encodeJpeg,

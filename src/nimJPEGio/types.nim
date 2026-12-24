@@ -104,6 +104,16 @@ type
     jhOptimised ## tables built from the picture's symbol counts
     jhStandard ## the standard tables from T.81 Annex K
 
+  JpegDensityUnit* = enum
+    juNone ## The density ratio gives only the shape of a pixel.
+    juInch ## Pixels per inch.
+    juCm ## Pixels per centimetre.
+    juUnknown ## A unit number the metadata format does not define.
+
+  JpegDensity* = object ## Pixels per unit along the stored image axes.
+    x*, y*: float64 ## Zero if the value is unavailable.
+    unit*: JpegDensityUnit
+
   JpegEncodeOptions* {.requiresInit.} = object
     ## Encode settings. Start with `JpegEncodeOptions()` for RGB input at quality 75.
     layout*: JpegLayout = jlRgb ## the input sample layout
@@ -122,6 +132,15 @@ type
       ## CMYK storage. `jiYes` stores 255 minus ink, `jiNo` stores ink amounts,
       ## and `jiAuto` inverts only when writing the Adobe marker. Grey and RGB(A)
       ## pictures ignore it
+    density*: JpegDensity = JpegDensity(x: 1, y: 1, unit: juNone)
+      ## JFIF density, rounded to whole numbers. Both sides must be finite and
+      ## round to 1..65535, and the unit must be known. Stored RGB, CMYK and
+      ## `sharedTables` require the default (unitless 1 by 1).
+    segments*: seq[byte] = @[]
+      ## Complete APPn and COM segments in file order. Build directly in
+      ## `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile`
+      ## or `addComment`. Malformed segments, JFIF and Adobe are refused.
+      ## `sharedTables` requires an empty sequence.
 
   JpegOutput* = enum
     joStored ## the components as stored: 1, 3 or 4 samples per pixel
@@ -169,16 +188,6 @@ type
       ## subsampled chroma is replicated either way, as libjpeg does.
     maxScans*: int = MaxProgressiveScans
       ## most scans of a progressive stream (`jsBadScan` beyond)
-
-  JpegDensityUnit* = enum
-    juNone ## The density ratio gives only the shape of a pixel.
-    juInch ## Pixels per inch.
-    juCm ## Pixels per centimetre.
-    juUnknown ## A unit number the metadata format does not define.
-
-  JpegDensity* = object ## Pixels per unit along the stored image axes.
-    x*, y*: float64 ## Zero if the value is unavailable.
-    unit*: JpegDensityUnit
 
   JpegExifState* = enum
     jeNone ## No EXIF segment before the first scan.

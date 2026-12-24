@@ -3,6 +3,7 @@
 ## Changed each marker, disabled or forced chroma and Huffman table emission,
 ## bypassed colour refusal, swapped AC tables, and changed sampling and identifiers.
 ## Removing either `requiresInit` pragma let that type's plain declaration compile.
+## Changing the density default changed the options held by a constructed object.
 
 import std/assertions
 import nimJPEGio except writeJpegTables
@@ -115,11 +116,15 @@ const Steps = [
 ]
 
 block optionDefaults:
-  let opts = JpegEncodeOptions()
+  type Holder = object
+    opts: JpegEncodeOptions = JpegEncodeOptions()
+
+  let opts = Holder().opts
   doAssert opts.layout == jlRgb and opts.stride == 0 and opts.quality == 75 and
     opts.colour == jcDefault and opts.subsampling == jss420 and
     opts.huffman == jhOptimised and opts.restartInterval == 0 and not opts.sharedTables and
-    opts.inverted == jiAuto, "writer option defaults"
+    opts.inverted == jiAuto and opts.density == JpegDensity(x: 1, y: 1) and
+    opts.segments.len == 0, "writer option defaults"
   doAssert ord(jsBadSize) == ord(jsBadColour) + 1 and
     describe(jsBadSize) == "invalid dimensions, stride, channels or orientation",
     "size status"

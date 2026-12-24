@@ -29,17 +29,21 @@ type
     padded, lines, mcuRows: int
     restart: uint16
     rgba, adobe, invert: bool
+    density: JfifDensity
 
 func planEncoding(
     opts: JpegEncodeOptions, width, height, available, prefix: int, p: var EncodePlan
 ): JpegStatus =
   let colour = storedColour(opts)
+  var density: JfifDensity
   if colour notin BaselineColours:
     result = jsBadColour
   elif min(width, height) <= 0:
     result = jsBadSize
   elif max(width, height) > 65535:
     result = jsTooLarge
+  elif planMetadata(opts, colour, density) != jsOk:
+    result = jsBadMetadata
   else:
     let
       frame = frameComponents(colour, opts.subsampling)
@@ -60,11 +64,13 @@ func planEncoding(
       workspace =
         blocks * sizeof(QuantizedBlock) + padded * lines * frame.count +
         sizeof(JpegEncoder)
-      # A reserve per block covers stuffing and restarts. All markers fit in 2 KiB.
+      # The block reserve covers stuffing and restarts. Built-in markers fit in 2 KiB.
       output = blocks * BlockReserve + 2048
     if stride < rowBytes:
       result = jsBadSize
-    elif max(workspace, output) > high(int) - prefix:
+    # Subtract metadata from the remaining output capacity to avoid overflowing int.
+    elif workspace > high(int) - prefix or
+        output > high(int) - prefix - opts.segments.len:
       result = jsTooLarge
     # Divide the remaining capacity so even a stride of high(int) cannot overflow.
     elif available < rowBytes or (int64(available) - rowBytes) div stride < height - 1:
@@ -82,6 +88,7 @@ func planEncoding(
         lines: int(lines),
         mcuRows: int(down),
         restart: uint16(clamp(opts.restartInterval, 0, 65535)),
+        density: density,
         rgba: opts.layout == jlRgba,
         adobe: adobe,
         invert:
@@ -225,12 +232,18 @@ proc huffmanTables(enc: var JpegEncoder, p: EncodePlan, mode: JpegHuffman) =
 proc emit(
     enc: JpegEncoder, p: EncodePlan, opts: JpegEncodeOptions, dst: var seq[byte]
 ) =
+  let metadataLen = opts.segments.len
   dst.writeSoi()
   if not opts.sharedTables:
     if p.adobe:
       dst.writeApp14(false)
     else:
-      dst.writeApp0()
+      dst.writeApp0(p.density)
+    if opts.segments.len == metadataLen:
+      dst.add opts.segments
+    else:
+      # When dst is opts.segments, the new headers follow the original metadata.
+      dst.add dst[0 ..< metadataLen]
     for slot in 0 ..< p.tableSlots:
       dst.writeDqt(TableSlot(slot), enc.steps[slot])
   dst.writeSof0(uint16(p.width), uint16(p.height), p.frame)
@@ -272,6 +285,10 @@ proc encodeJpeg*(
   ## `writeJpegTables` from the same options. The tables depend only on quality,
   ## whether the model is YCbCr, and the Huffman choice. A different quality
   ## gives wrong colours that no status reports. Restart markers stay in the image.
+  ## Complete streams write `opts.segments` after JFIF or Adobe and before the
+  ## quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF.
+  ## Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault
+  ## density with stored RGB or CMYK, or metadata incompatible with `sharedTables`.
   ## All pixels are read before `dst` grows, so they may be a view of `dst`.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides
   ## or a nonzero stride shorter than a row, `jsBufferSize` for short input,
@@ -300,8 +317,10 @@ proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
   ## Appends a tables-only stream for images encoded with `sharedTables`.
   ## Quantisation tables are always shared. With `jhStandard` the stream
   ## includes the Huffman tables too. Only YCbCr uses a second table slot.
-  ## Returns `jsBadColour` and leaves `dst` unchanged for unsupported layouts
-  ## or stored colour models.
+  ## Applies the same density and segment rules as `encodeJpeg`. Valid metadata
+  ## options affect only image streams. Returns `jsBadColour` for unsupported
+  ## layouts or stored colour models and `jsBadMetadata` for refused metadata.
+  ## On failure `dst` is unchanged.
   if storedColour(opts) notin BaselineColours:
     result = jsBadColour
   else:
