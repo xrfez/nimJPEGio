@@ -9,10 +9,10 @@ name: CI
 on:
   push:
     branches: [main, devel]
-    paths: ['**', '!**.md']          # a docs-only push does not run it
+    paths: ['**', '!CHANGELOG.md']
   pull_request:
     branches: [main, devel]
-    paths: ['**', '!**.md']
+    paths: ['**', '!CHANGELOG.md']
   workflow_dispatch:                  # the "Run workflow" button / gh workflow run
 
 concurrency:                          # one run per branch at a time; a newer push WAITS (only the

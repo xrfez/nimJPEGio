@@ -4,9 +4,9 @@
 
 const
   MaxProgressiveScans* = 500
-    ## The default of `JpegOptions.maxScans`: the most scans a progressive stream may have
-    ## (libjpeg's default script has 10 for colour and 6 for grey, a script that splits
-    ## the bands and the bits finely a few hundred); the next one is refused with `jsBadScan`.
+    ## The default limit on progressive scans. A scan beyond it returns `jsBadScan`.
+    ## The writer uses 6 scans for grey, 10 for YCbCr, 14 for RGB and 18 for
+    ## CMYK and YCCK.
 
   DefaultMaxSourceBlocks* = 1 shl 22
     ## The default limit on padded source blocks at a reduced scale.
@@ -28,10 +28,10 @@ type Huff* = object ## Index `vals` only below `nvals`, and only when `valid`.
   nvals*: int
 
 type
-  JpegStatus* = enum
+  JpegStatus* = enum ## Outcome of a JPEG or metadata operation.
     jsOk ## the operation succeeded
     jsDamaged ## the scan data is invalid after `JpegResult.mcus` good MCUs
-    jsTruncated ## the data ends before the picture is complete
+    jsTruncated ## the stream ends too soon, for example inside a scan or segment
     jsNotJpeg ## the data does not start with an SOI marker
     jsBadMarker ## a marker, a segment length or an order of segments is invalid
     jsBadFrame ## the frame header is invalid (a zero width, duplicate ids, ...)
@@ -42,11 +42,11 @@ type
       ## (progressive) breaks the scan script rules or is beyond the scan limit
     jsNoScan ## the stream ends before any scan
     jsNoFrame ## the stream ends, or a scan starts, before a frame header
-    jsArithmetic ## arithmetic coding: not supported
+    jsArithmetic ## an arithmetic-coded frame or a DAC marker
     jsLossless ## lossless coding: not supported
-    jsHierarchical ## a hierarchical or differential frame: not supported
+    jsHierarchical ## a differential frame or a DHP or EXP marker
     jsPrecision ## a sample precision other than 8 bits
-    jsDnl ## the frame height is zero (defined by a DNL marker): not supported
+    jsDnl ## a zero frame height or a DNL marker, even with a nonzero frame height
     jsComponents ## a component count other than 1, 3 or 4
     jsBadSampling ## a sampling factor outside 1..4
     jsTooLarge
@@ -60,23 +60,23 @@ type
 
   JpegSegmentKind* = enum
     ## Kind of marker segment, identified by its marker and payload prefix.
-    jkOther
-    jkJfif
-    jkExif
-    jkXmp
-    jkXmpExtended
-    jkIcc
-    jkAdobe
-    jkComment
+    jkOther ## Any marker outside the kinds below, including scan headers.
+    jkJfif ## An APP0 JFIF header.
+    jkExif ## An APP1 EXIF segment.
+    jkXmp ## An APP1 segment with standard XMP.
+    jkXmpExtended ## An APP1 chunk of extended XMP.
+    jkIcc ## An APP2 chunk of an ICC profile.
+    jkAdobe ## An APP14 Adobe segment.
+    jkComment ## A COM segment.
 
   JpegSegment* = object ## Where a marker segment lies in the caller's data.
     marker*: int ## Marker code, such as 0xE1 for APP1 or 0xDA for a scan header.
-    kind*: JpegSegmentKind
+    kind*: JpegSegmentKind ## Kind determined from the marker and payload identifier.
     whole*: Slice[int] ## From the marker's 0xFF through the last byte of the segment.
     body*: Slice[int]
       ## Payload after the identifier, starting at the chunk number for ICC.
 
-  JpegColour* = enum
+  JpegColour* = enum ## Colour model of the stored components.
     jcDefault ## (an option only) use the default rule; never reported in `JpegInfo`
     jcGrey ## one component
     jcYCbCr ## three components, luma and two chroma
@@ -84,8 +84,8 @@ type
     jcCmyk ## four components, cyan magenta yellow black
     jcYcck ## four components, YCbCr of the CMY part and black
 
-  JpegInverted* = enum
-    jiAuto ## inverted when the stream has an Adobe segment (four components)
+  JpegInverted* = enum ## Storage convention for the four components of CMYK or YCCK.
+    jiAuto ## Decode or encode inverted CMYK when an Adobe marker is present.
     jiYes ## the four components are stored as 255 minus the ink
     jiNo ## the four components are ink amounts
 
@@ -100,11 +100,11 @@ type
     jss422 ## half width and full height
     jss444 ## full width and height
 
-  JpegHuffman* = enum
+  JpegHuffman* = enum ## Choice of Huffman tables for baseline encoding.
     jhOptimised ## tables built from the picture's symbol counts
     jhStandard ## the standard tables from T.81 Annex K
 
-  JpegDensityUnit* = enum
+  JpegDensityUnit* = enum ## Unit used for both density axes.
     juNone ## The density ratio gives only the shape of a pixel.
     juInch ## Pixels per inch.
     juCm ## Pixels per centimetre.
@@ -112,7 +112,7 @@ type
 
   JpegDensity* = object ## Pixels per unit along the stored image axes.
     x*, y*: float64 ## Zero if the value is unavailable.
-    unit*: JpegDensityUnit
+    unit*: JpegDensityUnit ## Unit shared by both axes.
 
   JpegEncodeOptions* {.requiresInit.} = object
     ## Encode settings. Start with `JpegEncodeOptions()` for RGB input at quality 75.
@@ -150,6 +150,7 @@ type
       ## JFIF density, rounded to whole numbers. Both sides must be finite and
       ## round to 1..65535, and the unit must be known. Stored RGB, CMYK, YCCK
       ## and `sharedTables` require the default (unitless 1 by 1).
+      ## Store the density of RGB, CMYK and YCCK pictures in EXIF (`addExif`).
     segments*: seq[byte] = @[]
       ## Complete APPn and COM segments in file order. Build directly in
       ## `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile`
@@ -157,12 +158,14 @@ type
       ## JFIF and Adobe are refused.
       ## `sharedTables` requires an empty sequence.
 
-  JpegOutput* = enum
+  JpegOutput* = enum ## Layout of the interleaved samples produced by decoding.
     joStored ## the components as stored: 1, 3 or 4 samples per pixel
     joGrey ## one sample per pixel
     joRgb ## three samples per pixel
     joRgba ## four samples per pixel, the last 255 (`fillAlpha` in filled MCUs)
-    joCmyk ## CMYK from either four-component model, keeping the storage polarity
+    joCmyk
+      ## Four CMYK samples per pixel. Converts YCCK to CMYK and preserves the
+      ## stored inversion convention. Use `joStored` for the stored components.
 
   JpegScale* = enum ## Reduction of each output axis, rounded up.
     jscFull ## Full size.
@@ -204,14 +207,17 @@ type
     maxScans*: int = MaxProgressiveScans
       ## most scans of a progressive stream (`jsBadScan` beyond)
 
-  JpegExifState* = enum
+  JpegExifState* = enum ## State of the first EXIF header before the first scan.
     jeNone ## No EXIF segment before the first scan.
     jeRead
       ## IFD0 read successfully. Unstated values are zero; an unstated unit is
       ## inch, also in a damaged block.
     jeDamaged ## Broken directory or value. Readable facts are still reported.
 
-  JpegInfo* = object ## What the headers say, without decoding the picture.
+  JpegInfo* = object
+    ## What the headers say about the picture. Damage within metadata payloads
+    ## leaves decode status and pixels unchanged when segment lengths are valid
+    ## and the JFIF and Adobe markers that guide colour interpretation are intact.
     width*, height*: int ## the source picture's size in pixels
     components*: int ## 1, 3 or 4
     precision*: int ## bits per sample (8)
@@ -312,9 +318,9 @@ type
     scanned*: bool
 
   JpegDecoder* = object
-    ## Scratch memory for decoding many pictures one after the other (tiles of
-    ## a TIFF): the planes and row buffers are kept and grown as needed, so
-    ## decodes after the first of a size allocate nothing. Use one per thread.
+    ## Reusable workspace for decoding pictures one after the other. It grows
+    ## when a decode needs more capacity, for example for a larger picture or a
+    ## progressive picture after decoding only baseline pictures. Use one per thread.
     tabs: JpegTables
     info: JpegInfo
     opts: JpegOptions = JpegOptions()

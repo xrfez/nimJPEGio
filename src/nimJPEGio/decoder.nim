@@ -94,13 +94,13 @@ proc checkOutput(d: JpegDecoder): JpegStatus =
 
 proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegResult =
   ## Reads through the first scan header without decoding samples. Once the
-  ## frame and output options are accepted, a cut or damaged stream returns
-  ## `jsOk` with the first frame and the marker information read so far,
-  ## including density, orientation, ICC and XMP presence, and restart
-  ## interval. `colour` and `inverted` follow from it, so on a cut
-  ## stream they may differ from a decode of the whole file.
-  ## A progressive stream gives `jsOk` (and `info.progressive`); the kinds that
-  ## are not supported give their own status.
+  ## frame and output options are accepted, the result is `jsOk` with the first
+  ## frame and the marker information read so far, even if the stream is cut or
+  ## a later segment is invalid or unsupported. The result includes density,
+  ## orientation, ICC and XMP presence, and the restart interval. `colour` and
+  ## `inverted` follow from the markers read, so on a cut stream they may differ
+  ## from a decode of the whole file. An accepted progressive frame sets
+  ## `info.progressive`. An unsupported first frame gives its own status.
   ## Checks the frame, limits, output and colour model of `opts` as `decodeJpeg`
   ## does, including the plane, source-block and progressive memory limits.
   ## A frame refused for its size still reports its claimed width, height and
@@ -248,15 +248,26 @@ proc decodeJpeg*(
   ## Decodes the image stream `data`, using `tables` for any table the stream
   ## does not define itself, into `dst` as interleaved 8-bit samples in the
   ## layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must
-  ## hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written). A
-  ## picture that decodes only in part still fills the whole picture area (see
-  ## the module description); `result.written` is 0 when no picture was
-  ## started. The result's `info` is valid from the frame header on. It reports
+  ## hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written).
+  ##
+  ## A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan
+  ## refused after earlier ones) is still written whole and is valid as a picture.
+  ## `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of
+  ## the others is `opts.fill`, and their alpha in `joRgba` is `opts.fillAlpha`.
+  ## A good MCU never depends on data that was not decoded. Its components at
+  ## full size are exact. So is its chroma, except samples whose upsampling
+  ## filter would reach a block that was not decoded: those repeat the edge. In
+  ## a progressive stream an MCU is good once its DC is decoded, so it can be
+  ## coarse. A block that the cut falls inside keeps what earlier scans gave it.
+  ## `result.written` is 0 when no picture was started.
+  ##
+  ## The result's `info` is valid from the frame header on. It reports
   ## marker information at the first scan header, including density and EXIF
   ## orientation. The decoder writes the pixels in the stored orientation.
   ## Apply `orientPixels` to turn them for display.
-  ## `dec` keeps its memory between calls, so decoding many
-  ## pictures of one size allocates only the first time.
+  ## `dec` retains its workspace between calls and allocates when a decode
+  ## needs more capacity, for example for a larger picture or for progressive
+  ## coefficients even when the picture size is unchanged.
   decodeImpl(dec, data, tables, dst, opts)
 
 proc decodeJpeg*(

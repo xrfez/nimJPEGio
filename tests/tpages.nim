@@ -1,0 +1,229 @@
+## Checks Markdown links, reachability from the index, README length, the API
+## reference and the examples.
+## Seen to fail after adding a link to a missing file or heading or adding an
+## unlinked page.
+## Seen to fail after editing the generated reference and misspelling `describe`.
+## The copying example was also checked with its density swap, ICC segment and
+## orientation update removed separately. Removing the `jsAbsent` table row
+## fails the status coverage check.
+## Seen to fail after removing one example's `import nimJPEGio`, marking all
+## guide examples as fragments, and padding the README to 151 lines. A README
+## with 150 newline-terminated lines passes after removing one final line ending.
+
+import std/[assertions, os, osproc, sets, strutils, tables]
+from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
+import nimJPEGio
+import ../tools/apidoc
+
+const ReadmeLines = 150
+
+type Place = enum
+  text ## an ordinary line
+  fence ## the line that opens or closes a code block
+  code ## a line of a block that is no whole Nim example
+  exampleStart ## the opening fence of a whole Nim example
+  example ## a line of a whole Nim example
+
+iterator places(page: string): (Place, string) =
+  ## Each line of `page` with where it stands. A block opens with three or more backticks or
+  ## tildes and closes with at least as many of the same; its first word is the language.
+  var open = ""
+  var inside = text
+  for line in readFile(page).splitLines:
+    let bare = line.strip
+    var mark = ""
+    if bare.startsWith("```") or bare.startsWith("~~~"):
+      mark =
+        bare[0].repeat(bare.len - bare.strip(trailing = false, chars = {bare[0]}).len)
+    let info = bare[mark.len .. ^1].splitWhitespace
+    if open.len == 0 and mark.len > 0:
+      open = mark
+      inside = if info.len == 1 and info[0].toLowerAscii == "nim": example else: code
+      yield (if inside == example: (exampleStart, line)
+      else: (fence, line))
+    elif open.len > 0 and mark.startsWith(open) and info.len == 0:
+      open = ""
+      yield (fence, line)
+    elif open.len > 0:
+      yield (inside, line)
+    else:
+      yield (text, line)
+
+proc links(page: string): seq[string] =
+  ## Where the Markdown links of `page` lead, headings included, code blocks left out.
+  for place, line in page.places:
+    if place != text:
+      continue
+    var at = line.find("](")
+    while at >= 0:
+      let stop = line.find(')', at)
+      if stop < 0:
+        break
+      let target = line[at + 2 ..< stop]
+      if target.len > 0 and ":" notin target:
+        result.add target
+      at = line.find("](", stop)
+
+proc headings(page: string): HashSet[string] =
+  ## The names a repository page gives the headings of `page`: small letters, "-" for a space,
+  ## other marks left out; the second of the same name ends in "-1".
+  var seen: CountTable[string]
+  for place, line in page.places:
+    let title = line.strip(trailing = false, chars = {'#'})
+    if place != text or title.len == line.len or not title.startsWith(" "):
+      continue
+    var name = ""
+    for letter in title.strip.runes:
+      if letter == Rune(' '):
+        name.add '-'
+      elif letter.isAlpha or letter.size > 1 or char(letter) in Digits + {'-', '_'}:
+        name.add $letter.toLower
+    result.incl(
+      if seen[name] == 0:
+        name
+      else:
+        name & "-" & $seen[name]
+    )
+    seen.inc name
+
+proc examples(page: string): string =
+  ## The page's examples as one program; "" without any.
+  var blocks: seq[seq[string]]
+  for place, line in page.places:
+    case place
+    of exampleStart:
+      blocks.add @[]
+    of example:
+      blocks[^1].add line
+    else:
+      discard
+
+  var imports, body: string
+  for lines in blocks:
+    doAssert "import nimJPEGio" in lines,
+      page.extractFilename & " has an example without 'import nimJPEGio'"
+    body.add "\nblock:\n  discard\n"
+    for line in lines:
+      if line.startsWith("import ") or line.startsWith("from "):
+        imports.add line & "\n"
+      else:
+        body.add "  " & line & "\n"
+  if body.len > 0:
+    result = imports & body
+
+proc checkCopiedPicture(dir: string) =
+  let
+    path = dir / "upright.jpg"
+    picture = readJpeg(path)
+  doAssert picture.status == jsOk, "upright.jpg decode"
+  doAssert picture.info.density == JpegDensity(x: 240, y: 300, unit: juInch),
+    "upright.jpg JFIF density"
+  doAssert picture.orientation == 1, "upright.jpg EXIF orientation"
+  let
+    jpeg = readFile(path)
+    expected = readFile(dir / "profile.icc")
+  var profile: seq[byte]
+  doAssert readIccProfile(jpeg.toOpenArrayByte(0, jpeg.high), profile) == jsOk,
+    "upright.jpg ICC profile"
+  doAssert profile == @(expected.toOpenArrayByte(0, expected.high)),
+    "upright.jpg ICC profile bytes"
+
+proc checkStatuses(page: string) =
+  var statuses: set[JpegStatus]
+  for place, line in page.places:
+    if place == text and line.startsWith("| `js"):
+      let name = line.split('|', maxsplit = 2)[1].strip(chars = {' ', '`'})
+      for status in JpegStatus:
+        if name == $status:
+          statuses.incl status
+  for status in JpegStatus:
+    doAssert status in statuses, page.extractFilename & " has no row for " & $status
+
+proc checkLinks(root: string, pages: seq[string]) =
+  let index = root / "docs" / "index.md"
+  for page in pages:
+    for link in page.links:
+      let parts = link.split('#')
+      let target =
+        if parts[0].len == 0:
+          page
+        else:
+          page.parentDir / parts[0]
+      doAssert fileExists(target) or dirExists(target),
+        page.relativePath(root) & " links to " & link & ", which is not there"
+      if parts.len == 2 and target.endsWith(".md"):
+        doAssert parts[1] in target.headings,
+          page.relativePath(root) & " links to " & link & ", a heading that is not there"
+
+  var reached = [index].toHashSet
+  var next = @[index]
+  while next.len > 0:
+    let page = next.pop
+    for link in page.links:
+      let target = normalizedPath(page.parentDir / link.split('#', maxsplit = 1)[0])
+      if target.endsWith(".md") and fileExists(target) and
+          not reached.containsOrIncl(target):
+        next.add target
+  for page in pages[1 .. ^1]:
+    doAssert page in reached,
+      page.relativePath(root) & " cannot be reached from docs/index.md"
+
+  var readme = readFile(pages[0])
+  readme.stripLineEnd()
+  doAssert readme.countLines <= ReadmeLines,
+    "README.md has over " & $ReadmeLines & " lines: move detail to docs/"
+  doAssert "docs/index.md" in pages[0].links, "README.md does not lead to docs/index.md"
+
+proc main*() =
+  let root = currentSourcePath().parentDir.parentDir
+  var pages = @[root / "README.md"]
+  for page in walkDirRec(root / "docs"):
+    if page.endsWith(".md"):
+      pages.add page
+
+  checkLinks(root, pages)
+
+  when not defined(windows): # the compiler words some effects by platform
+    doAssert readFile(root / "docs" / "api.md") == apiText(root),
+      "docs/api.md is out of date: run `nim apidoc`"
+
+  checkStatuses(root / "docs" / "limits.md")
+
+  # The dependencies, as nim.cfg gives them.
+  var paths = @["--path:" & root / "src"]
+  for line in lines(root / "nim.cfg"):
+    if line.startsWith("--path:"):
+      paths.add "--path:" & root / line["--path:".len .. ^1].strip(chars = {'"', ' '})
+
+  let scratch = getTempDir() / "nimJPEGio-pages-" & $getCurrentProcessId()
+  createDir(scratch)
+  defer:
+    removeDir(scratch)
+  for i, page in pages:
+    let run = scratch / "run" & $i
+    let program = page.examples
+    if program.len == 0:
+      doAssert page != root / "docs/guide/getting-started.md",
+        "getting-started.md has no whole examples to write upright.jpg"
+      continue
+    createDir(run)
+    copyFile(root / "tests/data/jpeg/grey_7x5_q75.jpg", run / "picture.jpg")
+    copyFile(root / "tests/data/meta/camera.icc", run / "profile.icc")
+    copyFile(root / "tests/data/meta/camera.jpg", run / "camera.jpg")
+    let file = scratch / "page" & $i & ".nim"
+    writeFile(file, program)
+    let (output, code) = execCmdEx(
+      quoteShellCommand(
+        @[getCurrentCompilerExe(), "r", "--hints:off", "--warnings:off"] & paths &
+          @["--nimcache:" & scratch / "cache" & $i, file]
+      ),
+      workingDir = run,
+    )
+    doAssert code == 0,
+      "the examples of " & page.relativePath(root) & " fail:\n" & output
+    if page == root / "docs/guide/getting-started.md":
+      checkCopiedPicture(run)
+  doAssert examples(root / "README.md").len > 0, "README.md has no example"
+
+when isMainModule:
+  main()
