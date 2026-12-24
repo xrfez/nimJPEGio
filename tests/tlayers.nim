@@ -4,14 +4,18 @@
 ## a module on the same line, and external package origins are invisible to this scan.
 ## Self-checks fail when module classification, include detection, import starts,
 ## import continuation or termination, or forbidden import words are disabled.
+## Removing `decoder` from Readers reports it as unlisted. Moving `files` back
+## to Shared forbids its decoder import. Adding `import ./encoder` to the
+## decoder reports a forbidden module.
 
 import std/[assertions, os, strutils]
 
 const
-  Shared = ["types", "tables", "dctconsts", "segmentwalk", "orient", "files"]
+  Shared = ["types", "tables", "dctconsts", "segmentwalk", "orient"]
   Readers = [
-    "bitreader", "blocks", "colour", "exif", "idct", "layout", "markers", "metadata",
-    "output", "progressive", "reducedidct", "sequential", "upsampling",
+    "bitreader", "blocks", "colour", "decoder", "exif", "files", "idct", "layout",
+    "markers", "metadata", "output", "progressive", "reducedidct", "sequential",
+    "upsampling",
   ]
   #!fmt: off
   Writers = [
@@ -78,6 +82,9 @@ block layerRules:
     "markers",
     "import ./bitreader, ./quant_1, ./input2 # include ./quant\nlet quant = input",
   ).len == 0, "ordinary words treated as imports"
+  let decoderImport = layerError("decoder", "import ./encoder")
+  doAssert decoderImport == "decoder imports forbidden module encoder",
+    "decoder writer import reported as: " & decoderImport
 
 let root = currentSourcePath().parentDir.parentDir
 for file in walkFiles(root / "src" / "nimJPEGio" / "*.nim"):
