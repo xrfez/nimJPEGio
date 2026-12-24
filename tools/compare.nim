@@ -373,7 +373,8 @@ proc compareAll(paths: seq[string], scales: int): Summary =
     # The two short records and libjpeg's diagnostics fit in the pipe until exit.
     replies[i] = readReply(worker.outputStream.readAll(), worker.peekExitCode())
 
-  discard execProcesses(commands, {poStdErrToStdOut}, afterRunEvent = collect)
+  # A large picture can take a gigabyte in a worker, so not one for every processor.
+  discard execProcesses(commands, {poStdErrToStdOut}, n = 4, afterRunEvent = collect)
   for i, path in paths:
     let first = i * scales
     result.printFile(path, replies.toOpenArray(first, first + scales - 1))
