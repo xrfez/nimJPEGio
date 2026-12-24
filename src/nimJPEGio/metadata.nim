@@ -1,4 +1,4 @@
-## Collects metadata spread over header segments. Imports `segmentwalk` and `types`.
+## Reads ICC profiles and copies metadata from JPEG headers. Imports `segmentwalk` and `types`.
 
 import ./[segmentwalk, types]
 
@@ -89,3 +89,55 @@ proc readIccProfile*(
         else:
           for i in 1 .. chunks.count:
             dst.add data.toOpenArray(chunks.data[i].a, chunks.data[i].b)
+
+func copyable(s: JpegSegment, kinds: set[JpegSegmentKind]): bool =
+  result = s.kind in kinds and (s.marker in 0xE0 .. 0xEF or s.marker == 0xFE)
+
+proc copySegments*(
+    data: openArray[byte],
+    segments: var seq[byte],
+    kinds = {jkExif, jkXmp, jkXmpExtended, jkIcc, jkComment},
+    maxBytes = 1 shl 24,
+): JpegStatus =
+  ## Appends the selected metadata segments byte for byte in file order, from
+  ## SOI up to the first scan header or EOI. Selection is limited to APPn
+  ## (0xE0..0xEF) and COM, including when `jkOther` is selected. MPF and C2PA
+  ## (`jkOther`) hold offsets into or a hash of the original file, which become
+  ## invalid in the new file.
+  ##
+  ## Selecting `jkJfif` or `jkAdobe` returns `jsBadMetadata` first because the
+  ## encoder writes its own. Then a missing SOI returns `jsNotJpeg`, and cut
+  ## or damaged headers return `jsTruncated` or `jsBadMarker`. Once the headers
+  ## are whole, `jsTooLarge` takes precedence over `jsOk` if the selected bytes
+  ## exceed `maxBytes` or the destination's representable length. A negative
+  ## limit refuses even an empty selection. Otherwise an empty selection
+  ## returns `jsOk` and appends zero bytes. The byte count includes framing.
+  ##
+  ## On any failure, `segments` is unchanged. `data` must not be a view of `segments`.
+  if kinds * {jkJfif, jkAdobe} != {}:
+    result = jsBadMetadata
+  elif not hasSoi(data):
+    result = jsNotJpeg
+  else:
+    # Validate the headers and count all selected bytes before growing `segments`.
+    var
+      pos = 2
+      copyEnd = pos
+      total = 0
+      scanSeen = false
+    result = jsOk
+    for s in jpegSegments(data):
+      pos = s.whole.b + 1
+      scanSeen = s.marker == 0xDA
+      if copyable(s, kinds):
+        total += s.whole.len
+        copyEnd = pos
+    if not scanSeen:
+      result = earlyEnd(data, pos)
+    if result == jsOk:
+      if total > min(maxBytes, high(int) - segments.len):
+        result = jsTooLarge
+      else:
+        for s in jpegSegments(data.toOpenArray(0, copyEnd - 1)):
+          if copyable(s, kinds):
+            segments.add data.toOpenArray(s.whole.a, s.whole.b)
