@@ -414,7 +414,7 @@ proc main*() =
     doAssert rc.status in {jsTruncated, jsDamaged} and epochTime() - t0 < 1.0,
       $rc.status
 
-  echo "tjpegread: ok"
+  echo "tjpegreadprogressive: ok"
 
 when isMainModule:
   main()

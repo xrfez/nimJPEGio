@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the synthetic JPEG fixtures of tests/tjpegread.nim and what they must decode to.
+"""Writes the synthetic JPEG fixtures of tests/tjpegread*.nim and what they must decode to.
 
 Run it from anywhere: `python3 tests/data/jpeg/make.py` (Pillow 13 needed). Every image is
 made here from formulas and a fixed random seed: no photographs, no private data.
