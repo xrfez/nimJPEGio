@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `peekJpeg` and `decodeJpeg` report JFIF and EXIF density, EXIF orientation,
+  and ICC and XMP presence before the first scan. Use `pixelsPerInch` to get
+  density in inches. Decoding keeps the stored orientation.
+
 ## 0.3.0 (2026-12-24)
 
 - Build and test without installing Nim: a container in `contrib/devcontainer`.

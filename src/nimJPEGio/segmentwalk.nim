@@ -88,7 +88,8 @@ func hasIdentifier(data: openArray[byte], span: SegmentSpan, text: string): bool
         return false
     result = true
 
-func segmentView(data: openArray[byte], span: SegmentSpan): JpegSegment =
+func segmentView*(data: openArray[byte], span: SegmentSpan): JpegSegment =
+  ## Classifies a framed segment and locates the payload past its identifier.
   result = JpegSegment(
     marker: span.marker, whole: span.start ..< span.b, body: span.a ..< span.b
   )

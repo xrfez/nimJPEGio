@@ -1,8 +1,8 @@
 ## `markers` walks segments and reads frame headers and standalone tables.
-## Imports `layout`, `segmentwalk`, `tables` and `types`.
+## Imports `exif`, `layout`, `segmentwalk`, `tables` and `types`.
 
 import std/importutils
-import ./[layout, segmentwalk, tables, types]
+import ./[exif, layout, segmentwalk, tables, types]
 
 {.push raises: [].}
 
@@ -146,8 +146,37 @@ proc finishInfo(d: var JpegDecoder) =
   d.info.colour = defaultColour(d.info)
   d.info.restartInterval = d.ri
 
-proc readSegment(d: var JpegDecoder, data: openArray[byte], m, a, b: int): JpegStatus =
+func readMetadata(info: var JpegInfo, data: openArray[byte], span: SegmentSpan) =
+  let segment = segmentView(data, span)
+  let a = segment.body.a
+  case segment.kind
+  of jkJfif:
+    if segment.body.len >= 9:
+      let unit =
+        case data[a + 2]
+        of 0: juNone
+        of 1: juInch
+        of 2: juCm
+        else: juUnknown
+      info.jfif = true
+      info.density = JpegDensity(
+        x: float64(be16(data, a + 3)), y: float64(be16(data, a + 5)), unit: unit
+      )
+  of jkExif:
+    if info.exif == jeNone:
+      readExif(info, data.toOpenArray(a, segment.body.b))
+  of jkIcc:
+    info.icc = true
+  of jkXmp, jkXmpExtended:
+    info.xmp = true
+  else:
+    discard
+
+proc readSegment(
+    d: var JpegDecoder, data: openArray[byte], span: SegmentSpan
+): JpegStatus =
   ## Interprets a framed segment. `d.sosB` is 0 until the first scan header.
+  let (m, a, b) = (span.marker, span.a, span.b)
   result = jsOk
   case m
   of 0xC4, 0xDB:
@@ -163,10 +192,9 @@ proc readSegment(d: var JpegDecoder, data: openArray[byte], m, a, b: int): JpegS
     else:
       # Later scans use the new interval even after info is final.
       d.ri = be16(data, a)
-  of 0xE0:
-    if d.sosB == 0 and b - a >= 14 and data[a] == byte('J') and data[a + 1] == byte('F') and
-        data[a + 2] == byte('I') and data[a + 3] == byte('F') and data[a + 4] == 0:
-      d.info.jfif = true
+  of 0xE0 .. 0xE2:
+    if d.sosB == 0:
+      readMetadata(d.info, data, span)
   of 0xEE:
     if d.sosB == 0 and b - a >= 12 and data[a] == byte('A') and data[a + 1] == byte('d') and
         data[a + 2] == byte('o') and data[a + 3] == byte('b') and
@@ -208,7 +236,7 @@ proc walk*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
       d.sawEoi = span.marker == 0xD9
       break
     else:
-      result = readSegment(d, data, span.marker, span.a, span.b)
+      result = readSegment(d, data, span)
       if result != jsOk or span.marker == 0xDA:
         break
   if beforeFirstScan:

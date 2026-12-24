@@ -38,6 +38,20 @@ echo header.info.width, " x ", header.info.height, ": ", describe(decoded.status
 A damaged or cut stream can still give a picture: `written` is then not 0, `status` says
 what went wrong and `mcus` counts the blocks (MCUs) decoded without a fault.
 
+## Density and orientation
+
+`peekJpeg` and `decodeJpeg` report the density from JFIF and EXIF separately in
+`info.density` and `info.exifDensity`. `pixelsPerInch(info)` prefers JFIF when both
+axes have a value and the unit is inches or centimetres. It falls back to EXIF,
+converts pixels per centimetre to pixels per inch and returns zero density when
+neither source qualifies.
+
+`info.orientation` is the EXIF value 1–8, or zero if unavailable. Decoding keeps
+the stored orientation. The last complete JFIF header and the first EXIF segment
+before the first scan count. `info.exif` distinguishes absent, read and damaged
+EXIF. Damage inside metadata leaves the decoded pixels and JPEG status unaffected.
+`info.icc` and `info.xmp` indicate segment presence before the first scan.
+
 ## Reading marker segments
 
 Use `jpegSegments(data)` to inspect the headers through the first scan (marker `0xDA`).
