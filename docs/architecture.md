@@ -209,7 +209,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   `tests/utils/encodeprobe.nim`, which the libFuzzer target `tests/fuzz/fencode.nim` shares:
   refusals and their statuses, round trips, encoder reuse, pixels viewing the output,
   Huffman choices and shared tables.
-- `tests/tpages.nim` compiles and runs the Markdown examples and checks the API reference.
+- `tests/tpages.nim` checks page links, index reachability, README length, status coverage and
+  the generated API reference. It compiles and runs the Markdown examples.
 - `tools/apidoc.nim` generates the [API reference](api.md) from public doc comments.
 
 ## Benchmark

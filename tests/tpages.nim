@@ -1,12 +1,18 @@
-## Checks the generated API reference and runs the Markdown examples.
+## Checks Markdown links, reachability from the index, README length, the API
+## reference and the examples.
+## Seen to fail after adding a link to a missing file or heading, adding an
+## unlinked page and padding the README past 150 lines.
 ## Seen to fail after editing the generated reference and misspelling `describe`.
 ## The copying example was also checked with its density swap, ICC segment and
 ## orientation update removed separately. Removing the `jsAbsent` table row
 ## fails the status coverage check.
 
-import std/[assertions, os, osproc, strutils]
+import std/[assertions, os, osproc, sets, strutils, tables]
+from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
 import nimJPEGio
 import ../tools/apidoc
+
+const ReadmeLines = 150
 
 type Place = enum
   text ## an ordinary line
@@ -37,6 +43,43 @@ iterator places(page: string): (Place, string) =
       yield (inside, line)
     else:
       yield (text, line)
+
+proc links(page: string): seq[string] =
+  ## Where the Markdown links of `page` lead, headings included, code blocks left out.
+  for place, line in page.places:
+    if place != text:
+      continue
+    var at = line.find("](")
+    while at >= 0:
+      let stop = line.find(')', at)
+      if stop < 0:
+        break
+      let target = line[at + 2 ..< stop]
+      if target.len > 0 and ":" notin target:
+        result.add target
+      at = line.find("](", stop)
+
+proc headings(page: string): HashSet[string] =
+  ## The names a repository page gives the headings of `page`: small letters, "-" for a space,
+  ## other marks left out; the second of the same name ends in "-1".
+  var seen: CountTable[string]
+  for place, line in page.places:
+    let title = line.strip(trailing = false, chars = {'#'})
+    if place != text or title.len == line.len or not title.startsWith(" "):
+      continue
+    var name = ""
+    for letter in title.strip.runes:
+      if letter == Rune(' '):
+        name.add '-'
+      elif letter.isAlpha or letter.size > 1 or char(letter) in Digits + {'-', '_'}:
+        name.add $letter.toLower
+    result.incl(
+      if seen[name] == 0:
+        name
+      else:
+        name & "-" & $seen[name]
+    )
+    seen.inc name
 
 proc examples(page: string): string =
   ## The page's examples as one program; "" without any.
@@ -82,12 +125,48 @@ proc checkStatuses(page: string) =
   for status in JpegStatus:
     doAssert status in statuses, page.extractFilename & " has no row for " & $status
 
+proc checkLinks(root: string, pages: seq[string]) =
+  let index = root / "docs" / "index.md"
+  for page in pages:
+    for link in page.links:
+      let parts = link.split('#')
+      let target =
+        if parts[0].len == 0:
+          page
+        else:
+          page.parentDir / parts[0]
+      doAssert fileExists(target) or dirExists(target),
+        page.relativePath(root) & " links to " & link & ", which is not there"
+      if parts.len == 2 and target.endsWith(".md"):
+        doAssert parts[1] in target.headings,
+          page.relativePath(root) & " links to " & link & ", a heading that is not there"
+
+  var reached = [index].toHashSet
+  var next = @[index]
+  while next.len > 0:
+    let page = next.pop
+    for link in page.links:
+      let target = normalizedPath(page.parentDir / link.split('#', maxsplit = 1)[0])
+      if target.endsWith(".md") and fileExists(target) and
+          not reached.containsOrIncl(target):
+        next.add target
+  for page in pages[1 .. ^1]:
+    doAssert page in reached,
+      page.relativePath(root) & " cannot be reached from docs/index.md"
+
+  let readme = readFile(pages[0])
+  doAssert readme.countLines <= ReadmeLines,
+    "README.md has over " & $ReadmeLines & " lines: move detail to docs/"
+  doAssert "docs/index.md" in pages[0].links, "README.md does not lead to docs/index.md"
+
 proc main*() =
   let root = currentSourcePath().parentDir.parentDir
   var pages = @[root / "README.md"]
   for page in walkDirRec(root / "docs"):
     if page.endsWith(".md"):
       pages.add page
+
+  checkLinks(root, pages)
 
   when not defined(windows): # the compiler words some effects by platform
     doAssert readFile(root / "docs" / "api.md") == apiText(root),
@@ -125,7 +204,7 @@ proc main*() =
     )
     doAssert code == 0,
       "the examples of " & page.relativePath(root) & " fail:\n" & output
-    if page == root / "README.md":
+    if page == root / "docs/guide/getting-started.md":
       checkCopiedPicture(run)
   doAssert examples(root / "README.md").len > 0, "README.md has no example"
 
