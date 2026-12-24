@@ -16,6 +16,7 @@
 ## 2:1 chroma upsampling replaced by an empty row ("stored differs"); the
 ## Adobe inversion left out of the CMYK to RGB conversion ("rgb differs
 ## by 208").
+## Removing `requiresInit` from `JpegOptions` let a plain declaration compile.
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
 ## and `-d:release`: `nim c -r [-d:jpegChecked|-d:release|-d:danger] tests/tjpegreadfixtures.nim`.
@@ -23,6 +24,23 @@
 import std/[os, strutils]
 import nimJPEGio
 import utils/jpegread
+
+static:
+  doAssert not compiles(
+    block:
+      var opts: JpegOptions
+      discard opts
+  ), "JpegOptions requires an initializer"
+
+block optionDefaults:
+  var opts = JpegOptions()
+  doAssert opts.output == joStored and opts.scale == jscFull and opts.colour == jcDefault and
+    opts.maxWidth == 65535 and opts.maxHeight == 65535 and opts.maxSamples == 1 shl 26 and
+    opts.maxSourceBlocks == 1 shl 22 and opts.maxScans == 500 and opts.fill == 0 and
+    opts.fillAlpha == 0 and opts.inverted == jiAuto and opts.fancy,
+    "reader option defaults"
+  opts.output = joRgb
+  doAssert JpegOptions(output: joRgb) == opts, "RGB output keeps the other defaults"
 
 proc main*() =
   # ---------------------------------------------------------------- the fixtures

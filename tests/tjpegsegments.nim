@@ -2,10 +2,23 @@
 ## rounded the scale before applying it, and changed the defaults and size-status text.
 ## Changed each marker, disabled or forced chroma and Huffman table emission,
 ## bypassed colour refusal, swapped AC tables, and changed sampling and identifiers.
+## Removing either `requiresInit` pragma let that type's plain declaration compile.
 
 import std/assertions
 import nimJPEGio except writeJpegTables
 import nimJPEGio/[huffcode, quant, scanwriter, segments, tables, types]
+
+static:
+  doAssert not compiles(
+    block:
+      var opts: JpegEncodeOptions
+      discard opts
+  ), "JpegEncodeOptions requires an initializer"
+  doAssert not compiles(
+    block:
+      var component: FrameComponent
+      discard component
+  ), "FrameComponent requires an initializer"
 
 type QualitySteps = object
   quality: int
@@ -110,6 +123,16 @@ block optionDefaults:
   doAssert ord(jsBadSize) == ord(jsBadColour) + 1 and
     describe(jsBadSize) == "invalid dimensions, stride, channels or orientation",
     "size status"
+
+block componentDefaults:
+  let
+    component = FrameComponent(id: 1)
+    frame = FrameComponents(count: 1)
+  doAssert component.id == 1 and component.hSamp == 1 and component.vSamp == 1 and
+    component.table == 0, "short component constructor"
+  for entry in frame.entries:
+    doAssert entry.id == 0 and entry.hSamp == 1 and entry.vSamp == 1 and entry.table == 0,
+      "default frame entry"
 
 proc wireOrder(table: array[64, byte]): array[64, byte] =
   for k, i in Zigzag:
