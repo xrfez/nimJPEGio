@@ -12,13 +12,13 @@ const
   KindH1V2* = 3 ## triangle filter, 2:1 down
   KindRepeat* = 4 ## replication through a map
 
-# The rows. Everything below that reads a plane finds its rows through these three, with the
-# compiler's checks on.
+# The rows, with the compiler's checks on. `rowStart` is the one place where a row becomes
+# an offset in a plane; `sourceRows` serves the triangle kinds.
 
 func fits(c: Comp, size: int): bool {.inline.} =
   ## Whether a plane of `size` samples holds the component, visible part and padding.
   ## A quotient, because the product of a hostile geometry could overflow.
-  c.stride >= 1 and c.rows <= size div c.stride and c.cw in 1 .. c.stride and
+  c.side in 1 .. c.stride and c.rows <= size div c.stride and c.cw in 1 .. c.stride and
     c.ch in 1 .. c.rows
 
 func sourceRows(c: Comp, y: int, halved: bool): tuple[near, far: int] {.inline.} =
@@ -149,9 +149,13 @@ proc upsampleRow*(
       let (near, far) = c.sourceRows(y, halved = true)
       h1v2Row(samples(near, w), samples(far, w), dst, uint16(h1v2Bias(y)))
   else:
-    result = xmap.len >= w
+    let row =
+      if mcuH >= 1:
+        min((y * c.v * c.side) div mcuH, c.ch - 1)
+      else:
+        -1
+    result = xmap.len >= w and row >= 0
     if result:
-      let row = min((y * c.v * c.side) div mcuH, c.ch - 1)
       repeatRow(samples(row, c.stride), xmap.toOpenArray(0, w - 1), dst)
 
 proc upsampleGuarded*(

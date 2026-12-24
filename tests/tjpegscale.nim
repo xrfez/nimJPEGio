@@ -141,6 +141,11 @@ block enlargedRowBounds:
   refused("visible columns past the stride", cw, Stride + 1)
   refused("no visible row", ch, 0)
   refused("visible rows past the plane", ch, Rows + 1)
+  for side in [-8, 0, high(int)]:
+    for kind in [KindCopy, KindRepeat]:
+      var bad = c
+      bad.side = side
+      checkRow("block side " & $side, kind, accepted = false, c = bad, y = 5)
 
   for kind in [KindH2V1, KindH2V2]:
     var narrow = c
