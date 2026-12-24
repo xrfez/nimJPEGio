@@ -55,6 +55,17 @@ else:
 `JpegOptions.scale` defaults to `jscFull`. Use `jscHalf`, `jscQuarter` or `jscEighth` to
 reduce both output axes, rounding up. Pass the same options to `peekJpeg`, `outputSize`
 and `decodeJpeg`, so that the limits are checked for the reduced picture.
+`JpegInfo` keeps reporting the source dimensions.
+
+## Writing
+
+`encodeJpeg` appends a baseline JPEG to a byte sequence. A refusal leaves the
+sequence unchanged. It accepts grey, RGB or RGBA rows, discards alpha and stores
+grey or YCbCr. The defaults are quality 75, 4:2:0 and optimised Huffman tables.
+CMYK, stored RGB, progressive output and metadata are unsupported.
+
+This example reads a reduced picture and writes it as a thumbnail. With RGB
+pixels already in memory, only the last five lines are needed.
 
 ```nim
 import nimJPEGio
@@ -73,15 +84,19 @@ let width = outputWidth(header.info, opts.scale)
 let height = outputHeight(header.info, opts.scale)
 # For a sound 7 by 5 picture this prints: 1 x 1: no problem
 echo width, " x ", height, ": ", describe(decoded.status)
+
+var jpeg: seq[byte]
+let status = encodeJpeg(pixels, width, height, jpeg,
+  JpegEncodeOptions(quality: 85))
+if status != jsOk: quit describe(status)
+writeFile("thumbnail.jpg", jpeg)
 ```
 
-`JpegInfo` keeps reporting the source dimensions.
-
-## Writing
-
-`encodeJpeg` appends a baseline JFIF image to a byte sequence using optimised Huffman
-tables by default. Select `jhStandard` for the Annex K tables.
-It stores grey or YCbCr and discards alpha. A refusal leaves the sequence intact.
+For tiles, reuse a `JpegEncoder` per thread. It retains two bytes per sample
+padded to whole MCUs (chroma at its reduced size), one MCU row of component
+rows and tables. With `sharedTables: true`, call `writeJpegTables` once with the
+same options. This shares quantisation tables and, with `jhStandard`, Huffman
+tables. Optimised Huffman tables stay in each tile.
 
 ## What it reads
 

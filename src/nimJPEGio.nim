@@ -7,6 +7,8 @@
 ## interleaved grey, RGB or RGBA pixels. Colour is stored as YCbCr with
 ## 4:2:0, 4:2:2 or 4:4:4 sampling. The defaults are quality 75, 4:2:0 and
 ## optimised Huffman tables. Reuse a `JpegEncoder` across pictures.
+## For abbreviated streams, set `sharedTables` and use `writeJpegTables` once
+## with the same options. Such streams omit JFIF and the shared tables.
 ##
 ## What is decoded
 ## ===============
@@ -60,8 +62,8 @@
 ## `jsDamaged`) and `mcus` counting the MCUs with their DC; a block that the cut falls
 ## inside keeps what the scans before gave it.
 ##
-## Hostile input
-## =============
+## Decoding hostile input
+## ======================
 ## Nothing here raises and nothing allocates by an unchecked number. The caller
 ## sets the largest width, height and sample count (`JpegOptions`); a frame
 ## above them is refused before any allocation (a 140-byte stream that claims
@@ -145,6 +147,8 @@ import
 
 export
   JpegLayout, JpegSubsampling, JpegHuffman, JpegEncodeOptions, JpegEncoder, encodeJpeg
+
+export writeJpegTables
 
 export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,

@@ -1,8 +1,12 @@
+## Bypassed the successful plan check, forced RGB, skipped chroma reduction
+## and used horizontal pairs for 4:2:0. Included JFIF and DQT in tiles,
+## shared the wrong DHT and accepted unsupported tables.
 ## Removed size, stride, buffer, workspace and colour checks. Dropped JFIF and
 ## restarts, read packed rows instead of the stride, repeated the first row at
 ## the bottom edge, cleared the destination, and reused stale quantisation steps.
 ## Forced standard tables for optimised output and changed the count pass restart interval.
-## Shifted the input by 126 and treated RGBA as RGB.
+## Shifted the input by 126, treated RGBA as RGB, removed the packed stride
+## default and wrote chroma tables for grey.
 
 import std/[assertions, random]
 import nimJPEGio
@@ -203,6 +207,13 @@ block reuse:
     doAssert dst == @[99'u8] & expected, "reuse or append"
     discard picture(expected, w, h, opts)
 
+block greyTables:
+  # The 1x1 fixture starts with one grey sample of 23.
+  const expected = staticRead("data/jpeg/grey_1x1_q75.jpg")
+  let opts = JpegEncodeOptions(layout: jlGrey, colour: jcGrey, huffman: jhStandard)
+  doAssert encoded([23'u8], 1, 1, opts) == expected.toOpenArrayByte(0, expected.high),
+    "libjpeg grey tables"
+
 block libjpeg:
   # RGB input of the 7x5 fixtures in data/jpeg/make.py (seed 12).
   const samples = [
@@ -256,3 +267,62 @@ block optimisedBars:
       pixels.add bars[x div 8]
   let data = encoded(pixels, 64, 48, JpegEncodeOptions(quality: 85))
   doAssert data == expected.toOpenArrayByte(0, expected.high), "optimised libjpeg bars"
+
+proc headerMarkers(data: openArray[byte]): set[byte] =
+  doAssert data[0] == 0xff and data[1] == 0xd8
+  var pos = 2
+  while pos < data.len:
+    doAssert data[pos] == 0xff
+    let marker = data[pos + 1]
+    result.incl marker
+    if marker in {0xda'u8, 0xd9}:
+      break
+    pos += 2 + int(data[pos + 2]) * 256 + int(data[pos + 3])
+
+block shared:
+  var enc: JpegEncoder
+  for mode in JpegHuffman:
+    for layout in Layouts:
+      for sub in JpegSubsampling:
+        var
+          opts = JpegEncodeOptions(
+            layout: layout,
+            subsampling: sub,
+            quality: 87,
+            huffman: mode,
+            restartInterval: 2,
+            sharedTables: true,
+          )
+          tag = @[9'u8]
+          tables: JpegTables
+        doAssert writeJpegTables(opts, tag) == jsOk and tag[0] == 9
+        let markers = headerMarkers(tag.toOpenArray(1, tag.high))
+        doAssert 0xdb'u8 in markers and (0xc4'u8 in markers) == (mode == jhStandard)
+        doAssert readJpegTables(tag.toOpenArray(1, tag.high), tables) == jsOk
+        for (w, h) in [(1, 1), (35, 19)]:
+          let pixels = raster(w, h, layout)
+          var tile: seq[byte] = @[]
+          doAssert encodeJpeg(enc, pixels, w, h, tile, opts) == jsOk
+          doAssert tile == encoded(pixels, w, h, opts)
+          let headers = headerMarkers(tile)
+          doAssert 0xdb'u8 notin headers and 0xe0'u8 notin headers,
+            "tile has DQT or JFIF"
+          doAssert (0xc4'u8 in headers) == (mode == jhOptimised), "tile DHT"
+          doAssert 0xdd'u8 in headers and 0xc0'u8 in headers and 0xda'u8 in headers
+          opts.sharedTables = false
+          let complete = picture(encoded(pixels, w, h, opts), w, h, opts)
+          opts.sharedTables = true
+          var decoded = newSeq[byte](complete.len)
+          let output = JpegOptions(output: (if layout == jlGrey: joGrey else: joRgb))
+          let r = decodeJpeg(tile, tables, decoded, output)
+          doAssert r.ok and r.mcus == r.mcusTotal and decoded == complete, "tile pixels"
+
+block refusedTables:
+  for opts in [
+    JpegEncodeOptions(layout: jlCmyk),
+    JpegEncodeOptions(colour: jcRgb),
+    JpegEncodeOptions(layout: jlGrey, colour: jcYCbCr),
+  ]:
+    var dst = @[3'u8]
+    doAssert writeJpegTables(opts, dst) == jsBadColour and dst == @[3'u8],
+      "tables colour"

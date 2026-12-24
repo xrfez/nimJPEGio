@@ -83,11 +83,8 @@ proc prepare(enc: var JpegEncoder, p: EncodePlan, quality: int) =
   for i in 0 ..< p.frame.count:
     let
       c = p.frame.entries[i]
-      stride =
-        if i == 0:
-          p.padded
-        else:
-          p.padded div int(p.frame.entries[0].hSamp)
+      h = int(p.frame.entries[0].hSamp) div int(c.hSamp)
+      stride = p.padded div h
       blocks = int64(stride div 8) * int64(p.mcuRows) * int64(c.vSamp)
     enc.components[i].hSamp = int(c.hSamp)
     enc.components[i].vSamp = int(c.vSamp)
@@ -148,33 +145,27 @@ proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) 
     enc.readRows(pixels, p, my)
     for i in 0 ..< p.frame.count:
       let
-        h =
-          if i == 0:
-            1
-          else:
-            enc.components[0].hSamp
-        v =
-          if i == 0:
-            1
-          else:
-            enc.components[0].vSamp
+        h = enc.components[0].hSamp div enc.components[i].hSamp
+        v = enc.components[0].vSamp div enc.components[i].vSamp
         stride = p.padded div h
         slot = enc.components[i].table
+        # The scan supplies dummy blocks beyond the visible block grid.
+        cols = (p.width + 8 * h - 1) div (8 * h)
+        first = my * enc.components[i].vSamp
+        past = min(first + enc.components[i].vSamp, (p.height + 8 * v - 1) div (8 * v))
       if h == 2:
         reduceChroma(enc.rows[i], p.padded, p.lines)
-      # The scan supplies dummy blocks beyond the visible block grid.
-      for y in 0 ..< enc.components[i].vSamp:
-        let by = my * enc.components[i].vSamp + y
-        if by * 8 * v < p.height:
-          for x in 0 ..< (p.width + 8 * h - 1) div (8 * h):
-            let index = int(int64(by) * (stride div 8) + x)
-            transform(
-              enc.rows[i],
-              stride,
-              y * 8 * stride + x * 8,
-              enc.quantisers[slot],
-              enc.components[i].blocks[index],
-            )
+      for by in first ..< past:
+        let row = (by - first) * 8 * stride
+        for x in 0 ..< cols:
+          let index = int(int64(by) * (stride div 8) + x)
+          transform(
+            enc.rows[i],
+            stride,
+            row + x * 8,
+            enc.quantisers[slot],
+            enc.components[i].blocks[index],
+          )
 
 func tableSlots(p: EncodePlan): int {.inline.} =
   if p.frame.count == 1: 1 else: 2
@@ -201,15 +192,19 @@ proc huffmanTables(enc: var JpegEncoder, p: EncodePlan, mode: JpegHuffman) =
       let valid = buildCodes(enc.specs[kind][slot], enc.codes[kind][slot])
       assert valid
 
-proc emit(enc: JpegEncoder, p: EncodePlan, dst: var seq[byte]) =
+proc emit(
+    enc: JpegEncoder, p: EncodePlan, opts: JpegEncodeOptions, dst: var seq[byte]
+) =
   dst.writeSoi()
-  dst.writeApp0()
-  for slot in 0 ..< p.tableSlots:
-    dst.writeDqt(TableSlot(slot), enc.steps[slot])
+  if not opts.sharedTables:
+    dst.writeApp0()
+    for slot in 0 ..< p.tableSlots:
+      dst.writeDqt(TableSlot(slot), enc.steps[slot])
   dst.writeSof0(uint16(p.width), uint16(p.height), p.frame)
-  for slot in 0 ..< p.tableSlots:
-    for kind in HuffClass:
-      dst.writeDht(kind, TableSlot(slot), enc.specs[kind][slot])
+  if not opts.sharedTables or opts.huffman == jhOptimised:
+    for slot in 0 ..< p.tableSlots:
+      for kind in HuffClass:
+        dst.writeDht(kind, TableSlot(slot), enc.specs[kind][slot])
   if p.restart != 0:
     dst.writeDri(p.restart)
   dst.writeSos(p.frame)
@@ -236,6 +231,8 @@ proc encodeJpeg*(
   ## Appends a baseline JPEG from grey, RGB or RGBA rows. Alpha is discarded.
   ## By default the Huffman tables come from this picture. Use `jhStandard`
   ## for the Annex K tables without a counting pass.
+  ## With `sharedTables`, supply the decoder with the tables produced by
+  ## `writeJpegTables` from the same options. Restart markers stay in the image.
   ## All pixels are read before `dst` grows, so they may be a view of `dst`.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides
   ## or a nonzero stride shorter than a row, `jsBufferSize` for short input,
@@ -247,7 +244,7 @@ proc encodeJpeg*(
     enc.prepare(p, opts.quality)
     enc.coefficients(pixels, p)
     enc.huffmanTables(p, opts.huffman)
-    enc.emit(p, dst)
+    enc.emit(p, opts, dst)
 
 proc encodeJpeg*(
     pixels: openArray[byte],
@@ -259,3 +256,13 @@ proc encodeJpeg*(
   ## a `JpegEncoder` has the same input, aliasing and status rules.
   var enc: JpegEncoder
   result = encodeJpeg(enc, pixels, width, height, dst, opts)
+
+proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
+  ## Appends a tables-only stream for images encoded with `sharedTables`.
+  ## Quantisation tables are always shared. With `jhStandard` the stream
+  ## includes the Huffman tables too. Returns `jsBadColour` and leaves `dst`
+  ## unchanged for unsupported layouts or stored colour models.
+  if storedColour(opts) notin {jcGrey, jcYCbCr}:
+    result = jsBadColour
+  else:
+    result = segments.writeJpegTables(opts, dst)
