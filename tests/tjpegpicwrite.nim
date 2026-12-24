@@ -197,7 +197,7 @@ block inkConventions:
       let marked = colour == jcYcck or stored == jiYes
       if not marked:
         data = data.withoutAdobe
-      writeFile(sourcePath, cast[string](data))
+      writeFile(sourcePath, data)
       let contents = readFile(sourcePath)
       for mode in JpegInverted:
         let
