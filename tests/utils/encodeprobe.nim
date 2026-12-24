@@ -98,17 +98,21 @@ proc options(input: var Input, width: int): JpegEncodeOptions =
       else:
         input.number()
     colour = input.next()
+    quality = input.number()
+    subsampling = JpegSubsampling(input.next() mod 3)
+    huffman = input.next()
   result = JpegEncodeOptions(
     layout: layout,
     stride: stride,
-    quality: input.number(),
+    quality: quality,
     colour:
       if colour < 192:
         jcDefault
       else:
         JpegColour(colour mod (ord(high(JpegColour)) + 1)),
-    subsampling: JpegSubsampling(input.next() mod 3),
-    huffman: JpegHuffman(input.next() mod 2),
+    subsampling: subsampling,
+    huffman: JpegHuffman(huffman mod 2),
+    progressive: (huffman and 2) != 0,
     restartInterval: input.number(),
     sharedTables: input.next() mod 2 == 1,
     inverted: JpegInverted(input.next() mod 3),
@@ -236,6 +240,8 @@ proc checkFrame(info: JpegInfo, c: Case, model: JpegColour, shared: bool) =
   doAssert info.restartInterval == clamp(c.opts.restartInterval, 0, 65535),
     "the restart interval is not the one asked for"
   doAssert info.colour == model, "the stored model is not the one asked for"
+  doAssert info.progressive == c.opts.progressive,
+    "the scan mode is not the one asked for"
   if model == jcYCbCr:
     let (h, v) =
       case c.opts.subsampling
@@ -342,7 +348,7 @@ proc checkTables(c: Case) =
 
 proc probe*(
     data: openArray[byte]
-): tuple[status: JpegStatus, colour: JpegColour] {.raises: [].} =
+): tuple[status: JpegStatus, colour: JpegColour, progressive: bool] {.raises: [].} =
   ## Check the calls in `data` and return the encode status and stored model.
   var input = Input(data: @data)
   # The reused encoder first does another encode from the same input, so that
@@ -367,6 +373,7 @@ proc probe*(
     doAssert view.appended(c.before & c.pixels) == output,
       "a view of dst changes the output"
     result.colour = checkPictures(enc, c, output)
+    result.progressive = c.opts.progressive
   else:
     doAssert reused.status in expected,
       "refused with " & $reused.status & ", faults " & $expected

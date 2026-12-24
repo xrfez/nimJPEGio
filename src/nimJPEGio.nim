@@ -1,13 +1,15 @@
-## Reads sequential and progressive JPEG and writes baseline JPEG with 8-bit
+## Reads sequential and progressive JPEG and writes both with 8-bit
 ## samples. Use `readJpeg` to read a file, or use `peekJpeg` and `outputSize`
 ## to size a caller-owned buffer for `decodeJpeg`. File access is confined to
 ## the bounded reader in `files.nim`.
 ##
 ## Writing
 ## =======
-## `encodeJpeg` appends a baseline JPEG from interleaved grey, RGB, RGBA or
+## `encodeJpeg` appends a JPEG from interleaved grey, RGB, RGBA or
 ## CMYK pixels. Grey and YCbCr streams carry JFIF. RGB and RGBA default to
-## YCbCr. The defaults are quality 75, 4:2:0 sampling and optimised Huffman tables.
+## YCbCr. The defaults are baseline, quality 75, 4:2:0 sampling and optimised
+## Huffman tables. Set `progressive: true` for libjpeg's default progressive
+## scan script, which builds Huffman tables from the picture for each coded scan.
 ## Use `colour: jcRgb` for stored RGB. Stored RGB and CMYK use full-size
 ## components and carry Adobe transform 0 in complete streams. Supply CMYK
 ## as ink amounts (zero for no ink). The default `jiAuto` stores 255 minus
@@ -17,7 +19,8 @@
 ## with the same options. The tables depend only on quality, whether the
 ## model is YCbCr, and the Huffman choice.
 ## A different quality gives wrong colours that no status reports.
-## Such streams omit APP markers and the shared tables.
+## Such streams omit APP markers and quantisation tables. Baseline can share
+## standard Huffman tables. Progressive carries its own Huffman tables.
 ## `jcYcck` returns `jsBadColour` from both writer calls.
 ## Set `opts.density` for grey and YCbCr JFIF density and build metadata directly
 ## in `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile` or

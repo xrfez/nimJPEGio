@@ -4,6 +4,9 @@
 ## bypassed colour refusal, swapped AC tables, and changed sampling and identifiers.
 ## Removing either `requiresInit` pragma let that type's plain declaration compile.
 ## Changing the density default changed the options held by a constructed object.
+## Changed SOF2 to SOF0, changed unused selectors in each progressive SOS,
+## enabled progressive by default, and suppressed Annex K in the tables stream
+## when progressive was set.
 
 import std/assertions
 import nimJPEGio except writeJpegTables
@@ -122,9 +125,10 @@ block optionDefaults:
   let opts = Holder().opts
   doAssert opts.layout == jlRgb and opts.stride == 0 and opts.quality == 75 and
     opts.colour == jcDefault and opts.subsampling == jss420 and
-    opts.huffman == jhOptimised and opts.restartInterval == 0 and not opts.sharedTables and
-    opts.inverted == jiAuto and opts.density == JpegDensity(x: 1, y: 1) and
-    opts.segments.len == 0, "writer option defaults"
+    opts.huffman == jhOptimised and not opts.progressive and opts.restartInterval == 0 and
+    not opts.sharedTables and opts.inverted == jiAuto and
+    opts.density == JpegDensity(x: 1, y: 1) and opts.segments.len == 0,
+    "writer option defaults"
   doAssert ord(jsBadSize) == ord(jsBadColour) + 1 and
     describe(jsBadSize) == "invalid dimensions, stride, channels or orientation",
     "size status"
@@ -198,6 +202,10 @@ block markerBytes:
   dst.checkSegment(
     [0xff'u8, 0xc0, 0, 17, 8, 3, 4, 1, 2, 3, 1, 0x21, 0, 2, 0x11, 1, 3, 0x11, 1], "SOF0"
   )
+  dst.writeSof2(0x0102, 0x0304, frame)
+  dst.checkSegment(
+    [0xff'u8, 0xc2, 0, 17, 8, 3, 4, 1, 2, 3, 1, 0x21, 0, 2, 0x11, 1, 3, 0x11, 1], "SOF2"
+  )
   dst.writeDht(hcDc, 0, AnnexKLumaDc)
   dst.checkSegment(
     [
@@ -210,6 +218,16 @@ block markerBytes:
   dst.checkSegment([0xff'u8, 0xdd, 0, 4, 1, 0x23], "DRI")
   dst.writeSos(frame)
   dst.checkSegment([0xff'u8, 0xda, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0], "SOS")
+  dst.writeProgressiveSos(frame.entries.toOpenArray(0, 2), 0, 0, 0, 1)
+  dst.checkSegment(
+    [0xff'u8, 0xda, 0, 12, 3, 1, 0, 2, 0x10, 3, 0x10, 0, 0, 1], "DC first SOS"
+  )
+  dst.writeProgressiveSos(frame.entries.toOpenArray(0, 2), 0, 0, 1, 0)
+  dst.checkSegment(
+    [0xff'u8, 0xda, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 0, 0x10], "DC refinement SOS"
+  )
+  dst.writeProgressiveSos(frame.entries.toOpenArray(2, 2), 1, 63, 0, 1)
+  dst.checkSegment([0xff'u8, 0xda, 0, 8, 1, 3, 1, 1, 63, 1], "AC first SOS")
   dst.writeEoi()
   dst.checkSegment([0xff'u8, 0xd9], "EOI")
 
@@ -293,6 +311,12 @@ block tablesStreams:
       doAssert writeJpegTables(opts, dst) == jsOk,
         "tables write for " & $colour & " " & $mode
       doAssert dst[0 .. 1] == @[0x21'u8, 0x43], "tables append prefix"
+      var
+        progressive = opts
+        progressiveTables = @[0x21'u8, 0x43]
+      progressive.progressive = true
+      doAssert writeJpegTables(progressive, progressiveTables) == jsOk and
+        progressiveTables == dst, "progressive changed standalone tables for " & $colour
       let data = dst[2 ..^ 1]
       let expectedLen =
         if mode == jhStandard:
