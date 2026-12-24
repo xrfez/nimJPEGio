@@ -8,6 +8,7 @@
 ## to Shared forbids its decoder import. Adding `import ./encoder` to the
 ## decoder reports a forbidden module. Removing `progwriter` from Writers
 ## reports it as unlisted.
+## Removing `writefile` from Writers reports it as unlisted.
 
 import std/[assertions, os, strutils]
 
@@ -22,7 +23,7 @@ const
   Writers = [
     "bitwriter", "downsampling", "fdct", "huffcode", "input", "quant", "scanwriter",
     "segments",
-    "encoder", "progwriter",
+    "encoder", "progwriter", "writefile",
   ]
   #!fmt: on
 

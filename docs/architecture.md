@@ -8,7 +8,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 
 - `src/nimJPEGio.nim` holds the public module documentation and re-exports the API.
   Imports `decoder`, `encoder`, `files`, `markers`, `metadata`, `orient`,
-  `segmentbuild`, `segmentwalk`, and `types`.
+  `segmentbuild`, `segmentwalk`, `types`, and `writefile`.
 - `types` defines the API data types, encoder options, shared decoder state, and the status
   helpers `describe` and `ok`. Construct settings with `JpegOptions()` or
   `JpegEncodeOptions()` to initialize their defaults. A bare `var dec: JpegDecoder`
@@ -43,6 +43,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
 - `files` reads a path in growing chunks with a byte limit and an EOF probe. It provides
   `readJpeg`, which passes the resulting bytes to the decoder. Imports `decoder` and `types`.
+- `writefile` provides `writeJpeg`, which encodes in memory before opening a file
+  for unbuffered output. Imports `encoder` and `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
   It also builds optimal specifications from symbol counts.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
@@ -109,6 +111,13 @@ the selected scale. Progressive scans retain all 64 coefficients per padded bloc
 buffer when the decoder reaches its output buffer check. The file is closed before
 decoding begins. File reads can block the calling thread.
 
+`writeJpeg` calls `encodeJpeg` before opening the file. An encoding refusal
+returns its status without touching the path. After a successful encode, the
+writer opens the destination for replacement. It checks the unbuffered write
+count and closes the file even if the write fails. File errors raise `IOError`
+and a failed write can leave partial output. File writes can block the calling
+thread.
+
 ## Threads and data ownership
 The library starts no thread and holds no global mutable state. A `JpegDecoder` owns its
 workspace and reuses it between decodes: use one per thread. It keeps no reference to the
@@ -160,6 +169,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   headers, the size limit, and that a refusal leaves the destination alone.
 - `tests/tjpegorient.nim` checks the EXIF mappings, buffer refusals and applying `upright` twice.
 - `tests/tjpegfiles.nim` checks file errors, the byte limit, partial pictures and parity with `decodeJpeg`.
+- `tests/tjpegwritefile.nim` checks file output against `encodeJpeg`, replacement,
+  untouched paths on refusal, file errors and readback with `readJpeg`.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,

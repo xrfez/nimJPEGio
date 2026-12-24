@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Write a JPEG file with `writeJpeg`. Encoding refusals leave the path untouched.
+  File errors raise `IOError`, and a failed write can leave a partial file.
 - Set `JpegEncodeOptions.progressive` to write 8-bit progressive JPEG with
   libjpeg's default scan script and picture-specific Huffman tables per scan.
   Progressive images can share quantisation tables through `writeJpegTables`.
