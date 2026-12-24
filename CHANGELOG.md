@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-24)
 
 - Decode sequential and progressive JPEG at half, quarter or eighth resolution with
   `JpegOptions.scale`. Use the scaled size helpers to allocate the output and
