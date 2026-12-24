@@ -128,6 +128,8 @@ proc countGoodMcus(d: var JpegDecoder, anyBad: var bool): int =
 
 proc prepareRows(d: var JpegDecoder): array[4, int] =
   ## Compare samples per MCU with output pixels per MCU before edge rounding.
+  # libjpeg drops the triangle filter when a block becomes one sample, so do the same.
+  let fancy = d.opts.fancy and d.opts.scale != jscEighth
   for i in 0 ..< d.ncomp:
     let c = d.comps[i]
     let sw = c.h * c.side
@@ -135,11 +137,11 @@ proc prepareRows(d: var JpegDecoder): array[4, int] =
     d.rows[i].setLen(d.outW + c.side)
     if sw == d.mcuW and sh == d.mcuH:
       result[i] = KindCopy
-    elif d.opts.fancy and d.mcuW == 2 * sw and d.mcuH == sh and c.cw > 2:
+    elif fancy and d.mcuW == 2 * sw and d.mcuH == sh and c.cw > 2:
       result[i] = KindH2V1
-    elif d.opts.fancy and d.mcuW == 2 * sw and d.mcuH == 2 * sh and c.cw > 2:
+    elif fancy and d.mcuW == 2 * sw and d.mcuH == 2 * sh and c.cw > 2:
       result[i] = KindH2V2
-    elif d.opts.fancy and d.mcuW == sw and d.mcuH == 2 * sh:
+    elif fancy and d.mcuW == sw and d.mcuH == 2 * sh:
       result[i] = KindH1V2
     else:
       result[i] = KindRepeat
@@ -148,15 +150,10 @@ proc prepareRows(d: var JpegDecoder): array[4, int] =
         d.xmaps[i][x] = int32(min((x * sw) div d.mcuW, c.cw - 1))
 
 proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
-  ## Writes the whole picture into `dst` and returns the number of good MCUs.
+  ## Writes the picture at the selected scale and returns the number of good MCUs.
   let w = d.outW
   let n = d.ncomp
-  let chans =
-    case d.opts.output
-    of joStored: n
-    of joGrey: 1
-    of joRgb: 3
-    else: 4
+  let chans = outputChannels(d.info, d.opts.output)
   let rowBytes = w * chans
   var anyBad: bool
   result = countGoodMcus(d, anyBad)

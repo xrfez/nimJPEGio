@@ -1,26 +1,25 @@
-## The README's example compiles and runs.
+## The README's examples, the full-size decode and the reduced one, compile and run.
 ##
-## Seen to fail: `describe` misspelt in the example ("undeclared identifier").
+## Seen to fail: `describe` misspelt in either example ("undeclared identifier").
 
 import std/[assertions, os, osproc, strutils, tempfiles]
 
 const Root = currentSourcePath().parentDir.parentDir
 
-proc example(readme: string): string =
-  ## The text of the first `nim` block.
+proc examples(readme: string): seq[string] =
+  ## The text of each `nim` block.
   var inBlock = false
   for line in readme.splitLines:
     if inBlock:
       if line == "```":
-        break
-      result.add line
-      result.add '\n'
+        inBlock = false
+      else:
+        result[^1].add line & "\n"
     elif line == "```nim":
       inBlock = true
+      result.add ""
 
-proc main*() =
-  let code = example(readFile(Root / "README.md"))
-  doAssert code.len > 0, "the README has no nim example"
+proc run(code, printed: string) =
   let dir = createTempDir("readme", "")
   defer:
     removeDir(dir)
@@ -33,7 +32,13 @@ proc main*() =
     workingDir = dir,
   )
   doAssert exitCode == 0, output
-  doAssert "7 x 5: no problem" in output, output
+  doAssert printed in output, output
+
+proc main*() =
+  let code = examples(readFile(Root / "README.md"))
+  doAssert code.len == 2, "the README should have two nim examples"
+  run(code[0], "7 x 5: no problem")
+  run(code[1], "1 x 1: no problem")
 
 when isMainModule:
   main()

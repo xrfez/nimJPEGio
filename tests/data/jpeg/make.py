@@ -694,10 +694,41 @@ def encoder_set():
          "CMYK", "four components, JFIF, no Adobe", "cmyk", 4, rgb=False)
 
 
+def fnv(data):
+    h = 0xCBF29CE484222325
+    for b in data:
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return h
+def scaled_digests(folder):
+    """One line `name divisor width height digest` per fixture and scale Pillow can give."""
+    lines = []
+    for f in sorted(os.listdir(folder)):
+        if not f.endswith(".jpg"):
+            continue
+        for d in (2, 4, 8):
+            im = Image.open(os.path.join(folder, f))
+            w, h = im.size
+            im.draft("YCbCr" if im.mode == "RGB" else im.mode, (max(1, w // d), max(1, h // d)))
+            try:
+                im.load()
+            except OSError:
+                print('unreadable:', f, d, file=sys.stderr)
+                continue
+            if im.size != (1 + (w - 1) // d, 1 + (h - 1) // d):
+                continue  # Pillow does not reduce a side below one sample asked for
+            data = im.tobytes()
+            if im.mode == "CMYK":
+                data = bytes(255 - v for v in data)  # Pillow undoes the Adobe inversion
+            lines.append("%s %d %d %d %016x" % (f[:-4], d, im.size[0], im.size[1], fnv(data)))
+    return lines
+
+
 if __name__ == "__main__":
     pillow_set()
     encoder_set()
     progressive_set()
     with open(os.path.join(HERE, "index.txt"), "w") as f:
         f.write("\n".join(index) + "\n")
+    with open(os.path.join(HERE, "scaled.txt"), "w") as f:
+        f.write("\n".join(scaled_digests(HERE)) + "\n")
     print(len(index), "fixtures,", sum(os.path.getsize(os.path.join(HERE, x)) for x in os.listdir(HERE)), "bytes")

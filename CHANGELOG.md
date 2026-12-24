@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Decode sequential and progressive JPEG at half, quarter or eighth resolution with
+  `JpegOptions.scale`. Use the scaled size helpers to allocate the output and
+  `maxSourceBlocks` to bound the number of padded source blocks in reduced decodes.
+  Reduced decodes give libjpeg's samples; at one eighth, subsampled chroma is
+  replicated even with `fancy` on.
+
 ## 0.1.1 (2026-12-23)
 
 - `peekJpeg` reads on to the first scan header, so JFIF, Adobe and restart interval segments
