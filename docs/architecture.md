@@ -95,7 +95,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   and tables-only streams. Imports `encodeoptions`, `huffcode`, `quant`, `scanwriter`, `segmentbuild`,
   `tables`, and `types`.
 - `idct` transforms dequantised blocks into samples. Imports `dctconsts`.
-- `reducedidct` transforms an 8x8 block of dequantised coefficients directly into 4x4, 2x2 or 1x1 samples. It has no decoder imports.
+- `reducedidct` transforms an 8x8 block of dequantised coefficients directly into 4x4, 2x2 or 1x1 samples. Imports `idct`.
 - `blocks` reads sequential and progressive coefficients from the entropy stream. Imports `bitreader`, `tables`, and `types`.
 - `scanheader` reads the component and table selectors of a scan header, counts the scan's
   MCUs, and gives and marks the blocks each component has in an MCU, for interleaved and
@@ -200,11 +200,15 @@ beside them. `-d:jpegChecked` turns the checks back on.
   untouched paths on refusal, file errors and readback with `readJpeg`.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.
+- `tests/tjpegcolour.nim` checks the kernel that turns YCbCr rows into RGB against the JFIF
+  equations, for every Y, Cb and Cr in an optimised build and for a subset in a debug build.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,
   coefficient ranges on all separable sign patterns, quantisation against exact division,
   and round trips through the inverse DCT with unit quantisation steps.
 - `tests/tjpegidct.nim`: the 32-bit inverse DCT against the 64-bit one at its limit.
-- `tests/tjpegreducedidct.nim` checks the reduced transforms against cosine sums, a two-pass integer reference and averages of full-size samples.
+- `tests/tjpegreducedidct.nim` checks the reduced transforms against cosine sums, a two-pass
+  integer reference and averages of full-size samples, and their 32-bit form against the
+  64-bit one at its limit.
 - `tests/tjpegwalk.nim` checks marker framing at every byte of handcrafted headers, metadata
   identifiers and slice offsets, and reconstruction of fixture streams.
 - `tests/tjpegmetabuild.nim` checks append order, size and marker limits, metadata readback,

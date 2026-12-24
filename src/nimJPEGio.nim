@@ -104,8 +104,8 @@
 ## conversion, packing) run with the compiler's overflow and bounds checks off.
 ## They are safe because of invariants stated at each of them (the lengths of
 ## the rows are tested before the loop, the table indices are masked or tested,
-## the arithmetic is on 64-bit values, or on 32-bit ones within the limit proved at
-## `FastIdctLimit`), and `-d:jpegChecked` turns
+## the arithmetic is on 64-bit values, or on 32-bit ones within the limits proved at
+## `FastIdctLimit` and `ReducedIdctLimit`), and `-d:jpegChecked` turns
 ## the checks back on in debug and release builds.
 ## The indexing of the per-block `done` flags, the per-MCU validity flags and
 ## the planes by block coordinates (in the scan and in the output stage) is

@@ -35,9 +35,9 @@ type V8 = array[8, int32]
 when not defined(jpegChecked):
   {.push boundChecks: off, overflowChecks: off.}
 
-template lane(r: var V8, e: untyped) =
+template lane*[W: static int, T](r: var array[W, T], e: untyped) =
   ## Sets every lane `c` of `r` to `e`.
-  for c {.inject.} in 0 ..< 8:
+  for c {.inject.} in 0 ..< W:
     r[c] = e
 
 proc core8(i: array[8, V8], o: var array[8, V8], sh: static int) {.inline.} =
@@ -258,15 +258,15 @@ proc idctWide*(
   for i in 0 ..< 64:
     coef[i] = 0
 
-func fastIdctOk*(coef: array[64, int32]): bool =
-  ## Whether every coefficient is within `FastIdctLimit`, so that `idctFast` is exact.
+func fastIdctOk*(coef: array[64, int32], limit = FastIdctLimit): bool =
+  ## Whether every coefficient is within `limit`. Within `FastIdctLimit` `idctFast` is exact.
   # The smallest and the largest, not the largest `abs`: that overflows for low(int32), and
   # its check would keep this loop from being vectorised.
   var lo, hi = 0'i32
   for c in coef:
     lo = min(lo, c)
     hi = max(hi, c)
-  result = lo >= -FastIdctLimit and hi <= FastIdctLimit
+  result = lo >= -limit and hi <= limit
 
 proc idct*(
     coef: var array[64, int32],
