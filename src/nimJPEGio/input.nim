@@ -31,9 +31,10 @@ proc splitRgb(
     ycc: bool,
 ) =
   if ycc:
-    # The Y weights sum to 65536. Each chroma difference is at most
-    # 255 * 32768 in magnitude. Rounding chroma ties down keeps the largest
-    # biased sum at 2^24 - 1, so all three results fit in a byte.
+    # The JFIF equations use libjpeg's weights and rounding in 16-bit fixed
+    # point. Changing either can change the output bytes. The Y weights sum
+    # to 65536. Each chroma difference is at most 255 * 32768 in magnitude.
+    # Rounding chroma ties down keeps the largest biased sum at 2^24 - 1.
     const Offset = (128'i32 shl 16) + 32767
     for x in 0 ..< w:
       let r = int32(src[stride * x])
