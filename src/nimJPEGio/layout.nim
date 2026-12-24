@@ -9,19 +9,19 @@ const
   CoefficientSlack = 8'i64 shl 20
 
 type
-  PlaneLayout* = object ## Geometry of one component, in blocks or samples.
+  PlanePlan* = object ## Geometry of one component, in blocks or samples.
     gridW*, gridH*: int ## Padded block grid for interleaved scans.
     bw*, bh*: int ## Visible block grid for non-interleaved scans.
     side*: int ## Side of a transformed block in samples.
     width*, height*: int ## Visible samples.
     stride*, rows*: int ## Padded samples.
 
-  JpegLayout* = object ## Geometry and buffer sizes, valid when status is jsOk.
+  FramePlan* = object ## Geometry and buffer sizes, valid when status is jsOk.
     status*: JpegStatus
     width*, height*: int ## Output dimensions.
     hmax*, vmax*: int ## Largest source sampling factors.
     mcusX*, mcusY*: int ## Source MCU grid.
-    planes*: array[4, PlaneLayout]
+    planes*: array[4, PlanePlan]
 
 func divisor*(scale: JpegScale): int {.inline.} =
   ## Divisor of an output axis at this scale.
@@ -49,7 +49,7 @@ func planeAxis(
 
 func planeLayout(
     info: JpegInfo, i: int, hmax, vmax, mcusX, mcusY, baseSide: int64
-): PlaneLayout =
+): PlanePlan =
   let
     h = int64(info.hSamp[i])
     v = int64(info.vSamp[i])
@@ -61,7 +61,7 @@ func planeLayout(
         baseSide
     x = planeAxis(int64(info.width), h, hmax, mcusX, side)
     y = planeAxis(int64(info.height), v, vmax, mcusY, side)
-  PlaneLayout(
+  PlanePlan(
     gridW: int(x.grid),
     gridH: int(y.grid),
     bw: int(x.blocks),
@@ -91,10 +91,10 @@ func samplingMaxima(info: JpegInfo): tuple[h, v: int64] =
 
 func planFrame(
     info: JpegInfo, channels: int, scale: JpegScale, maxSamples, maxSourceBlocks: int
-): JpegLayout =
+): FramePlan =
   let (hmax, vmax) = samplingMaxima(info)
   if hmax == 0:
-    return JpegLayout(status: jsBadSampling)
+    return FramePlan(status: jsBadSampling)
 
   # The guarded JPEG ranges bound padded axes to 65544 samples, across at most
   # four components. Even the total dense store and workspace fit in int64.
@@ -105,7 +105,7 @@ func planFrame(
     sourceSamples = area * int64(info.components)
     outputBytes = area * int64(channels)
   if max(sourceSamples, outputBytes) > int64(maxSamples):
-    result = JpegLayout(status: jsTooLarge)
+    result = FramePlan(status: jsTooLarge)
   else:
     let
       mcusX = ceilDiv(int64(info.width), 8 * hmax)
@@ -140,7 +140,7 @@ func planFrame(
         sourceBlocks, coefficientBytes, int64(maxSamples), int64(maxSourceBlocks)
       )
     ):
-      result = JpegLayout(status: jsTooLarge)
+      result = FramePlan(status: jsTooLarge)
     else:
       result.width = width
       result.height = height
@@ -155,7 +155,7 @@ func planLayout*(
     scale: JpegScale,
     opts: JpegOptions,
     maxSourceBlocks = DefaultMaxSourceBlocks,
-): JpegLayout =
+): FramePlan =
   ## Sizes the buffers for the frame and the resolved output channel count.
   ## Returns `jsTooLarge` for invalid axes, exceeded limits or unrepresentable
   ## sizes, `jsComponents` for an unsupported component count, `jsBadSampling`
@@ -165,10 +165,10 @@ func planLayout*(
   ## cap independently of this plan.
   if info.width notin 1 .. MaxFrameAxis or info.height notin 1 .. MaxFrameAxis or
       info.width > opts.maxWidth or info.height > opts.maxHeight:
-    result = JpegLayout(status: jsTooLarge)
+    result = FramePlan(status: jsTooLarge)
   elif info.components notin {1, 3, 4}:
-    result = JpegLayout(status: jsComponents)
+    result = FramePlan(status: jsComponents)
   elif channels notin {1, 3, 4}:
-    result = JpegLayout(status: jsBadColour)
+    result = FramePlan(status: jsBadColour)
   else:
     result = planFrame(info, channels, scale, opts.maxSamples, maxSourceBlocks)

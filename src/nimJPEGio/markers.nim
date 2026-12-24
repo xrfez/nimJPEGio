@@ -69,7 +69,7 @@ proc setFullGeometry(d: var JpegDecoder, hmax, vmax: int) =
     c.stride = c.gridW * c.side
     c.rows = c.gridH * c.side
 
-proc setReducedGeometry(d: var JpegDecoder, plan: JpegLayout) =
+proc setReducedGeometry(d: var JpegDecoder, plan: FramePlan) =
   let side = 8 div d.opts.scale.divisor
   d.mcusX = plan.mcusX
   d.mcusY = plan.mcusY
