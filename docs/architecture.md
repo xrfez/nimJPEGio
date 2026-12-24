@@ -6,11 +6,12 @@ How the code is laid out and why. Keep it true: change it in the same commit as 
 
 Internal modules live under `src/nimJPEGio/`. The imports below list internal modules.
 
-- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `layout`, `markers`, `output`, `progressive`, `sequential`, and `types`.
+- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `layout`, `markers`, `output`, `progressive`, `segmentwalk`, `sequential`, and `types`.
 - `types` defines the API data types, encoder options and shared decoder state. It has no decoder imports.
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
 - `tables` builds Huffman tables and reads quantisation tables. Imports `types`.
-- `markers` walks segments and reads frame headers and standalone tables. Imports `layout`, `tables` and `types`.
+- `segmentwalk` finds markers and checks segment lengths for image headers and standalone tables. Imports `tables` and `types`.
+- `markers` interprets frame headers and standalone tables. Imports `layout`, `segmentwalk`, `tables` and `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
 - `scanwriter` shares sequential block and MCU traversal between symbol counting and bit emission. Imports `bitwriter` and `huffcode`.

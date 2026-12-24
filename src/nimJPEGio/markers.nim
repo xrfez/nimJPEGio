@@ -1,29 +1,12 @@
 ## `markers` walks segments and reads frame headers and standalone tables.
-## Imports `layout`, `tables` and `types`.
+## Imports `layout`, `segmentwalk`, `tables` and `types`.
 
 import std/importutils
-import ./[layout, tables, types]
+import ./[layout, segmentwalk, tables, types]
 
 {.push raises: [].}
 
 privateAccess(JpegDecoder)
-
-proc nextMarker(data: openArray[byte], pos: var int): int =
-  ## The code of the next marker (pos moves past it), -1 at the end of the data.
-  var p = pos
-  result = -1
-  while p < data.len and result < 0:
-    if data[p] == 0xFF:
-      while p < data.len and data[p] == 0xFF:
-        inc p
-      if p < data.len:
-        let m = int(data[p])
-        inc p
-        if m != 0:
-          result = m
-    else:
-      inc p
-  pos = p
 
 func defaultColour(info: JpegInfo): JpegColour =
   case info.components
@@ -163,89 +146,71 @@ proc finishInfo(d: var JpegDecoder) =
   d.info.colour = defaultColour(d.info)
   d.info.restartInterval = d.ri
 
-proc readSegment(d: var JpegDecoder, data: openArray[byte], m: int): JpegStatus =
-  ## Reads the segment of marker `m` and moves `d.pos` past it. `d.sosB` is 0 until the
-  ## first scan header: what comes later is not reported in `d.info`.
-  let remaining = data.len - d.pos
-  if remaining < 2:
-    result = jsTruncated
-  else:
-    let len = be16(data, d.pos)
-    if len < 2:
+proc readSegment(d: var JpegDecoder, data: openArray[byte], m, a, b: int): JpegStatus =
+  ## Interprets a framed segment. `d.sosB` is 0 until the first scan header.
+  result = jsOk
+  case m
+  of 0xC4, 0xDB:
+    if not (d.peeking and d.hasFrame):
+      result =
+        if m == 0xC4:
+          parseDht(d.tabs, data, a, b)
+        else:
+          parseDqt(d.tabs, data, a, b)
+  of 0xDD:
+    if b - a != 2:
       result = jsBadMarker
-    elif len > remaining:
-      result = jsTruncated
     else:
-      let a = d.pos + 2
-      let b = d.pos + len
-      d.pos = b
-      result = jsOk
-      case m
-      of 0xC4, 0xDB:
-        if not (d.peeking and d.hasFrame):
-          result =
-            if m == 0xC4:
-              parseDht(d.tabs, data, a, b)
-            else:
-              parseDqt(d.tabs, data, a, b)
-      of 0xDD:
-        if len != 4:
-          result = jsBadMarker
-        else:
-          # Later scans use the new interval even after info is final.
-          d.ri = be16(data, a)
-      of 0xE0:
-        if d.sosB == 0 and b - a >= 14 and data[a] == byte('J') and
-            data[a + 1] == byte('F') and data[a + 2] == byte('I') and
-            data[a + 3] == byte('F') and data[a + 4] == 0:
-          d.info.jfif = true
-      of 0xEE:
-        if d.sosB == 0 and b - a >= 12 and data[a] == byte('A') and
-            data[a + 1] == byte('d') and data[a + 2] == byte('o') and
-            data[a + 3] == byte('b') and data[a + 4] == byte('e'):
-          d.info.adobe = true
-          d.info.adobeTransform = int(data[a + 11])
-      of 0xC0, 0xC1, 0xC2:
-        result = parseSof(d, data, a, b, m)
-      of 0xC9, 0xCA, 0xCC:
-        result = jsArithmetic
-      of 0xC3, 0xCB:
-        result = jsLossless
-      of 0xC5, 0xC6, 0xC7, 0xCD, 0xCE, 0xCF, 0xDE, 0xDF:
-        result = jsHierarchical
-      of 0xDC:
-        result = jsDnl
-      of 0xC8, 0x02 .. 0xBF:
-        result = jsBadMarker
-      of 0xDA:
-        if not d.hasFrame:
-          result = jsNoFrame
-        else:
-          d.sosA = a
-          d.sosB = b
-      else:
-        discard # APPn, COM, JPGn: skipped
+      # Later scans use the new interval even after info is final.
+      d.ri = be16(data, a)
+  of 0xE0:
+    if d.sosB == 0 and b - a >= 14 and data[a] == byte('J') and data[a + 1] == byte('F') and
+        data[a + 2] == byte('I') and data[a + 3] == byte('F') and data[a + 4] == 0:
+      d.info.jfif = true
+  of 0xEE:
+    if d.sosB == 0 and b - a >= 12 and data[a] == byte('A') and data[a + 1] == byte('d') and
+        data[a + 2] == byte('o') and data[a + 3] == byte('b') and
+        data[a + 4] == byte('e'):
+      d.info.adobe = true
+      d.info.adobeTransform = int(data[a + 11])
+  of 0xC0, 0xC1, 0xC2:
+    result = parseSof(d, data, a, b, m)
+  of 0xC9, 0xCA, 0xCC:
+    result = jsArithmetic
+  of 0xC3, 0xCB:
+    result = jsLossless
+  of 0xC5, 0xC6, 0xC7, 0xCD, 0xCE, 0xCF, 0xDE, 0xDF:
+    result = jsHierarchical
+  of 0xDC:
+    result = jsDnl
+  of 0xDA:
+    if not d.hasFrame:
+      result = jsNoFrame
+    else:
+      d.sosA = a
+      d.sosB = b
+  else:
+    discard # APPn, COM, JPGn: skipped
 
 proc walk*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
   ## Reads segments from `d.pos` through the next scan header (`d.sosA`..`d.sosB`)
   ## or until the end of the image (`d.eoi`) or a segment error.
   result = jsOk
   let beforeFirstScan = d.sosB == 0
-  var stop = false
-  while not stop:
-    let m = nextMarker(data, d.pos)
-    if m < 0 or m == 0xD9:
+  var span: SegmentSpan
+  while true:
+    result = nextSegment(data, d.pos, span)
+    if result != jsOk:
+      break
+    case span.marker
+    of -1, 0xD9:
       d.eoi = true
-      d.sawEoi = m == 0xD9
-      stop = true
-    elif m == 0x01 or (m >= 0xD0 and m <= 0xD7):
-      discard
-    elif m == 0xD8:
-      result = jsBadMarker
-      stop = true
+      d.sawEoi = span.marker == 0xD9
+      break
     else:
-      result = readSegment(d, data, m)
-      stop = result != jsOk or m == 0xDA
+      result = readSegment(d, data, span.marker, span.a, span.b)
+      if result != jsOk or span.marker == 0xDA:
+        break
   if beforeFirstScan:
     finishInfo(d)
 
@@ -255,37 +220,25 @@ proc readJpegTables*(data: openArray[byte], tables: var JpegTables): JpegStatus 
   ## held before except the tables the stream defines again. APPn, COM and DRI
   ## segments are skipped; a frame or scan header is `jsBadMarker`. After a
   ## failure `tables` is unspecified and should be discarded.
-  if data.len < 2 or data[0] != 0xFF or data[1] != 0xD8:
+  if not hasSoi(data):
     return jsNotJpeg
   var pos = 2
+  var span: SegmentSpan
   result = jsOk
-  var stop = false
-  while not stop:
-    let m = nextMarker(data, pos)
-    if m < 0 or m == 0xD9:
-      stop = true
-    elif m == 0x01 or (m >= 0xD0 and m <= 0xD7):
-      discard
-    elif m == 0xD8 or m == 0xDA or (m >= 0xC0 and m <= 0xCF and m != 0xC4 and m != 0xCC) or
-        m < 0xC0:
+  while result == jsOk:
+    result = nextSegment(data, pos, span)
+    case span.marker
+    of -1, 0xD9:
+      break
+    of 0xD8, 0xDA, 0xC0 .. 0xC3, 0xC5 .. 0xCB, 0xCD .. 0xCF, 0x02 .. 0xBF:
+      # Tables streams reject these markers before considering their length.
       result = jsBadMarker
-      stop = true
-    elif pos + 2 > data.len:
-      result = jsTruncated
-      stop = true
     else:
-      let len = be16(data, pos)
-      let a = pos + 2
-      let b = pos + len
-      if len < 2:
-        result = jsBadMarker
-      elif b > data.len:
-        result = jsTruncated
-      else:
-        pos = b
-        if m == 0xC4:
-          result = parseDht(tables, data, a, b)
-        elif m == 0xDB:
-          result = parseDqt(tables, data, a, b)
-      if result != jsOk:
-        stop = true
+      if result == jsOk:
+        case span.marker
+        of 0xC4:
+          result = parseDht(tables, data, span.a, span.b)
+        of 0xDB:
+          result = parseDqt(tables, data, span.a, span.b)
+        else:
+          discard
