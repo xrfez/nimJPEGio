@@ -33,6 +33,7 @@ block scaleAxes:
     doAssert scaledAxis(low(int), scale) == 0, "minimum axis"
 
 proc checkFullSize(name: string) =
+  let opts = JpegOptions(output: joStored, maxSourceBlocks: 0)
   let file = readFile(Fixtures / name & ".jpg")
   var data = newSeq[byte](file.len)
   for i, c in file:
@@ -41,9 +42,9 @@ proc checkFullSize(name: string) =
   let header = peekJpeg(data)
   doAssert header.ok, name
   var
-    dst = newSeq[byte](outputSize(header.info, joStored))
+    dst = newSeq[byte](outputSize(header.info, opts))
     decoder: JpegDecoder
-  let decoded = decoder.decodeJpeg(data, dst, JpegOptions(maxSourceBlocks: 0))
+  let decoded = decoder.decodeJpeg(data, dst, opts)
   doAssert decoded.ok, name
   let plan = planLayout(decoded.info, decoded.info.components, jscFull, Unlimited)
   doAssert plan.status == jsOk, name

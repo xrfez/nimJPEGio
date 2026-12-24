@@ -1,5 +1,5 @@
 ## `output` writes rows to the caller's buffer and fills damaged regions.
-## Imports `colour`, `types`, and `upsampling`.
+## Imports `colour`, `decoderstate`, `types`, and `upsampling`.
 
 import std/importutils
 import ./[colour, decoderstate, types, upsampling]

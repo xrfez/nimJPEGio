@@ -16,6 +16,7 @@ const
   Scan = @[0xFF'u8, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0]
   DcScan = @[0xFF'u8, 0xDA, 0, 8, 1, 1, 0, 0, 0, 0]
   AcScan = @[0xFF'u8, 0xDA, 0, 8, 1, 1, 0, 1, 63, 0]
+  Stored = JpegOptions(output: joStored)
 
 proc checkReaders(
     data: openArray[byte],
@@ -27,11 +28,12 @@ proc checkReaders(
     dec: JpegDecoder
     dst: array[1, byte]
   doAssert peekJpeg(data).status == peekStatus, label & " peek"
-  doAssert decodeJpeg(data, dst).status == decodeStatus, label & " decode"
-  doAssert decodeJpeg(data, emptyTables, dst).status == decodeStatus,
+  doAssert decodeJpeg(data, dst, Stored).status == decodeStatus, label & " decode"
+  doAssert decodeJpeg(data, emptyTables, dst, Stored).status == decodeStatus,
     label & " with tables"
-  doAssert decodeJpeg(dec, data, dst).status == decodeStatus, label & " with decoder"
-  doAssert decodeJpeg(dec, data, emptyTables, dst).status == decodeStatus,
+  doAssert decodeJpeg(dec, data, dst, Stored).status == decodeStatus,
+    label & " with decoder"
+  doAssert decodeJpeg(dec, data, emptyTables, dst, Stored).status == decodeStatus,
     label & " with decoder and tables"
   doAssert readJpegTables(data, tables) == tablesStatus, label & " read tables"
 
@@ -127,7 +129,7 @@ block betweenScans:
     dst: array[1, byte]
   for n in Soi.len .. data.len:
     let header = peekJpeg(data.toOpenArray(0, n - 1))
-    let decoded = decodeJpeg(dec, data.toOpenArray(0, n - 1), dst)
+    let decoded = decodeJpeg(dec, data.toOpenArray(0, n - 1), dst, Stored)
     doAssert not header.info.jfif and not header.info.adobe, "peek went past SOS"
     doAssert not decoded.info.jfif and not decoded.info.adobe, "metadata between scans"
   checkReaders(data, jsOk, jsOk, jsBadMarker, "complete two-scan image")

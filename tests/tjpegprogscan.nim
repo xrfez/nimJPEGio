@@ -120,7 +120,7 @@ proc compareFixture(name: string, data: openArray[byte]): FixtureStats =
   let info = peekJpeg(data).info
   var
     dec: JpegDecoder
-    pixels = newSeq[byte](outputSize(info, joStored))
+    pixels = newSeq[byte](outputSize(info, Stored))
   doAssert decodeJpeg(dec, data, pixels, JpegOptions(output: joStored, maxScans: 900)).ok,
     "fixture decode " & name
   var hMax, vMax = 1

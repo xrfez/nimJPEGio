@@ -25,7 +25,7 @@ proc decoded(
     data: openArray[byte], size: int, progressive: bool, tables = JpegTables()
 ): seq[byte] =
   result = newSeq[byte](size)
-  let picture = decodeJpeg(data, tables, result)
+  let picture = decodeJpeg(data, tables, result, JpegOptions(output: joStored))
   doAssert picture.status == jsOk and picture.written == size and
     picture.mcus == picture.mcusTotal, "incomplete decode " & $picture.status
   doAssert picture.info.progressive == progressive, "wrong frame kind"

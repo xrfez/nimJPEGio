@@ -417,7 +417,7 @@ proc checkFlat(width, height, n, h, v: int, restart: uint16, codes: ScanCodes) =
     "DC-only scan refused"
   jpeg.add [0xFF'u8, 0xD9]
   var pixels = newSeq[byte](width * height * n)
-  let decoded = decodeJpeg(jpeg, pixels)
+  let decoded = decodeJpeg(jpeg, pixels, JpegOptions(output: joStored))
   doAssert decoded.status == jsOk, "DC-only JPEG decode: " & $decoded.status
   doAssert decoded.written == pixels.len
   for y in 0 ..< height:

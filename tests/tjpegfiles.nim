@@ -1,6 +1,8 @@
 ## Checks the file boundary, byte limits and parity with the memory decoder.
 ## Seen to fail with the open/read skipped, the byte cap or EOF checks removed,
-## the default options changed, or the decoder's status or pixels dropped;
+## `JpegOptions.output` defaulting to `joStored`, `readJpeg` with a default output
+## of its own, `JpegOptions.maxSamples` defaulting to 2^29, or the decoder's status
+## or pixels dropped;
 ## the empty `pixels` of a refused picture left as it was or only shortened to
 ## length 0; `close(file)` removed; a FIFO read with one `read` call per chunk.
 ## The FIFO test hung with an immediate child exit when the reader was in the
@@ -21,6 +23,7 @@ const
   Data = currentSourcePath().parentDir / "data"
   Grey = Data / "jpeg" / "grey_7x5_q75.jpg"
   Cmyk = Data / "jpeg" / "cmyk_32x24_q90.jpg"
+  Ycck = Data / "jpeg" / "ycck_32x24_q90.jpg"
   Progressive = Data / "jpeg" / "enc_prog_bands_420_96x40.jpg"
   Deep = Data / "jpeg" / "enc_prog_deep_scans_8x8.jpg"
   Camera = Data / "meta" / "camera.jpg"
@@ -125,13 +128,52 @@ block fixtures:
   doAssert turned.orientation == 1 and upright(turned) == turned,
     "upright camera orientation"
 
-  let half = JpegOptions(scale: jscHalf)
+  let half = JpegOptions(output: joStored, scale: jscHalf)
   let grey = readJpeg(Grey, half)
   checkDecode(grey, readFile(Grey), half, "half grey")
-  doAssert grey.channels == 1, "explicit scale keeps the options' stored output"
+  doAssert grey.channels == 1, "stored output at half size"
 
   let rgba = JpegOptions(output: joRgba)
   checkDecode(readJpeg(Cmyk, rgba), readFile(Cmyk), rgba, "CMYK to RGBA")
+
+proc checkDefaultRgb(path: string, components: int) =
+  ## Every call gives RGB when the options say nothing of the output.
+  let
+    source = readFile(path)
+    data = @(source.toOpenArrayByte(0, source.high))
+    plain = readJpeg(path)
+    limited = JpegOptions(maxScans: 100)
+    size = outputSize(plain.info, limited)
+  doAssert plain.status == jsOk and plain.info.components == components, path
+  doAssert readJpeg(path, limited) == plain, "one option changes the output: " & path
+  doAssert plain == readJpeg(path, Rgb) and plain.channels == 3, "not RGB: " & path
+  doAssert size == plain.pixels.len, "the size is not that of RGB: " & path
+  doAssert peekJpeg(data).ok and peekJpeg(data, limited).ok, "peek: " & path
+
+  let tables = JpegTables()
+  var
+    dec: JpegDecoder
+    pixels = newSeq[byte](size)
+  template check(call: JpegResult) =
+    pixels = newSeq[byte](size)
+    doAssert call.ok and pixels == plain.pixels, "decodeJpeg is not RGB: " & path
+
+  check decodeJpeg(data, pixels)
+  check decodeJpeg(data, tables, pixels)
+  check decodeJpeg(dec, data, pixels)
+  check decodeJpeg(dec, data, tables, pixels)
+  check decodeJpeg(data, pixels, limited)
+  check decodeJpeg(data, tables, pixels, limited)
+  check decodeJpeg(dec, data, pixels, limited)
+  check decodeJpeg(dec, data, tables, pixels, limited)
+
+  let stored = readJpeg(path, JpegOptions(output: joStored))
+  doAssert stored.status == jsOk and stored.channels == components and
+    stored.pixels != plain.pixels, "stored samples on request: " & path
+
+block rgbWithoutAsking:
+  for (path, components) in [(Grey, 1), (Camera, 3), (Cmyk, 4), (Ycck, 4)]:
+    checkDefaultRgb(path, components)
 
 proc greyWithoutTable(side: int): string =
   ## The grey fixture claiming `side` by `side` pixels, its first Huffman table
@@ -148,6 +190,11 @@ proc greyWithoutTable(side: int): string =
 
 proc checkRefusedPixels(dir: string) =
   let path = dir / "no_table.jpg"
+  # 3 * 9460 * 9460 is just over the 2^28 samples of the default limit.
+  writeFile(path, greyWithoutTable(9460))
+  let large = readJpeg(path)
+  doAssert large.status == jsTooLarge and large.pixels.capacity == 0,
+    "over the default sample limit: " & $large.status
   for side in [7, 4600]:
     writeFile(path, greyWithoutTable(side))
     let refused = readJpeg(path)

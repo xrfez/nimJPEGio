@@ -125,7 +125,7 @@ block unsupportedDensity:
           )
 
 proc decoded(data: seq[byte]): seq[byte] =
-  let opts = JpegOptions()
+  let opts = JpegOptions(output: joStored)
   let header = peekJpeg(data, opts)
   doAssert header.status == jsOk, "peek for pixel comparison"
   result = newSeq[byte](outputSize(header.info, opts))

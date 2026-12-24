@@ -53,12 +53,12 @@ proc main*() =
     doAssert sp.len == 10
     let size = 17 * 33 * 3
     proc refused(bad: seq[byte], at: int, what: string) =
-      let (r, b) = decode(bad, JpegOptions(), size)
+      let (r, b) = decode(bad, Stored, size)
       doAssert r.status == jsBadScan, what & ": " & $r.status
       if at == 0:
         doAssert r.written == 0, what
       else:
-        let (r2, b2) = decode(upToScan(d, at), JpegOptions(), size)
+        let (r2, b2) = decode(upToScan(d, at), Stored, size)
         doAssert r2.status == jsOk and b == b2, what & ": picture before the bad scan"
 
     proc withTail(n: int, ss, se, ahal: byte): seq[byte] =
@@ -86,7 +86,7 @@ proc main*() =
     var dup = d[0 ..< sp[1].stop]
     dup.add d[sp[0].start ..< sp[1].stop]
     dup.add d[sp[1].stop ..< d.len]
-    let (rd, _) = decode(dup, JpegOptions(), size)
+    let (rd, _) = decode(dup, Stored, size)
     doAssert rd.status == jsBadScan
     # an AC scan of two components; a component that is not in the frame; a repeated one
     var two = scanBody(d, 1)
@@ -112,12 +112,12 @@ proc main*() =
     # an AC scan before the DC scan decodes (the blocks are not decoded without their DC)
     # a Huffman table that the scan needs and the stream never defined
     let (tabs, img) = splitTables(d)
-    doAssert decode(img, JpegOptions(), size)[0].status == jsMissingTable
+    doAssert decode(img, Stored, size)[0].status == jsMissingTable
     var t = JpegTables()
     doAssert readJpegTables(tabs, t) == jsOk
-    let (rt, bt) = decode(img, JpegOptions(), size, t, true)
+    let (rt, bt) = decode(img, Stored, size, t, true)
     doAssert rt.ok, $rt.status
-    doAssert bt == decode(d, JpegOptions(), size)[1]
+    doAssert bt == decode(d, Stored, size)[1]
 
   block progressive_scan_bounds:
     # a scan sent again (500 times) and a legal script of 128 scans: both end at the rule
@@ -128,35 +128,36 @@ proc main*() =
       rep.add d[sp[1].start ..< sp[1].stop]
     rep.add [0xFF'u8, 0xD9]
     let t0 = epochTime()
-    let (r, _) = decode(rep, JpegOptions(), 17 * 33 * 3)
+    let (r, _) = decode(rep, Stored, 17 * 33 * 3)
     doAssert r.status == jsBadScan and r.written > 0, $r.status
     doAssert epochTime() - t0 < 0.5
     doAssert MaxProgressiveScans == 500 and JpegOptions().maxScans == 500
     let many = readBytes(Dir / "enc_prog_many_scans_8x8.jpg")
     doAssert scanSpans(many).len == 128
     # at the default the 128 scans are legal and complete
-    let (rm, bm) = decode(many, JpegOptions(), 64)
+    let (rm, bm) = decode(many, Stored, 64)
     doAssert rm.ok and not rm.info.incomplete
     # lowered to 100: scan 100 is accepted, 101 refused; the picture is that of 100 scans
-    let low = JpegOptions(maxScans: 100)
+    let low = JpegOptions(output: joStored, maxScans: 100)
     let (rl, bl) = decode(many, low, 64)
     doAssert rl.status == jsBadScan and rl.written == 64
     let (r100, b100) = decode(upToScan(many, 100), low, 64)
     doAssert r100.ok and r100.info.incomplete and b100 == bl
     let (r101, b101) = decode(upToScan(many, 101), low, 64)
     doAssert r101.status == jsBadScan and b101 == bl
-    doAssert decode(many, JpegOptions(maxScans: 0), 64)[0].status == jsBadScan
+    doAssert decode(many, JpegOptions(output: joStored, maxScans: 0), 64)[0].status ==
+      jsBadScan
     # a legal stream of 896 scans (every bit of every coefficient apart): 500 at the default
     let deep = readBytes(Dir / "enc_prog_deep_scans_8x8.jpg")
     doAssert scanSpans(deep).len == 896
     let t1 = epochTime()
-    let (rd, bd) = decode(deep, JpegOptions(), 64)
+    let (rd, bd) = decode(deep, Stored, 64)
     doAssert rd.status == jsBadScan and rd.written == 64 and epochTime() - t1 < 0.5
-    let (r500, b500) = decode(upToScan(deep, 500), JpegOptions(), 64)
+    let (r500, b500) = decode(upToScan(deep, 500), Stored, 64)
     doAssert r500.ok and r500.info.incomplete and b500 == bd
-    doAssert decode(upToScan(deep, 501), JpegOptions(), 64)[0].status == jsBadScan
+    doAssert decode(upToScan(deep, 501), Stored, 64)[0].status == jsBadScan
     # raised, the whole stream decodes, completely
-    let (rall, _) = decode(deep, JpegOptions(maxScans: 900), 64)
+    let (rall, _) = decode(deep, JpegOptions(output: joStored, maxScans: 900), 64)
     doAssert rall.ok and not rall.info.incomplete
 
   block progressive_picture_grows_scan_by_scan:
@@ -167,14 +168,14 @@ proc main*() =
     ]:
       let d = fixture(name)
       let pk = peekJpeg(d)
-      let size = outputSize(pk.info, joStored)
-      let (full, fb) = decode(d, JpegOptions(), size)
+      let size = outputSize(pk.info, Stored)
+      let (full, fb) = decode(d, Stored, size)
       doAssert full.ok
       let n = scanSpans(d).len
       var last = 1.0e9
       var dcDone = 0
       for k in 1 .. n:
-        let (r, b) = decode(upToScan(d, k), JpegOptions(), size)
+        let (r, b) = decode(upToScan(d, k), Stored, size)
         doAssert r.ok and r.info.incomplete == (k < n), name
         if k == n:
           doAssert b == fb, name
@@ -192,7 +193,7 @@ proc main*() =
     var cases = 0
     var dirtyNoise: JpegDecoder
     var mem = newSeq[byte](64 * 48 * 3)
-    doAssert decodeJpeg(dirtyNoise, fixture("progressive_64x48"), mem).ok
+    doAssert decodeJpeg(dirtyNoise, fixture("progressive_64x48"), mem, Stored).ok
     for f in fixtures():
       if isProgressive(f.name):
         let d = fixture(f.name)
@@ -228,12 +229,12 @@ proc main*() =
     let sp = scanSpans(d)
     doAssert sp.len == 6
     for n in 1 ..< sp.len:
-      let (_, before) = decode(upToScan(d, n), JpegOptions(), 64)
+      let (_, before) = decode(upToScan(d, n), Stored, 64)
       var cuts = 0
       for cut in sp[n].hdrEnd ..< sp[n].stop:
         var c = d[0 ..< cut]
         c.add [0xFF'u8, 0xD9]
-        let (r, b) = decode(c, JpegOptions(), 64)
+        let (r, b) = decode(c, Stored, 64)
         doAssert r.status == jsTruncated, $r.status
         doAssert b == before, "scan " & $n & " cut at " & $cut
         inc cuts
@@ -244,23 +245,23 @@ proc main*() =
     let sp = scanSpans(d)
     let size = 35 * 19 * 3
     # complete: ok, not flagged
-    let (rf, _) = decode(d, JpegOptions(), size)
+    let (rf, _) = decode(d, Stored, size)
     doAssert rf.ok and not rf.info.incomplete
     # whole scans then the end of image, the DC sent: ok, flagged
     for k in 1 ..< sp.len:
-      let (r, _) = decode(upToScan(d, k), JpegOptions(), size)
+      let (r, _) = decode(upToScan(d, k), Stored, size)
       doAssert r.ok and r.info.incomplete and r.mcus == r.mcusTotal, $k
     # a script that never sends the high bands at all (DC scan then end)
-    doAssert decode(upToScan(d, 1), JpegOptions(), size)[0].ok
+    doAssert decode(upToScan(d, 1), Stored, size)[0].ok
     # cut inside a scan, with or without an end of image after it: truncated
     for k in 1 ..< sp.len:
       let mid = (sp[k].hdrEnd + sp[k].stop) div 2
-      doAssert decode(d[0 ..< mid], JpegOptions(), size)[0].status == jsTruncated, $k
-      doAssert decode(d[0 ..< mid] & @[0xFF'u8, 0xD9], JpegOptions(), size)[0].status ==
+      doAssert decode(d[0 ..< mid], Stored, size)[0].status == jsTruncated, $k
+      doAssert decode(d[0 ..< mid] & @[0xFF'u8, 0xD9], Stored, size)[0].status ==
         jsTruncated, $k
     # whole scans but no end of image: truncated
     for k in 1 ..< sp.len:
-      let (r, _) = decode(d[0 ..< sp[k - 1].stop], JpegOptions(), size)
+      let (r, _) = decode(d[0 ..< sp[k - 1].stop], Stored, size)
       doAssert r.status == jsTruncated and r.info.incomplete, $k
     # the end of image after the DC scan of only some components: the rest has no DC
     let nonint = fixture("enc_prog_nosa_420_35x19")
@@ -270,7 +271,7 @@ proc main*() =
     var noDc = nonint[0 ..< sn[0].start]
     noDc.add nonint[sn[0].stop ..< sn[^1].stop]
     noDc.add [0xFF'u8, 0xD9]
-    let (rn, _) = decode(noDc, JpegOptions(), size)
+    let (rn, _) = decode(noDc, Stored, size)
     doAssert rn.status == jsTruncated and rn.mcus == 0, $rn.status
     # a peek never says incomplete
     doAssert not peekJpeg(d).info.incomplete
@@ -290,11 +291,11 @@ proc main*() =
       let h = pk.height
       let sp = scanSpans(d)
       for n in 1 ..< sp.len:
-        let (ra, a) = decode(upToScan(d, n), JpegOptions(), w * h)
-        let (rb, b) = decode(upToScan(d, n + 1), JpegOptions(), w * h)
+        let (ra, a) = decode(upToScan(d, n), Stored, w * h)
+        let (rb, b) = decode(upToScan(d, n + 1), Stored, w * h)
         doAssert ra.ok and rb.ok
         for cut in sp[n].hdrEnd ..< sp[n].stop:
-          let (r, p) = decode(d[0 ..< cut] & @[0xFF'u8, 0xD9], JpegOptions(), w * h)
+          let (r, p) = decode(d[0 ..< cut] & @[0xFF'u8, 0xD9], Stored, w * h)
           doAssert r.status == jsTruncated or r.ok, $r.status
           var seenOld = false
           for by in 0 ..< (h + 7) div 8:
@@ -325,7 +326,7 @@ proc main*() =
     doAssert seen
     var bad = d
     bad[p + 1] = 0xD0 + ((d[p + 1] - 0xD0 + 3) and 7)
-    let (r, _) = decode(bad, JpegOptions(), 32 * 24 * 3)
+    let (r, _) = decode(bad, Stored, 32 * 24 * 3)
     doAssert r.status == jsDamaged and r.written > 0, $r.status
 
   block progressive_hostile_bytes:
@@ -345,7 +346,7 @@ proc main*() =
         for v in [0'u8, 0xFF, d[i] xor 0x55, byte(rnd.next() and 255)]:
           var m = d
           m[i] = v
-          discard decode(m, JpegOptions(), size)
+          discard decode(m, Stored, size)
           inc decoded
       for i in 0 ..< 150:
         var m = d
@@ -354,7 +355,7 @@ proc main*() =
         for j in 0 ..< 8:
           if a + j < m.len:
             m[a + j] = d[(b + j) mod d.len]
-        discard decode(m, JpegOptions(), size)
+        discard decode(m, Stored, size)
         inc decoded
     doAssert decoded > 3000
 
@@ -395,15 +396,18 @@ proc main*() =
     big[sof + 6] = 0
     big[sof + 7] = 0x20
     big[sof + 8] = 0
-    doAssert peekJpeg(big).status == jsOk and peekJpeg(big).info.progressive
-    doAssert decode(big, JpegOptions(maxSamples: 1 shl 20), 100)[0].status == jsTooLarge
+    doAssert peekJpeg(big, Stored).status == jsOk and
+      peekJpeg(big, Stored).info.progressive
+    doAssert decode(big, JpegOptions(output: joStored, maxSamples: 1 shl 20), 100)[0].status ==
+      jsTooLarge
     let m0 = getTotalMem()
-    doAssert decode(big, JpegOptions(), 100)[0].status == jsBufferSize
+    doAssert decode(big, Stored, 100)[0].status == jsBufferSize
     doAssert getTotalMem() - m0 < 1 shl 20
-    # 16384 x 16384: above the default limit
-    big[sof + 5] = 0x40
-    big[sof + 7] = 0x40
-    doAssert decode(big, JpegOptions(), 100)[0].status == jsTooLarge
+    # 20000 x 20000: above the default limit
+    for i in [5, 7]:
+      big[sof + i] = 0x4E
+      big[sof + i + 1] = 0x20
+    doAssert decode(big, Stored, 100)[0].status == jsTooLarge
     # the same claim in a small stream, decoded into a buffer that fits: the work is the
     # picture's (here 8192 x 8192 grey), not the stream's; it ends truncated
     var claim = fixture("progressive_grey_64x48")
@@ -412,7 +416,7 @@ proc main*() =
     claim[sof + 7] = 0x04
     claim[sof + 8] = 0
     let t0 = epochTime()
-    let (rc, _) = decode(claim, JpegOptions(), 1024 * 1024)
+    let (rc, _) = decode(claim, Stored, 1024 * 1024)
     doAssert rc.status in {jsTruncated, jsDamaged} and epochTime() - t0 < 1.0,
       $rc.status
 

@@ -33,10 +33,6 @@ func outputHeight*(info: JpegInfo, scale: JpegScale): int {.inline.} =
   ## Output height at `scale`, rounded up, or zero for a nonpositive source height.
   scaledAxis(info.height, scale)
 
-func outputSize*(info: JpegInfo, output: JpegOutput): int {.inline.} =
-  ## Full-size output bytes, or zero for an invalid, impossible or unrepresentable size.
-  outputBytes(info.width, info.height, outputChannels(info, output))
-
 func outputSize*(info: JpegInfo, opts: JpegOptions): int {.inline.} =
   ## Output bytes at `opts.scale`, or zero for an invalid, impossible or
   ## unrepresentable size. Use `peekJpeg` with `opts` to check decode limits.

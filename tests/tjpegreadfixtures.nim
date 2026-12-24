@@ -43,13 +43,13 @@ static:
 
 block optionDefaults:
   var opts = JpegOptions()
-  doAssert opts.output == joStored and opts.scale == jscFull and opts.colour == jcDefault and
-    opts.maxWidth == 65535 and opts.maxHeight == 65535 and opts.maxSamples == 1 shl 26 and
+  doAssert opts.output == joRgb and opts.scale == jscFull and opts.colour == jcDefault and
+    opts.maxWidth == 65535 and opts.maxHeight == 65535 and opts.maxSamples == 1 shl 28 and
     opts.maxSourceBlocks == 1 shl 22 and opts.maxScans == 500 and opts.fill == 0 and
     opts.fillAlpha == 0 and opts.inverted == jiAuto and opts.fancy,
     "reader option defaults"
-  opts.output = joRgb
-  doAssert JpegOptions(output: joRgb) == opts, "RGB output keeps the other defaults"
+  opts.output = joStored
+  doAssert Stored == opts, "stored output keeps the other defaults"
 
 proc main*() =
   ## Checks every fixture against the stored libjpeg samples, then tables and colour.
@@ -156,14 +156,13 @@ proc main*() =
     var t = JpegTables()
     doAssert readJpegTables(dqt, t) == jsOk and readJpegTables(dht, t) == jsOk
     let img = splitTables(d)[1]
-    let a = decode(img, JpegOptions(), 17 * 33 * 3, t, true)
-    let b = decode(d, JpegOptions(), 17 * 33 * 3)
+    let a = decode(img, Stored, 17 * 33 * 3, t, true)
+    let b = decode(d, Stored, 17 * 33 * 3)
     doAssert a[0].ok and a[1] == b[1]
     # only half of the tables: the other half is missing
     var half = JpegTables()
     doAssert readJpegTables(dqt, half) == jsOk
-    doAssert decode(img, JpegOptions(), 17 * 33 * 3, half, true)[0].status ==
-      jsMissingTable
+    doAssert decode(img, Stored, 17 * 33 * 3, half, true)[0].status == jsMissingTable
 
   block tables_refusals:
     var t = JpegTables()

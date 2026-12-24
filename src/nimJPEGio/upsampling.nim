@@ -1,4 +1,4 @@
-## `upsampling` scales component planes to full-width rows. Imports `types`.
+## `upsampling` scales component planes to full-width rows. Imports `decoderstate`.
 
 from std/bitops import fastLog2
 import ./decoderstate

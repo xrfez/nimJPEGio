@@ -22,6 +22,7 @@ const
   Short = 3
   Long = 4
   Rational = 5
+  Stored = JpegOptions(output: joStored)
 
 func bytes(s: string): seq[byte] =
   for c in s:
@@ -102,20 +103,20 @@ proc checkImage(
   doAssert header.ok, label & ": peek " & $header.status
   doAssert (header.info.width, header.info.height) == (width, height), label & ": size"
   expectFacts(header.info, expected, label)
-  let size = outputSize(header.info, joStored)
+  let size = outputSize(header.info, Stored)
   var
     dec: JpegDecoder
     tables: JpegTables
     dst = newSeq[byte](size)
   result = newSeq[byte](size)
-  let decoded = decodeJpeg(dec, data, tables, result)
+  let decoded = decodeJpeg(dec, data, tables, result, Stored)
   doAssert decoded.ok and decoded.info == header.info, label & ": decode info"
   template checkDecode(call: JpegResult) =
     doAssert call == decoded and dst == result, label & ": overloads"
 
-  checkDecode(decodeJpeg(dec, data, dst))
-  checkDecode(decodeJpeg(data, tables, dst))
-  checkDecode(decodeJpeg(data, dst))
+  checkDecode(decodeJpeg(dec, data, dst, Stored))
+  checkDecode(decodeJpeg(data, tables, dst, Stored))
+  checkDecode(decodeJpeg(data, dst, Stored))
 
 proc check(
     before: seq[byte], expected: JpegInfo, label: string, between: seq[byte] = @[]
@@ -364,8 +365,8 @@ block fixtures:
       24,
     ), "orientation 3 preserves pixels"
   var dec: JpegDecoder
-  doAssert probe(dec, camera, JpegOptions()) == jsOk
-  doAssert probe(dec, motorola, JpegOptions()) == jsOk
+  doAssert probe(dec, camera, Stored) == jsOk
+  doAssert probe(dec, motorola, Stored) == jsOk
   let dpi = pixelsPerInch(peekJpeg(motorola).info)
   doAssert dpi.unit == juInch and abs(dpi.x - 299.9994) < 1e-9 and dpi.y == dpi.x
 
@@ -385,7 +386,7 @@ block randomExif:
     let stream = image(exif(blockBytes))
     let header = peekJpeg(stream)
     var dst: array[1, byte]
-    let decoded = decodeJpeg(stream, dst)
+    let decoded = decodeJpeg(stream, dst, Stored)
     doAssert header.ok and decoded.ok and header.info == decoded.info and dst == [
       128'u8
     ]

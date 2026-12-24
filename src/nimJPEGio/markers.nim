@@ -1,5 +1,5 @@
 ## `markers` walks segments and reads frame headers and standalone tables.
-## Imports `exif`, `layout`, `segmentwalk`, `tables` and `types`.
+## Imports `decoderstate`, `exif`, `layout`, `segmentwalk`, `tables` and `types`.
 
 import std/importutils
 import ./[decoderstate, exif, layout, segmentwalk, tables, types]
