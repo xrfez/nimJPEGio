@@ -1,6 +1,9 @@
 ## Checks packed EXIF orientations, refusal without writes, and upright pictures.
 ## Seen to fail with the mapping reduced to a copy, the dimension and buffer
 ## guards removed, or the orientation and dimension updates removed from upright.
+## Also failed with orientation 6 transposed, the identity copy bypassed, the
+## output axes kept in stored order, a block unclamped or a column skipped, the
+## channel dispatch omitted, the tail copied, or upright always applying orientation 5.
 
 import std/assertions
 import nimJPEGio
@@ -17,20 +20,75 @@ const Orders = [
   [2, 5, 1, 4, 0, 3],
 ]
 
+proc referenceTurn(src: openArray[byte], w, h, channels, orientation: int): seq[byte] =
+  # EXIF's orientation table maps stored coordinates to displayed coordinates.
+  let dstWidth = if orientation in 5 .. 8: h else: w
+  result = newSeq[byte](w * h * channels)
+  for y in 0 ..< h:
+    for x in 0 ..< w:
+      let (u, v) =
+        case orientation
+        of 2:
+          (w - 1 - x, y)
+        of 3:
+          (w - 1 - x, h - 1 - y)
+        of 4:
+          (x, h - 1 - y)
+        of 5:
+          (y, x)
+        of 6:
+          (h - 1 - y, x)
+        of 7:
+          (h - 1 - y, w - 1 - x)
+        of 8:
+          (y, w - 1 - x)
+        else:
+          (x, y)
+      let fromByte = (y * w + x) * channels
+      let toByte = (v * dstWidth + u) * channels
+      for c in 0 ..< channels:
+        result[toByte + c] = src[fromByte + c]
+
+proc checkOrientations(w, h, channels: int) =
+  const Tail = [253'u8, 35, 87, 210]
+  let size = w * h * channels
+  var picture =
+    JpegPicture(width: w, height: h, channels: channels, pixels: newSeq[byte](size))
+  for i in 0 ..< size:
+    picture.pixels[i] = byte((i xor (i shr 8) xor (i shr 16)) and 255)
+  picture.pixels.add [16'u8, 91, 118, 204]
+  var dst = newSeq[byte](size)
+  dst.add Tail
+  for orientation in 0 .. 8:
+    let label =
+      $w & "x" & $h & ", channels " & $channels & ", orientation " & $orientation
+    let expected = referenceTurn(picture.pixels, w, h, channels, orientation)
+    for i in 0 ..< size:
+      dst[i] = not expected[i]
+    doAssert orientPixels(picture.pixels, w, h, channels, orientation, dst) == jsOk,
+      label
+    doAssert dst.toOpenArray(0, size - 1) == expected, "orientPixels bytes: " & label
+    doAssert dst.toOpenArray(size, dst.high) == Tail,
+      "bytes after the picture: " & label
+
+    picture.orientation = orientation
+    let turned = upright(picture)
+    let dimensions =
+      if orientation in 5 .. 8:
+        (h, w)
+      else:
+        (w, h)
+    doAssert (turned.width, turned.height) == dimensions, "upright dimensions: " & label
+    if orientation in 0 .. 1:
+      doAssert turned.pixels == picture.pixels, "upright copy: " & label
+    else:
+      doAssert turned.pixels == expected, "upright bytes: " & label
+
 block mappings:
   for channels in [1, 3, 4]:
-    var src = newSeq[byte](6 * channels)
-    for i in 0 ..< src.len:
-      src[i] = byte(i)
-    for orientation, order in Orders:
-      let label = "orientation " & $orientation & " with " & $channels & " channels"
-      var dst = newSeq[byte](src.len + 1)
-      dst[^1] = 255
-      doAssert orientPixels(src, 3, 2, channels, orientation, dst) == jsOk, label
-      for i, pixel in order:
-        for c in 0 ..< channels:
-          doAssert dst[i * channels + c] == byte(pixel * channels + c), label
-      doAssert dst[^1] == 255, "bytes after the picture"
+    for w in 1 .. 40:
+      for h in 1 .. 40:
+        checkOrientations(w, h, channels)
 
 block refusals:
   let src = [1'u8, 2, 3, 4, 5, 6]
@@ -101,3 +159,7 @@ block uprightPictures:
   let invalid =
     JpegPicture(width: 3, height: 2, channels: 1, orientation: 9, pixels: pixels)
   doAssert upright(invalid) == invalid, "upright invalid orientation"
+
+block largeMappings:
+  for channels in [1, 3, 4]:
+    checkOrientations(4000, 3000, channels)

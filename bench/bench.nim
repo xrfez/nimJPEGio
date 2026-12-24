@@ -1,5 +1,5 @@
-## Times decoding and encoding on pictures made in memory. `bench/README.md` says how to
-## run it and how to read its lines.
+## Times decoding, encoding and orientation on pictures made in memory.
+## `bench/README.md` says how to run it and how to read its lines.
 
 import std/[algorithm, monotimes, os, sequtils, strformat, strutils, times]
 import nimJPEGio
@@ -286,6 +286,29 @@ proc benchTiles(wanted: seq[string], lib: LibJpeg, ran: var int) =
     benchEncode("tiles-encode-420", tiles, TileSide, shape, jhOptimised, lib)
     inc ran
 
+proc benchOrientations(wanted: seq[string], ran: var int) =
+  const
+    Width = 4000
+    Height = 3000
+  for channels in [3, 4]:
+    let names = toSeq(0 .. 8).mapIt(&"orient-{channels}ch-{it}")
+    if names.anyIt(selected(it, wanted)):
+      let size = Width * Height * channels
+      var src = newSeq[byte](size)
+      var dst = newSeq[byte](size)
+      for i in 0 ..< size:
+        src[i] = byte(i and 255)
+      for orientation, name in names:
+        if selected(name, wanted):
+          doAssert orientPixels(src, Width, Height, channels, orientation, dst) == jsOk
+          var fastest = high(int64)
+          for _ in 0 ..< Rounds:
+            let start = getMonoTime()
+            doAssert orientPixels(src, Width, Height, channels, orientation, dst) == jsOk
+            fastest = min(fastest, elapsedNs(start))
+          echo &"{name:<24}{float(fastest) / 1_000_000:9.3f} ms  best of {Rounds}"
+          inc ran
+
 proc main() =
   let args = commandLineParams()
   var
@@ -300,11 +323,13 @@ proc main() =
   if wanted.len == 0 and only.len > 0:
     wanted = @[only]
   let statistic = if lib == nil: "median of" else: "fastest of"
-  echo &"nimJPEGio benchmark: {BuildMode} build, Nim {NimVersion}, {statistic} {Rounds} rounds"
+  echo &"nimJPEGio benchmark: {BuildMode} build, Nim {NimVersion} " &
+    &"(decoding and encoding use the {statistic} {Rounds} rounds)"
   var ran = 0
   benchDecodes(wanted, lib, ran)
   benchEncodes(wanted, lib, ran)
   benchTiles(wanted, lib, ran)
+  benchOrientations(wanted, ran)
   if ran == 0:
     quit "no case has a name holding " & wanted.join(" or ")
 
