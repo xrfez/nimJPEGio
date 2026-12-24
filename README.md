@@ -1,8 +1,22 @@
 # nimJPEGio
 
-Reads JPEG images in plain Nim, using only the standard library. It decodes ordinary JPEG
-(baseline and progressive; grey, colour and CMYK) into a buffer you own. It does not read
-JPEG 2000, and it does not write JPEG.
+Reads and writes JPEG images in plain Nim using only the standard library.
+It decodes baseline and progressive JPEG into a buffer you own and writes
+baseline JPEG from grey, RGB or RGBA pixels. JPEG 2000 is unsupported.
+
+## Install
+
+Nim 2.4.2 or later. No dependencies.
+
+```
+nimble install https://github.com/xrfez/nimJPEGio
+```
+
+For a package that uses it, the line for its nimble file:
+
+```
+requires "https://github.com/xrfez/nimJPEGio"
+```
 
 ```nim
 import nimJPEGio
@@ -55,6 +69,17 @@ else:
 `JpegOptions.scale` defaults to `jscFull`. Use `jscHalf`, `jscQuarter` or `jscEighth` to
 reduce both output axes, rounding up. Pass the same options to `peekJpeg`, `outputSize`
 and `decodeJpeg`, so that the limits are checked for the reduced picture.
+`JpegInfo` keeps reporting the source dimensions.
+
+## Writing
+
+`encodeJpeg` appends a baseline JPEG to a byte sequence. A refusal leaves the
+sequence unchanged. It accepts grey, RGB or RGBA rows, discards alpha and stores
+grey or YCbCr. The defaults are quality 75, 4:2:0 and optimised Huffman tables.
+CMYK, stored RGB, progressive output and metadata are unsupported.
+
+This example reads a reduced picture and writes it as a thumbnail. With RGB
+pixels already in memory, only the last five lines are needed.
 
 ```nim
 import nimJPEGio
@@ -73,9 +98,23 @@ let width = outputWidth(header.info, opts.scale)
 let height = outputHeight(header.info, opts.scale)
 # For a sound 7 by 5 picture this prints: 1 x 1: no problem
 echo width, " x ", height, ": ", describe(decoded.status)
+
+var jpeg: seq[byte]
+let status = encodeJpeg(pixels, width, height, jpeg,
+  JpegEncodeOptions(quality: 85))
+if status != jsOk: quit describe(status)
+writeFile("thumbnail.jpg", jpeg)
 ```
 
-`JpegInfo` keeps reporting the source dimensions.
+For tiles, reuse a `JpegEncoder` per thread. It keeps about two bytes per stored
+sample of the largest picture so far (chroma at its reduced size). After growing
+for a larger picture it can hold up to twice that, and the old store too while
+it grows; a fresh `JpegEncoder()` holds no spare. With `sharedTables: true`,
+call `writeJpegTables` once with the same options. The tables depend only on
+quality, grey or colour, and the Huffman choice; tiles written with the same
+three decode with them. A different quality gives wrong colours that no status
+reports. This shares quantisation tables and, with `jhStandard`, Huffman tables.
+Optimised Huffman tables stay in each tile.
 
 ## What it reads
 

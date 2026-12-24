@@ -2,7 +2,7 @@
 
 version       = "0.2.0"
 author        = "xrfez"
-description   = "A JPEG reader in plain Nim: baseline and progressive, grey, colour and CMYK, for input that cannot be trusted"
+description   = "Baseline and progressive JPEG decoding and baseline JPEG encoding in plain Nim"
 license       = "MIT"
 srcDir        = "src"
 

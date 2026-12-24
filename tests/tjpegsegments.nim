@@ -4,7 +4,7 @@
 ## bypassed colour refusal, swapped AC tables, and changed sampling and identifiers.
 
 import std/assertions
-import nimJPEGio
+import nimJPEGio except writeJpegTables
 import nimJPEGio/[huffcode, quant, scanwriter, segments, tables, types]
 
 type QualitySteps = object

@@ -1,5 +1,18 @@
-## Decodes 8-bit sequential and progressive JPEG streams into caller-owned buffers.
+## Reads sequential and progressive JPEG and writes baseline JPEG with 8-bit samples.
 ## Use `peekJpeg` and `outputSize` to size the buffer before calling `decodeJpeg`.
+##
+## Writing
+## =======
+## `encodeJpeg` appends a baseline JFIF image to a byte sequence. Supply
+## interleaved grey, RGB or RGBA pixels. Colour is stored as YCbCr with
+## 4:2:0, 4:2:2 or 4:4:4 sampling. The defaults are quality 75, 4:2:0 and
+## optimised Huffman tables. Reuse a `JpegEncoder` across pictures.
+## For abbreviated streams, set `sharedTables` and use `writeJpegTables` once
+## with the same options. The tables depend only on quality, grey or colour,
+## and the Huffman choice; tiles written with the same three decode with them.
+## A different quality gives wrong colours that no status reports.
+## Such streams omit JFIF and the shared tables.
+## CMYK and stored RGB are not written yet: jsBadColour.
 ##
 ## What is decoded
 ## ===============
@@ -53,8 +66,8 @@
 ## `jsDamaged`) and `mcus` counting the MCUs with their DC; a block that the cut falls
 ## inside keeps what the scans before gave it.
 ##
-## Hostile input
-## =============
+## Decoding hostile input
+## ======================
 ## Nothing here raises and nothing allocates by an unchecked number. The caller
 ## sets the largest width, height and sample count (`JpegOptions`); a frame
 ## above them is refused before any allocation (a 140-byte stream that claims
@@ -131,8 +144,15 @@
 
 import std/importutils
 import
-  ./nimJPEGio/
-    [layout, markers, metadata, output, progressive, segmentwalk, sequential, types]
+  ./nimJPEGio/[
+    encoder, layout, markers, metadata, output, progressive, segmentwalk, sequential,
+    types,
+  ]
+
+export
+  JpegLayout, JpegSubsampling, JpegHuffman, JpegEncodeOptions, JpegEncoder, encodeJpeg
+
+export writeJpegTables
 
 export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,

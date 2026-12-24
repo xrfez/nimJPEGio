@@ -13,10 +13,13 @@ const
     "bitreader", "blocks", "colour", "idct", "layout", "markers", "metadata", "output",
     "progressive", "reducedidct", "sequential", "upsampling",
   ]
+  #!fmt: off
   Writers = [
     "bitwriter", "downsampling", "fdct", "huffcode", "input", "quant", "scanwriter",
     "segments",
+    "encoder",
   ]
+  #!fmt: on
 
 proc layerError(name, source: string): string =
   const Separators = AllChars - (Letters + Digits + {'_'})
