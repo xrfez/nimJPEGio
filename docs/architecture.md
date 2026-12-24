@@ -56,8 +56,14 @@ hot kernels, which run with overflow and bounds checks off and state their invar
 beside them. `-d:jpegChecked` turns the checks back on.
 
 ## Tests
-- `tests/tjpegread.nim`: fixtures against libjpeg's samples, refusals, damaged streams.
-  `tests/data/jpeg/make.py` writes the fixtures.
+- `tests/tjpegreadfixtures.nim` checks fixtures against libjpeg's samples, shared
+  table streams and the default colour rule. `tests/data/jpeg/make.py` writes the fixtures.
+- `tests/tjpegreadrefusals.nim` checks refusals, size caps and markers read after the frame.
+- `tests/tjpegreadhostile.nim` checks damaged and partial pictures, restart markers,
+  cuts, splices and other hostile input.
+- `tests/tjpegreadprogressive.nim` checks progressive scans.
+- `tests/utils/jpegread.nim` reads those fixtures, decodes into a guarded buffer and
+  splits header segments.
 - `tests/tjpegscale.nim` covers reduced decoding, damage, resource limits and decoder reuse.
 - `tests/tjpeglayout.nim` checks scaled geometry, full-size fixture parity, and buffer budgets.
 - `tests/tjpegentropy.nim` checks Annex K codes, bit packing, stuffing and restart markers,
