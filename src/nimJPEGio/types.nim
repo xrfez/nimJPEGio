@@ -150,6 +150,7 @@ type
       ## JFIF density, rounded to whole numbers. Both sides must be finite and
       ## round to 1..65535, and the unit must be known. Stored RGB, CMYK, YCCK
       ## and `sharedTables` require the default (unitless 1 by 1).
+      ## Store the density of RGB, CMYK and YCCK pictures in EXIF (`addExif`).
     segments*: seq[byte] = @[]
       ## Complete APPn and COM segments in file order. Build directly in
       ## `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile`
@@ -211,7 +212,9 @@ type
       ## inch, also in a damaged block.
     jeDamaged ## Broken directory or value. Readable facts are still reported.
 
-  JpegInfo* = object ## What the headers say, without decoding the picture.
+  JpegInfo* = object
+    ## What the headers say, without decoding the picture. Damage inside metadata
+    ## leaves the JPEG status and the pixels unaffected.
     width*, height*: int ## the source picture's size in pixels
     components*: int ## 1, 3 or 4
     precision*: int ## bits per sample (8)

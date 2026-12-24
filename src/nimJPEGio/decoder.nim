@@ -248,10 +248,20 @@ proc decodeJpeg*(
   ## Decodes the image stream `data`, using `tables` for any table the stream
   ## does not define itself, into `dst` as interleaved 8-bit samples in the
   ## layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must
-  ## hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written). A
-  ## picture that decodes only in part still fills the whole picture area (see
-  ## the module description); `result.written` is 0 when no picture was
-  ## started. The result's `info` is valid from the frame header on. It reports
+  ## hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written).
+  ##
+  ## A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan
+  ## refused after earlier ones) is still written whole and is valid as a picture.
+  ## `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of
+  ## the others is `opts.fill`, and their alpha in `joRgba` is `opts.fillAlpha`.
+  ## A good MCU never depends on data that was not decoded. Its components at
+  ## full size are exact. So is its chroma, except samples whose upsampling
+  ## filter would reach a block that was not decoded: those repeat the edge. In
+  ## a progressive stream an MCU is good once its DC is decoded, so it can be
+  ## coarse. A block that the cut falls inside keeps what earlier scans gave it.
+  ## `result.written` is 0 when no picture was started.
+  ##
+  ## The result's `info` is valid from the frame header on. It reports
   ## marker information at the first scan header, including density and EXIF
   ## orientation. The decoder writes the pixels in the stored orientation.
   ## Apply `orientPixels` to turn them for display.

@@ -118,16 +118,7 @@
 ## A reusable `JpegDecoder` retains its workspace until reset with `JpegDecoder()`
 ## or dropped. It keeps no reference to the input. Use a separate decoder per thread.
 ##
-## A damaged scan is not all lost: the MCUs decoded before the damage are
-## kept (for a progressive stream, see the scan scripts above), the rest of the
-## picture is filled with `JpegOptions.fill`, and the status says what went wrong
-## (`jsDamaged` or `jsTruncated`) with the count of MCUs that are good in
-## `JpegResult.mcus`. The buffer is then fully written and valid as a picture. The contract for such a picture: a good MCU never
-## depends on data that was not decoded (its output is bit-identical whatever
-## the decoder's memory held before: zeros or another picture); components
-## at full size are exact in good MCUs; chroma is exact except for the samples
-## whose upsampling filter would reach a block that was not decoded, which are
-## computed with edge replication, as at the border of the picture.
+## A damaged or cut scan can still give a picture: `decodeJpeg` says what it holds.
 ##
 ## Output
 ## ======

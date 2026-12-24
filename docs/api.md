@@ -72,7 +72,11 @@ proc decodeJpeg(dec: var JpegDecoder; data: openArray[byte]; tables: JpegTables;
                 dst: var openArray[byte]; opts: JpegOptions = JpegOptions()): JpegResult
 ```
 
-Decodes the image stream `data`, using `tables` for any table the stream does not define itself, into `dst` as interleaved 8-bit samples in the layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written). A picture that decodes only in part still fills the whole picture area (see the module description); `result.written` is 0 when no picture was started. The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. `dec` keeps its memory between calls, so decoding many pictures of one size allocates only the first time.
+Decodes the image stream `data`, using `tables` for any table the stream does not define itself, into `dst` as interleaved 8-bit samples in the layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written).
+
+A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan refused after earlier ones) is still written whole and is valid as a picture. `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of the others is `opts.fill`, and their alpha in `joRgba` is `opts.fillAlpha`. A good MCU never depends on data that was not decoded. Its components at full size are exact. So is its chroma, except samples whose upsampling filter would reach a block that was not decoded: those repeat the edge. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the cut falls inside keeps what earlier scans gave it. `result.written` is 0 when no picture was started.
+
+The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. `dec` keeps its memory between calls, so decoding many pictures of one size allocates only the first time.
 
 Raises nothing.
 
@@ -497,6 +501,7 @@ JpegEncodeOptions {.requiresInit.} = object
   density*: JpegDensity = (x: 1.0, y: 1.0, unit: juNone) ## JFIF density, rounded to whole numbers. Both sides must be finite and
                                                          ## round to 1..65535, and the unit must be known. Stored RGB, CMYK and
                                                          ## `sharedTables` require the default (unitless 1 by 1).
+                                                         ## Store the density of RGB and CMYK pictures in EXIF (`addExif`).
   segments*: seq[byte] = [] ## Complete APPn and COM segments in file order. Build directly in
                             ## `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile`
                             ## or `addComment`, or copy them with `copySegments`. Malformed segments,
@@ -606,7 +611,7 @@ JpegInfo = object
   xmp*: bool                 ## A standard or extended XMP segment was seen before the first scan.
 ```
 
-What the headers say, without decoding the picture.
+What the headers say, without decoding the picture. Damage inside metadata leaves the JPEG status and the pixels unaffected.
 
 ### `JpegResult`
 
@@ -679,3 +684,16 @@ func outputChannels(info: JpegInfo; output: JpegOutput): int
 Samples per pixel of `output` for this stream, 0 when the combination is impossible (`joCmyk` needs four components).
 
 Raises nothing.
+
+## nimJPEGio/writefile
+
+### `writeJpeg`
+
+```nim fragment
+proc writeJpeg(path: string; pixels: openArray[byte]; width, height: int;
+               opts = JpegEncodeOptions()): JpegStatus
+```
+
+Encodes pixels in memory, then writes a JPEG file at `path`, replacing any existing file. Returns `jsOk` on success. An encoding refusal returns the encoder's status and leaves the path untouched. Raises `IOError` if the file cannot be opened or written. A failed write can leave a partial file. Writing can block on the disk. The defaults are quality 75 and 4:2:0 chroma sampling. Pixels keep their supplied orientation. Apply `upright` to a picture from `readJpeg` first to keep its displayed orientation. With `sharedTables`, the file requires the separate tables from `writeJpegTables` to decode.
+
+Raises: IOError.

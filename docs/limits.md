@@ -4,8 +4,9 @@
 
 - 8-bit sequential Huffman JPEG, baseline (SOF0) and extended (SOF1).
 - 8-bit progressive Huffman JPEG (SOF2).
-- One, three or four components with sampling factors from 1 to 4. Fractional
-  ratios use replication.
+- One, three or four components with sampling factors from 1 to 4. Ratios that
+  are not whole numbers decode by replication and were not compared with
+  another decoder.
 - Grey, YCbCr, RGB, CMYK and YCCK. Output can be stored samples, grey, RGB,
   RGBA or, for four-component input, CMYK.
 - Abbreviated image streams with tables read separately by `readJpegTables`.
@@ -30,7 +31,7 @@
 | `jsDamaged` | The coded scan data is invalid. | Fetch a clean copy. Use the partial pixels only if your application accepts them. |
 | `jsTruncated` | The stream ended before the picture was complete. | Read the remaining bytes or fetch a complete copy. |
 | `jsNotJpeg` | The start-of-image marker is missing. | Check the format and the start offset. |
-| `jsBadMarker` | A marker, segment length or segment order is invalid. | Check the stream boundaries or replace the damaged source. |
+| `jsBadMarker` | A marker, segment length or segment order is invalid. | Check the stream boundaries or replace the damaged source. Give `readJpegTables` a tables-only stream, not an image. Give `addSegment` an APPn (0xE0..0xEF) or COM (0xFE) marker. |
 | `jsBadFrame` | The frame header is invalid, for example due to zero width or duplicate component IDs. | Get a valid image stream. |
 | `jsBadTable` | A quantisation or Huffman table is invalid. | Replace the damaged table stream or image. |
 | `jsMissingTable` | The scan refers to a table that is undefined. | Supply the matching shared tables if the image is abbreviated. |
@@ -44,14 +45,15 @@
 | `jsDnl` | The frame leaves the height for a DNL marker to define. | Use a decoder with DNL support or obtain a file with the height in its frame header. |
 | `jsComponents` | The frame has a component count other than one, three or four. | Obtain a copy with a supported component layout. |
 | `jsBadSampling` | A sampling factor is outside 1 to 4. | Check the frame header or obtain a valid copy. |
-| `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. |
+| `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. For file and metadata reading, check `maxBytes`. For writing, keep each side at most 65535 and shorten a metadata payload that is too long for its `add` call. |
 | `jsBufferSize` | A caller-supplied buffer is too short. | Size decode output with `outputSize`. For encoding, provide every row with the stated layout and stride. For orientation, size both buffers for the full picture. |
 | `jsBadColour` | The colour model or output is incompatible with the components, or the writer cannot encode the requested model. | Match the output or writer options to the input layout. |
 | `jsBadSize` | Dimensions, stride, channel count or orientation are invalid for the operation. | Check the arguments to `encodeJpeg` or `orientPixels`. |
 | `jsAbsent` | The requested metadata is absent. | Use a default if the metadata is optional. |
 | `jsBadMetadata` | Metadata is invalid, incomplete, repeated or incompatible with the selected write options. | Validate the segments and density, or omit the metadata if it is optional. |
 
-The decoder does not return `jsBadSize`, `jsAbsent` or `jsBadMetadata`.
+The decoder does not return `jsBadSize`, `jsAbsent` or `jsBadMetadata`. An
+exhaustive `case` on `JpegStatus` still needs branches for them.
 A refused progressive scan can still leave pixels from earlier scans.
 
 ## Limits you can set
@@ -82,7 +84,8 @@ A 32-bit program gets `jsTooLarge` when writing progressive pictures over about
 
 | Mistake | Use instead |
 | --- | --- |
-| `var opts: JpegOptions` or `var opts: JpegEncodeOptions` without a value. | Start with `var opts = JpegOptions()` or `var opts = JpegEncodeOptions()` to get the declared defaults. |
+| `var opts: JpegOptions` or `var opts: JpegEncodeOptions` without a value. | Start with `var opts = JpegOptions()` or `var opts = JpegEncodeOptions()` to get the declared defaults. The plain declaration does not compile. |
+| Setting single fields of the `result` of a routine that returns `JpegOptions` or `JpegEncodeOptions`. The compiler only warns, and the other fields are zero. | Start with `result = JpegOptions()` or `result = JpegEncodeOptions()`. |
 | Calling `pixels.setLen(width * height)` for RGB output. | Use `pixels.setLen(outputSize(header.info, opts))` after a successful peek with the same options. |
 | Leaving `inverted: jiAuto` when decoding shared-table CMYK tiles whose samples are stored inverted. The tiles omit the Adobe marker. | Set `inverted: jiYes` for inverted data when converting to grey or RGB. Use `jiNo` for ink amounts. Match the source convention. |
 | Displaying the pixels from `readJpeg` directly and ignoring EXIF orientation. | Display `upright(picture)` with its returned dimensions. |

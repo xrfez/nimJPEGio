@@ -21,7 +21,7 @@ else:
   echo describe(status)
 ```
 
-## Decode a thumbnail and write it
+## Decode a thumbnail and encode it in memory
 
 Use the same options when you peek, size the buffer and decode. Check
 `decoded.status` if you need a complete picture. See
@@ -51,7 +51,7 @@ var jpeg: seq[byte]
 let status = encodeJpeg(pixels, width, height, jpeg,
   JpegEncodeOptions(quality: 85))
 if status != jsOk: quit describe(status)
-writeFile("thumbnail.jpg", jpeg)
+echo jpeg.len > 0  # true
 ```
 
 ## Write JPEG with density and an ICC profile
@@ -69,10 +69,9 @@ var opts = JpegEncodeOptions(quality: 85, progressive: true,
   density: JpegDensity(x: 300, y: 300, unit: juInch))
 let added = addIccProfile(opts.segments, profile.toOpenArrayByte(0, profile.high))
 if added != jsOk: quit describe(added)
-var jpeg: seq[byte]
-let status = encodeJpeg(picture.pixels, picture.width, picture.height, jpeg, opts)
+let status = writeJpeg("with-profile.jpg", picture.pixels, picture.width,
+  picture.height, opts)
 echo describe(status)  # no problem
-if status == jsOk: writeFile("with-profile.jpg", jpeg)
 ```
 
 ## Copy metadata and turn the picture upright
@@ -105,13 +104,51 @@ if status != jsOk: quit describe(status)
 status = setOrientation(opts.segments, 1)  # the pixels are upright now
 if status != jsOk: quit describe(status)
 
-var jpeg: seq[byte]
-status = encodeJpeg(turned.pixels, turned.width, turned.height, jpeg, opts)
+status = writeJpeg("upright.jpg", turned.pixels, turned.width, turned.height, opts)
 if status != jsOk: quit describe(status)
-writeFile("upright.jpg", jpeg)
 # A 24 by 16 picture with orientation 6 and JFIF density of 300 x 240 dots per
 # inch prints the following line.
 # 16 x 24 at 240.0 x 300.0: no problem
 echo turned.width, " x ", turned.height, " at ", opts.density.x, " x ",
   opts.density.y, ": ", describe(status)
 ```
+
+## Write tiles that share their tables
+
+A tiled format such as TIFF can store the tables once and leave them out of
+each tile. This example writes the tables and one tile, then reads them back.
+
+```nim
+import nimJPEGio
+
+let picture = readJpeg("picture.jpg")
+if picture.status != jsOk: quit describe(picture.status)
+
+var opts = JpegEncodeOptions(quality: 85, sharedTables: true)
+var tableBytes: seq[byte]
+var status = writeJpegTables(opts, tableBytes)
+if status != jsOk: quit describe(status)
+
+var encoder: JpegEncoder  # reuse it for the next tile
+var tile: seq[byte]
+status = encodeJpeg(encoder, picture.pixels, picture.width, picture.height, tile, opts)
+if status != jsOk: quit describe(status)
+
+var tables: JpegTables
+status = readJpegTables(tableBytes, tables)
+if status != jsOk: quit describe(status)
+var pixels = newSeq[byte](picture.pixels.len)
+var decoder: JpegDecoder
+let decoded = decodeJpeg(decoder, tile, tables, pixels, JpegOptions(output: joRgb))
+echo describe(decoded.status)  # no problem
+```
+
+- Keep one [`JpegEncoder`](../api.md#jpegencoder) for each thread.
+- Call `writeJpegTables` once, with the options you give the tiles. The tables
+  depend only on quality, whether the model is YCbCr, and the Huffman choice.
+  A different quality gives wrong colours that no status reports.
+- Tiles have no JFIF or Adobe marker and no quantisation tables. For CMYK
+  tiles, see [common mistakes](../limits.md#common-mistakes).
+- With `huffman: jhStandard`, baseline tiles share the Huffman tables too.
+  Optimised baseline tables and progressive scan tables stay in each tile.
+- Leave `density` at its default and `segments` empty.
