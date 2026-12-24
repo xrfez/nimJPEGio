@@ -224,6 +224,17 @@ Appends a JPEG using a temporary workspace. The overload with a `JpegEncoder` ha
 
 Raises nothing.
 
+### `encodeJpeg`
+
+```nim fragment
+proc encodeJpeg(picture: JpegPicture; dst: var seq[byte];
+                opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
+```
+
+Appends a JPEG of a picture from `readJpeg` or `decodeJpeg`. Its width, height, `output` and `channels` say what `pixels` holds: `opts.layout` and `opts.stride` are not looked at. The other options act as in the call for a buffer of pixels. A picture that is not `ok` but has all its pixels (a cut or damaged file) is written like any other and gives `jsOk`, so check `picture.ok` first. `picture.info.inverted` says whether `joCmyk` samples are 255 minus ink. They are turned into ink amounts, and `opts.inverted` still says how the new file stores them. The orientation is not applied: pass `upright(picture)` to keep the displayed orientation. Metadata is not copied (see `copySegments`). `joStored` pixels are written only with one channel, as grey. The picture does not record which colour model three or four stored samples have, so they return `jsBadColour`. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or channels that do not fit `output`, `jsBufferSize` unless `pixels` holds exactly width * height * channels bytes, and otherwise what the call for a buffer of pixels returns.
+
+Raises nothing.
+
 ### `writeJpegTables`
 
 ```nim fragment
@@ -755,5 +766,15 @@ proc writeJpeg(path: string; pixels: openArray[byte]; width, height: int;
 ```
 
 Encodes pixels in memory, then writes a JPEG file at `path`, replacing any existing file. Returns `jsOk` on success. An encoding refusal returns the encoder's status and leaves the path untouched. `pixels` follows the length rule of `encodeJpeg`. Raises `IOError` if the file cannot be opened or written. A failed write can leave a partial file. An error the system reports only when the file is closed (a network disk, say) is not seen. Writing can block on the disk. The defaults are quality 75 and 4:2:0 chroma sampling. Pixels keep their supplied orientation. Apply `upright` to a picture from `readJpeg` first to keep its displayed orientation. With `sharedTables`, the file requires the separate tables from `writeJpegTables` to decode.
+
+Raises: IOError.
+
+### `writeJpeg`
+
+```nim fragment
+proc writeJpeg(path: string; picture: JpegPicture; opts = JpegEncodeOptions()): JpegStatus
+```
+
+Writes a picture from `readJpeg` or `decodeJpeg` to a JPEG file, replacing any existing file. Its size and pixel layout come from the picture, under the rules of `encodeJpeg` for a `JpegPicture`: check `picture.ok` first, as a partial picture is written too. The orientation is not applied (see `upright`) and metadata is not copied (see `copySegments`). A refusal returns the encoder's status and leaves the path untouched. File errors raise `IOError` as in the call for a buffer of pixels.
 
 Raises: IOError.

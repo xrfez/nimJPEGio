@@ -7,7 +7,8 @@
 ## Writing
 ## =======
 ## `encodeJpeg` appends a JPEG from interleaved grey, RGB, RGBA or
-## CMYK pixels. Grey and YCbCr streams carry JFIF. RGB and RGBA default to
+## CMYK pixels. `encodeJpeg` and `writeJpeg` also take a `JpegPicture`, whose
+## size and layout they use. Grey and YCbCr streams carry JFIF. RGB and RGBA default to
 ## YCbCr. The defaults are baseline, quality 75, 4:2:0 sampling and optimised
 ## Huffman tables. Set `progressive: true` for libjpeg's default progressive
 ## scan script, which builds Huffman tables from the picture for each coded scan.

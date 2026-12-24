@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added: `encodeJpeg(picture, dst, opts)` and `writeJpeg(path, picture, opts)` write a
+  `JpegPicture`, taking its size and layout. CMYK keeps its ink amounts, whether the
+  source file stored them inverted or not.
 - Added: `decodeJpeg(bytes)` and `decodeJpeg(bytes, opts)` decode bytes or a string
   into a `JpegPicture`, as `readJpeg` does for a file. `peekJpeg` takes a string.
 - Added: `JpegPicture.output`, the layout of its pixels, and `ok` for a picture and

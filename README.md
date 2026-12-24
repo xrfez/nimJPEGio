@@ -24,11 +24,11 @@ requires "https://github.com/xrfez/nimJPEGio"
 ```nim
 import nimJPEGio
 
-let picture = readJpeg("picture.jpg")
-if not picture.ok:
-  quit describe(picture.status)
-# For a sound 7 by 5 picture this prints: 7 x 5: no problem
-echo picture.width, " x ", picture.height, ": ", describe(picture.status)
+let picture = readJpeg("picture.jpg", JpegOptions(scale: jscHalf))
+if not picture.ok: quit describe(picture.status)
+let status = writeJpeg("small.jpg", upright(picture), JpegEncodeOptions(quality: 85))
+# For a sound picture this prints: no problem
+echo describe(status)
 ```
 
 Start at the [documentation index](docs/index.md).

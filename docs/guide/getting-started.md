@@ -59,8 +59,7 @@ if not picture.ok: quit describe(picture.status)
 echo picture.width, " x ", picture.height, ": ", describe(picture.status)
 
 var jpeg: seq[byte]
-let status = encodeJpeg(picture.pixels, picture.width, picture.height, jpeg,
-  JpegEncodeOptions(quality: 85))
+let status = encodeJpeg(picture, jpeg, JpegEncodeOptions(quality: 85))
 if not status.ok: quit describe(status)
 echo jpeg.len > 0  # true
 ```
@@ -83,8 +82,7 @@ var opts = JpegEncodeOptions(quality: 85, progressive: true,
   density: JpegDensity(x: 300, y: 300, unit: juInch))
 let added = addIccProfile(opts.segments, profile.toOpenArrayByte(0, profile.high))
 if added != jsOk: quit describe(added)
-let status = writeJpeg("with-profile.jpg", picture.pixels, picture.width,
-  picture.height, opts)
+let status = writeJpeg("with-profile.jpg", picture, opts)
 echo describe(status)  # no problem
 ```
 
@@ -118,7 +116,7 @@ if status != jsOk: quit describe(status)
 status = setOrientation(opts.segments, 1)  # the pixels are upright now
 if status != jsOk: quit describe(status)
 
-status = writeJpeg("upright.jpg", turned.pixels, turned.width, turned.height, opts)
+status = writeJpeg("upright.jpg", turned, opts)
 if status != jsOk: quit describe(status)
 # A 24 by 16 picture with orientation 6 and JFIF density of 300 x 240 dots per
 # inch prints the following line.

@@ -428,6 +428,23 @@ proc emitProgressive(enc: var JpegEncoder, p: EncodePlan, dst: var seq[byte]) =
     )
     assert written
 
+proc encodePlanned(
+    enc: var JpegEncoder,
+    pixels: openArray[byte],
+    p: EncodePlan,
+    opts: JpegEncodeOptions,
+    dst: var seq[byte],
+) =
+  enc.prepare(p, opts.quality)
+  enc.coefficients(pixels, p)
+  enc.emitHeaders(p, opts, dst)
+  if opts.progressive:
+    enc.emitProgressive(p, dst)
+  else:
+    enc.huffmanTables(p, opts.huffman)
+    enc.emitBaseline(p, opts, dst)
+  dst.writeEoi()
+
 proc encodeJpeg*(
     enc: var JpegEncoder,
     pixels: openArray[byte],
@@ -473,15 +490,7 @@ proc encodeJpeg*(
   var p: EncodePlan
   result = planEncoding(opts, width, height, pixels.len, dst.len, p)
   if result == jsOk:
-    enc.prepare(p, opts.quality)
-    enc.coefficients(pixels, p)
-    enc.emitHeaders(p, opts, dst)
-    if opts.progressive:
-      enc.emitProgressive(p, dst)
-    else:
-      enc.huffmanTables(p, opts.huffman)
-      enc.emitBaseline(p, opts, dst)
-    dst.writeEoi()
+    enc.encodePlanned(pixels, p, opts, dst)
 
 proc encodeJpeg*(
     pixels: openArray[byte],
@@ -493,6 +502,65 @@ proc encodeJpeg*(
   ## a `JpegEncoder` has the same input, aliasing and status rules.
   var enc: JpegEncoder
   result = encodeJpeg(enc, pixels, width, height, dst, opts)
+
+func pictureLayout(picture: JpegPicture, layout: var JpegLayout): JpegStatus =
+  ## The input layout of the picture's samples, checked against its channels.
+  result = jsOk
+  case picture.output
+  of joStored:
+    # Which model three or four stored components have is not recorded.
+    if picture.channels in {3, 4}:
+      result = jsBadColour
+    else:
+      layout = jlGrey
+  of joGrey:
+    layout = jlGrey
+  of joRgb:
+    layout = jlRgb
+  of joRgba:
+    layout = jlRgba
+  of joCmyk:
+    layout = jlCmyk
+  if result == jsOk and picture.channels != [1, 3, 4, 4][ord(layout)]:
+    result = jsBadSize
+
+proc encodeJpeg*(
+    picture: JpegPicture,
+    dst: var seq[byte],
+    opts: JpegEncodeOptions = JpegEncodeOptions(),
+): JpegStatus =
+  ## Appends a JPEG of a picture from `readJpeg` or `decodeJpeg`. Its width,
+  ## height, `output` and `channels` say what `pixels` holds: `opts.layout` and
+  ## `opts.stride` are not looked at. The other options act as in the call for a
+  ## buffer of pixels.
+  ## A picture that is not `ok` but has all its pixels (a cut or damaged file) is
+  ## written like any other and gives `jsOk`, so check `picture.ok` first.
+  ## `picture.info.inverted` says whether `joCmyk` samples are 255 minus ink.
+  ## They are turned into ink amounts, and `opts.inverted` still says how the new
+  ## file stores them.
+  ## The orientation is not applied: pass `upright(picture)` to keep the displayed
+  ## orientation. Metadata is not copied (see `copySegments`).
+  ## `joStored` pixels are written only with one channel, as grey. The picture
+  ## does not record which colour model three or four stored samples have, so
+  ## they return `jsBadColour`.
+  ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or
+  ## channels that do not fit `output`, `jsBufferSize` unless `pixels` holds
+  ## exactly width * height * channels bytes, and otherwise what the call for a
+  ## buffer of pixels returns.
+  var used = opts
+  used.stride = 0
+  result = pictureLayout(picture, used.layout)
+  if result == jsOk:
+    var p: EncodePlan
+    result =
+      planEncoding(used, picture.width, picture.height, picture.pixels.len, dst.len, p)
+    if result == jsOk:
+      # Inverted samples need one flip more or less than ink amounts to be stored
+      # as `opts.inverted` asks. Only CMYK input reads `p.invert`.
+      if picture.info.inverted:
+        p.invert = not p.invert
+      var enc: JpegEncoder
+      enc.encodePlanned(picture.pixels, p, used, dst)
 
 proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
   ## Appends a tables-only stream for images encoded with `sharedTables`.
