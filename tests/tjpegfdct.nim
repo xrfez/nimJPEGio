@@ -8,6 +8,7 @@
 ## Duplicating Zigzag's last index failed the compile-time permutation check.
 ## With that check removed, the duplicate broke the first round-trip sample.
 ## Reading coefficients in scan order broke the first round-trip sample.
+## Without the assertions check, the bounds test expected a defect in a danger build.
 
 import std/[algorithm, assertions, math, random]
 import nimJPEGio/[dctconsts, fdct, idct, quant]
@@ -109,17 +110,6 @@ proc checkDivision() =
           expected = (c + sgn(c) * 4 * step) div (8 * step)
         doAssert coded[k] == expected, "division at Q=" & $step & ", c=" & $c
 
-when defined(jpegChecked):
-  proc checkCoefficientBounds() =
-    let q = initQuantiser(unitTable())
-    var
-      data: Block
-      coded: array[64, int16]
-    for c in [-8193'i32, 8193'i32, low(int32), high(int32)]:
-      data[Zigzag[^1]] = c
-      doAssertRaises(AssertionDefect):
-        q.quantise(data, coded)
-
 proc checkRoundTrip() =
   let q = initQuantiser(unitTable())
   var rng = initRand(1764)
@@ -148,8 +138,16 @@ proc main*() =
   checkExtremes()
   checkAccuracy()
   checkDivision()
-  when defined(jpegChecked):
-    checkCoefficientBounds()
+  when defined(jpegChecked) and compileOption("assertions"):
+    block coefficientBounds:
+      let q = initQuantiser(unitTable())
+      var
+        data: Block
+        coded: array[64, int16]
+      for c in [-8193'i32, 8193'i32, low(int32), high(int32)]:
+        data[Zigzag[^1]] = c
+        doAssertRaises(AssertionDefect):
+          q.quantise(data, coded)
   checkRoundTrip()
 
 when isMainModule:
