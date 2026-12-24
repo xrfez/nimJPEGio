@@ -631,7 +631,7 @@ What the headers say about the picture. Damage within metadata payloads leaves d
 
 ```nim fragment
 JpegResult = object
-  status*: JpegStatus        ## what stopped it, or no problem; `describe` words it
+  status*: JpegStatus        ## the first fault, or no problem; `describe` words it
   info*: JpegInfo            ## valid once the frame header has been read
   written*: int              ## bytes of the buffer holding a picture (0: the buffer was not touched)
   mcus*: int ## MCUs decoded without a fault, wherever they are in the picture. After damage

@@ -199,7 +199,7 @@ type
     xmp*: bool ## A standard or extended XMP segment was seen before the first scan.
 
   JpegResult* = object ## The outcome of a peek or a decode.
-    status*: JpegStatus ## what stopped it, or no problem; `describe` words it
+    status*: JpegStatus ## the first fault, or no problem; `describe` words it
     info*: JpegInfo ## valid once the frame header has been read
     written*: int
       ## bytes of the buffer holding a picture (0: the buffer was not touched)

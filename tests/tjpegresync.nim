@@ -366,7 +366,7 @@ proc separateScans() =
   ## One component to a scan: an MCU is good when all three scans gave its blocks. The
   ## decode ends with the scan that was damaged.
   let data = fixture("enc_nonint_rst_32x24")
-  let size = outputSize(peekJpeg(data).info, joRgb)
+  let size = outputSize(peekJpeg(data).info, JpegOptions())
   let opts = options(jscFull, false)
   let (sound, _) = decode(data, opts, size)
   doAssert sound.ok

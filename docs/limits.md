@@ -64,9 +64,10 @@ in size, but only `mcus` of its `mcusTotal` MCUs were decoded. The others hold
 
 - A sequential scan with a restart interval goes on after damage at the next
   restart marker. The filled MCUs can then lie anywhere, with good ones after them.
-- A marker's number, 0 to 7, says how many intervals were lost, and is believed for one
-  or two. A marker one or two behind is passed over. Any other number counts as damaged,
-  and the marker as the one that was due.
+- Restart markers are numbered 0 to 7 in turn. The number that is due means nothing was
+  lost. One or two ahead of it, that many intervals were lost. One or two behind, the
+  marker is passed over. Any other number counts as damaged, and the marker as the one
+  that was due.
 - The scan ends at any other marker, at the end of the data, and at a number that means
   an interval past the end of the scan.
 - Without a restart interval, and in a progressive scan, nothing after the damage
@@ -76,7 +77,8 @@ in size, but only `mcus` of its `mcusTotal` MCUs were decoded. The others hold
 
 Nothing in the result lists the good MCUs. There is only the count and the fill
 value, which good samples can equal. With `joRgba` you can tell filled pixels by
-their alpha: `fillAlpha`, 0 by default, where good pixels have 255.
+their alpha, as long as `fillAlpha` is not 255: it is 0 by default, and good pixels
+have 255.
 
 An MCU counts as good when it decoded without a fault. Damage that still makes
 valid codes gives wrong samples, and restart markers can put good data in the wrong
