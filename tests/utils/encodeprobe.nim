@@ -193,9 +193,11 @@ func faults(c: Case): set[JpegStatus] =
   elif c.width in 1 .. 65535 and c.height in 1 .. 65535:
     let
       row = rowBytes(c.width, c.opts.layout)
-      step = if stride == 0: row else: stride
       spare = c.pixels.len - row
-    if spare < 0 or (c.height > 1 and step > spare div (c.height - 1)):
+    if stride == 0:
+      if int64(c.pixels.len) != int64(row) * c.height:
+        result.incl jsBufferSize
+    elif spare < 0 or (c.height > 1 and stride > spare div (c.height - 1)):
       result.incl jsBufferSize
 
 proc encode(enc: var JpegEncoder, c: Case, opts: JpegEncodeOptions): Written =

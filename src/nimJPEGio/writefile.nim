@@ -11,7 +11,8 @@ proc writeJpeg*(
 ): JpegStatus {.raises: [IOError].} =
   ## Encodes pixels in memory, then writes a JPEG file at `path`, replacing
   ## any existing file. Returns `jsOk` on success. An encoding refusal returns
-  ## the encoder's status and leaves the path untouched.
+  ## the encoder's status and leaves the path untouched. `pixels` follows
+  ## the length rule of `encodeJpeg`.
   ## Raises `IOError` if the file cannot be opened or written. A failed write
   ## can leave a partial file. An error the system reports only when the file
   ## is closed (a network disk, say) is not seen. Writing can block on the disk.

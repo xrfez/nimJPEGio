@@ -14,7 +14,7 @@
 ## Restored the RGB and CMYK refusal, admitted YCCK, wrote JFIF in place of
 ## Adobe and changed the Adobe transform. Forced RGB conversion, skipped
 ## copying CMYK, used a second table slot, forced each CMYK polarity and
-## inverted abbreviated CMYK under jiAuto. Counted only three CMYK blocks per
+## inverted abbreviated CMYK under jiAuto. Took a longer packed buffer. Counted only three CMYK blocks per
 ## MCU in the output reserve.
 
 import std/[assertions, os, osproc, random, strutils]
@@ -130,6 +130,42 @@ block invalidInput:
           {jcCmyk, jcYcck, jcDefault}
       if colour notin allowed:
         refused(1, 1, 0, jsBadColour, layout, colour)
+
+proc refusedLength(enc: var JpegEncoder, length, w, h: int, opts: JpegEncodeOptions) =
+  let
+    pixels = newSeq[byte](length)
+    prefix = @[7'u8, 8]
+    what = $length & " bytes taken as " & $opts.layout
+  var dst = prefix
+  doAssert encodeJpeg(enc, pixels, w, h, dst, opts) == jsBufferSize, what
+  doAssert encodeJpeg(pixels, w, h, dst, opts) == jsBufferSize, what
+  doAssert dst == prefix, "refusal changed dst"
+  # The directory does not exist, so opening the file would raise.
+  doAssert writeJpeg("no-such-directory/a.jpg", pixels, w, h, opts) == jsBufferSize,
+    what
+
+block exactLength:
+  const
+    w = 5
+    h = 3
+  var
+    enc: JpegEncoder
+    skewed: seq[byte] = @[]
+  doAssert encodeJpeg(raster(w, h, jlRgba), w, h, skewed) == jsBufferSize and
+    skewed.len == 0, "RGBA taken as RGB"
+  for layout in JpegLayout:
+    let
+      n = Channels[ord(layout)]
+      pixels = raster(w, h, layout)
+    var opts = JpegEncodeOptions(layout: layout)
+    for length in [pixels.len - 1, pixels.len + 1, pixels.len + w * n]:
+      refusedLength(enc, length, w, h, opts)
+    for other in Channels:
+      if other != n:
+        refusedLength(enc, w * h * other, w, h, opts)
+    let expected = encoded(pixels, w, h, opts)
+    opts.stride = w * n
+    doAssert encoded(pixels & @[1'u8], w, h, opts) == expected, "longer with a stride"
 
 when sizeof(int) == 4:
   static:

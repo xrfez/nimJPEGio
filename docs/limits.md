@@ -44,7 +44,7 @@
 | `jsComponents` | The frame has a component count other than one, three or four. | Obtain a copy with a supported component layout. |
 | `jsBadSampling` | A sampling factor is outside 1 to 4. | Check the frame header or obtain a valid copy. |
 | `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. For file and metadata reading, check `maxBytes`. For writing, keep each side at most 65535 and shorten a metadata payload that is too long for its `add` call. |
-| `jsBufferSize` | A caller-supplied buffer is too short. | Size decode output with `outputSize`. For encoding, provide every row with the stated layout and stride. For orientation, size both buffers for the full picture. |
+| `jsBufferSize` | A caller-supplied buffer is too short, or tightly packed pixels for the encoder are longer than the picture. | Size decode output with `outputSize`. For encoding, set `layout` to what the pixels are and give exactly the picture, or set `stride`. For orientation, size both buffers for the full picture. |
 | `jsBadColour` | The colour model or output is incompatible with the components, or the writer cannot encode the requested model. | Match the output or writer options to the input layout. |
 | `jsBadSize` | Dimensions, stride, channel count or orientation are invalid for the operation. | Check the arguments to `encodeJpeg` or `orientPixels`. |
 | `jsAbsent` | The requested metadata is absent. | Use a default if the metadata is optional. |
