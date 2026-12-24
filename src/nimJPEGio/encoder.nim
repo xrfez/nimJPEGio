@@ -5,6 +5,8 @@ import
 
 {.push raises: [].}
 
+const BaselineColours = {jcGrey, jcYCbCr, jcRgb, jcCmyk}
+
 type
   JpegEncoder* = object
     ## Reusable workspace for one thread. It keeps about two bytes per stored
@@ -12,8 +14,8 @@ type
     ## growing for a larger picture it can hold up to twice that, and the old
     ## store too while it grows; a fresh `JpegEncoder()` holds no spare.
     ## Reset with `JpegEncoder()` to release storage.
-    components: array[3, ScanComponent]
-    rows: array[3, seq[byte]]
+    components: array[4, ScanComponent]
+    rows: array[4, seq[byte]]
     steps: array[2, array[64, byte]]
     quantisers: array[2, Quantiser]
     specs: array[HuffClass, array[2, HuffSpec]]
@@ -22,16 +24,17 @@ type
 
   EncodePlan = object
     frame: FrameComponents = FrameComponents(count: 1)
+    colour: JpegColour
     width, height, rowBytes, stride: int
     padded, lines, mcuRows: int
     restart: uint16
-    rgba: bool
+    rgba, adobe, invert: bool
 
 func planEncoding(
     opts: JpegEncodeOptions, width, height, available, prefix: int, p: var EncodePlan
 ): JpegStatus =
   let colour = storedColour(opts)
-  if colour notin {jcGrey, jcYCbCr}:
+  if colour notin BaselineColours:
     result = jsBadColour
   elif min(width, height) <= 0:
     result = jsBadSize
@@ -67,8 +70,10 @@ func planEncoding(
     elif available < rowBytes or (int64(available) - rowBytes) div stride < height - 1:
       result = jsBufferSize
     else:
+      let adobe = colour in {jcRgb, jcCmyk} and not opts.sharedTables
       p = EncodePlan(
         frame: frame,
+        colour: colour,
         width: width,
         height: height,
         rowBytes: int(rowBytes),
@@ -78,6 +83,13 @@ func planEncoding(
         mcuRows: int(down),
         restart: uint16(clamp(opts.restartInterval, 0, 65535)),
         rgba: opts.layout == jlRgba,
+        adobe: adobe,
+        invert:
+          case opts.inverted
+          of jiAuto: adobe
+          of jiYes: true
+          of jiNo: false
+        ,
       )
       result = jsOk
 
@@ -110,10 +122,15 @@ proc readRows(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan, my: 
     template src(): untyped =
       pixels.toOpenArray(start, start + p.rowBytes - 1)
 
-    if p.frame.count == 1:
+    case p.frame.count
+    of 1:
       greyRow(src(), row(0), p.width, p.padded)
+    of 4:
+      cmykRow(src(), row(0), row(1), row(2), row(3), p.width, p.padded, p.invert)
     else:
-      rgbRow(src(), row(0), row(1), row(2), p.width, p.padded, p.rgba, true)
+      rgbRow(
+        src(), row(0), row(1), row(2), p.width, p.padded, p.rgba, p.colour == jcYCbCr
+      )
 
 proc reduceChroma(rows: var openArray[byte], padded, lines, visibleLines: int) =
   # Compact in place. Each average consumes its source pair before writing,
@@ -181,7 +198,7 @@ proc coefficients(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan) 
           )
 
 func tableSlots(p: EncodePlan): int {.inline.} =
-  if p.frame.count == 1: 1 else: 2
+  if p.colour == jcYCbCr: 2 else: 1
 
 proc huffmanTables(enc: var JpegEncoder, p: EncodePlan, mode: JpegHuffman) =
   case mode
@@ -210,7 +227,10 @@ proc emit(
 ) =
   dst.writeSoi()
   if not opts.sharedTables:
-    dst.writeApp0()
+    if p.adobe:
+      dst.writeApp14(false)
+    else:
+      dst.writeApp0()
     for slot in 0 ..< p.tableSlots:
       dst.writeDqt(TableSlot(slot), enc.steps[slot])
   dst.writeSof0(uint16(p.width), uint16(p.height), p.frame)
@@ -241,15 +261,17 @@ proc encodeJpeg*(
     dst: var seq[byte],
     opts: JpegEncodeOptions = JpegEncodeOptions(),
 ): JpegStatus =
-  ## Appends a baseline JPEG from grey, RGB or RGBA rows. Alpha is discarded.
+  ## Appends a baseline JPEG from grey, RGB, RGBA or CMYK rows. Alpha is discarded.
+  ## Stored RGB and CMYK use full-size components and Adobe transform 0 in
+  ## complete streams. CMYK input is ink amounts, with zero meaning no ink.
+  ## By default it is stored inverted when the Adobe marker is present.
   ## In 4:2:0, padding below the image repeats the last downsampled chroma row.
   ## By default the Huffman tables come from this picture. Use `jhStandard`
   ## for the Annex K tables without a counting pass.
   ## With `sharedTables`, supply the decoder with the tables produced by
   ## `writeJpegTables` from the same options. The tables depend only on quality,
-  ## grey or colour, and the Huffman choice; tiles written with the same three
-  ## decode with them. A different quality gives wrong colours that no status
-  ## reports. Restart markers stay in the image.
+  ## whether the model is YCbCr, and the Huffman choice. A different quality
+  ## gives wrong colours that no status reports. Restart markers stay in the image.
   ## All pixels are read before `dst` grows, so they may be a view of `dst`.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides
   ## or a nonzero stride shorter than a row, `jsBufferSize` for short input,
@@ -277,9 +299,10 @@ proc encodeJpeg*(
 proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
   ## Appends a tables-only stream for images encoded with `sharedTables`.
   ## Quantisation tables are always shared. With `jhStandard` the stream
-  ## includes the Huffman tables too. Returns `jsBadColour` and leaves `dst`
-  ## unchanged for unsupported layouts or stored colour models.
-  if storedColour(opts) notin {jcGrey, jcYCbCr}:
+  ## includes the Huffman tables too. Only YCbCr uses a second table slot.
+  ## Returns `jsBadColour` and leaves `dst` unchanged for unsupported layouts
+  ## or stored colour models.
+  if storedColour(opts) notin BaselineColours:
     result = jsBadColour
   else:
     result = segments.writeJpegTables(opts, dst)

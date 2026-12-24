@@ -24,11 +24,11 @@ def picture(w, h, kind, channels):
                     v = (state >> 16) & 255
                 elif kind == "smooth":
                     v = [x * 255 // max(1, w - 1), y * 255 // max(1, h - 1),
-                         (x + y) * 255 // max(1, w + h - 2)][c]
+                         (x + y) * 255 // max(1, w + h - 2), 255 - x * 255 // max(1, w - 1)][c]
                 elif kind == "edges":
                     v = 255 if (x // 3 + y // 5) & 1 else c * 60
                 else:  # flat
-                    v = [200, 30, 90][c]
+                    v = [200, 30, 90, 140][c]
                 out.append(v)
     return bytes(out)
 
@@ -41,10 +41,14 @@ def fnv(data):
 
 
 def encode(w, h, mode, kind, q, sub, huff, restart):
-    im = Image.frombytes("L" if mode == "grey" else "RGB", (w, h), picture(w, h, kind, 1 if mode == "grey" else 3))
+    # storedrgb: RGB kept as it is. cmyk: ink amounts; Pillow stores 255 - ink, with an Adobe segment.
+    model, channels = {"grey": ("L", 1), "rgb": ("RGB", 3), "storedrgb": ("RGB", 3), "cmyk": ("CMYK", 4)}[mode]
+    im = Image.frombytes(model, (w, h), picture(w, h, kind, channels))
     kw = dict(quality=q, optimize=huff == "optimised")
     if mode == "rgb":
         kw["subsampling"] = {"444": 0, "422": 1, "420": 2}[sub]
+    if mode == "storedrgb":
+        kw["keep_rgb"] = True
     if restart:
         kw["restart_marker_blocks"] = restart
     b = io.BytesIO()
@@ -62,6 +66,12 @@ def cases():
                     for huff in ("standard", "optimised"):
                         yield w, h, mode, kind, (1, 30, 50, 75, 90, 95, 100)[n % 7], sub, huff, (0, 0, 1, 0, 5)[n % 5]
                         n += 1
+    for w, h in sizes:
+        for mode in ("storedrgb", "cmyk"):
+            for kind in ("noise", "smooth", "edges", "flat"):
+                for huff in ("standard", "optimised"):
+                    yield w, h, mode, kind, (1, 30, 50, 75, 90, 95, 100)[n % 7], "444", huff, (0, 0, 1, 0, 5)[n % 5]
+                    n += 1
 
 
 if __name__ == "__main__":

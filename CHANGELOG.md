@@ -11,6 +11,8 @@
   a `JpegPicture` whose orientation is reset to 1 after the turn.
 - Read files with `readJpeg`, a byte limit, and RGB output by default. File access
   errors raise `IOError`. JPEG status and any partial pixels are returned together.
+- Added full-size stored RGB and CMYK output with Adobe transform 0 in complete
+  streams and configurable CMYK inversion.
 
 ## 0.3.0 (2026-12-24)
 

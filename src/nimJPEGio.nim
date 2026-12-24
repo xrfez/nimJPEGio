@@ -5,16 +5,20 @@
 ##
 ## Writing
 ## =======
-## `encodeJpeg` appends a baseline JFIF image to a byte sequence. Supply
-## interleaved grey, RGB or RGBA pixels. Colour is stored as YCbCr with
-## 4:2:0, 4:2:2 or 4:4:4 sampling. The defaults are quality 75, 4:2:0 and
-## optimised Huffman tables. Reuse a `JpegEncoder` across pictures.
+## `encodeJpeg` appends a baseline JPEG from interleaved grey, RGB, RGBA or
+## CMYK pixels. Grey and YCbCr streams carry JFIF. RGB and RGBA default to
+## YCbCr. The defaults are quality 75, 4:2:0 sampling and optimised Huffman tables.
+## Use `colour: jcRgb` for stored RGB. Stored RGB and CMYK use full-size
+## components and carry Adobe transform 0 in complete streams. Supply CMYK
+## as ink amounts (zero for no ink). The default `jiAuto` stores 255 minus
+## ink when writing Adobe and stores ink amounts in abbreviated streams.
+## Reuse a `JpegEncoder` across pictures.
 ## For abbreviated streams, set `sharedTables` and use `writeJpegTables` once
-## with the same options. The tables depend only on quality, grey or colour,
-## and the Huffman choice; tiles written with the same three decode with them.
+## with the same options. The tables depend only on quality, whether the
+## model is YCbCr, and the Huffman choice.
 ## A different quality gives wrong colours that no status reports.
-## Such streams omit JFIF and the shared tables.
-## CMYK and stored RGB are not written yet: jsBadColour.
+## Such streams omit APP markers and the shared tables.
+## `jcYcck` returns `jsBadColour` from both writer calls.
 ##
 ## What is decoded
 ## ===============
@@ -128,13 +132,12 @@
 ## components (JFIF is ignored) no Adobe segment means CMYK, Adobe transform 0
 ## CMYK and any other transform YCCK.
 ##
-## CMYK from Adobe-marked files is stored inverted: 255 means no
-## ink. `JpegInfo.inverted` says so, `joStored` and `joCmyk` give the samples
-## as stored (a caller who wants ink amounts computes `255 - v`), and the
-## conversion to grey or RGB takes it into account. Without the Adobe segment
-## the samples are taken as ink amounts. A caller that knows better (a TIFF
-## never inverts, a PDF has its own rules) states it in `JpegOptions.inverted`;
-## `JpegInfo.inverted` always reports only what the markers say. The conversion is the simple
+## An Adobe marker signals inverted CMYK, where 255 means no ink.
+## `JpegInfo.inverted` reports this convention from the markers. `joStored`
+## and `joCmyk` return the raw samples. When these are inverted, compute
+## `255 - v` to get an ink amount. Conversion to grey or RGB treats samples
+## as inverted when Adobe is present and as ink amounts otherwise. Use
+## `JpegOptions.inverted` to override the convention for conversion. The conversion uses
 ## `R = (1 - C)(1 - K)` (likewise G and B) and is approximate: it knows nothing
 ## of inks or profiles. YCCK is converted to CMYK as libjpeg does (the YCC part
 ## to RGB, then C, M, Y = 255 minus R, G, B, K unchanged).

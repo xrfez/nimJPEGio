@@ -93,8 +93,7 @@ type
     jlGrey ## one grey sample
     jlRgb ## red, green, blue
     jlRgba ## red, green, blue, alpha (alpha is discarded)
-    jlCmyk
-      ## cyan, magenta, yellow, black ink amounts (0: no ink); not written yet: jsBadColour
+    jlCmyk ## cyan, magenta, yellow, black ink amounts (0: no ink)
 
   JpegSubsampling* = enum ## Chroma sampling of a written picture.
     jss420 ## half width and half height
@@ -110,16 +109,18 @@ type
     stride*: int = 0 ## bytes from one row to the next (0: tightly packed)
     quality*: int = 75 ## libjpeg quality, clamped to 1..100
     colour*: JpegColour = jcDefault
-      ## stored model; `jcDefault`: grey for `jlGrey`, YCbCr for RGB(A). A model the
-      ## layout cannot give (grey from RGB) is jsBadColour; jcRgb is not written yet: jsBadColour
+      ## stored model; `jcDefault`: grey for `jlGrey`, YCbCr for RGB(A), CMYK for `jlCmyk`.
+      ## `jcRgb` keeps RGB samples. A model the layout cannot give (grey from RGB)
+      ## and `jcYcck` are jsBadColour
     subsampling*: JpegSubsampling = jss420 ## of the chroma; ignored where none is stored
     huffman*: JpegHuffman = jhOptimised ## how to choose the Huffman tables
     restartInterval*: int = 0
       ## MCUs between restart markers, clamped to 0..65535 (0: none)
-    sharedTables*: bool = false ## omit tables supplied by `writeJpegTables`
+    sharedTables*: bool = false ## omit APP markers and tables from `writeJpegTables`
     inverted*: JpegInverted = jiAuto
-      ## how the four components of a `jlCmyk` picture are stored (see `jlCmyk` and
-      ## `JpegInverted`); grey and RGB(A) pictures ignore it
+      ## CMYK storage. `jiYes` stores 255 minus ink, `jiNo` stores ink amounts,
+      ## and `jiAuto` inverts only when writing the Adobe marker. Grey and RGB(A)
+      ## pictures ignore it
 
   JpegOutput* = enum
     joStored ## the components as stored: 1, 3 or 4 samples per pixel
@@ -199,7 +200,7 @@ type
     adobe*: bool ## an Adobe APP14 segment was seen before the first scan
     adobeTransform*: int ## its transform byte (0 when `adobe` is false)
     inverted*: bool
-      ## the four components are stored inverted (CMYK with an Adobe segment)
+      ## the marker convention assumes inverted samples (four components with Adobe)
     colour*: JpegColour ## the colour model by the default rule
     restartInterval*: int
       ## MCUs between restart markers in force at the first scan (0: none); a later

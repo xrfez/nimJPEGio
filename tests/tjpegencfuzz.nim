@@ -3,7 +3,7 @@
 ##
 ## Seen to fail, each by a one-line change to src/: a doAssert on the quality (a Defect);
 ## a byte added to dst on a refusal, also only when the pixels are a view of it; another
-## status for a bad size; RGB storage accepted; the MCU count or the written size one short,
+## status for a bad size; the MCU count or the written size one short,
 ## the count also after the status was set; width and height swapped in the frame; the
 ## restart interval clamped lower; 4:4:4 whatever was asked; grey sampled 2x1; dst[0]
 ## changed; quantiser steps kept from the first call, changed on every other call, or after
@@ -12,7 +12,8 @@
 ## jhOptimised; other steps in the tables stream; that stream not starting with SOI or left
 ## empty; writeJpegTables refusing grey, giving another status, writing on a refusal or
 ## changing dst[0]; the end marker left off a picture or the tables stream; rows read at
-## the packed width instead of the stride.
+## the packed width instead of the stride. Restoring the RGB and CMYK refusal
+## also rejected their tables in the probe.
 
 import std/[assertions, random]
 import utils/encodeprobe
@@ -25,16 +26,22 @@ const
 
 proc main*() =
   var r = initRand(Seed)
-  var seen: array[JpegStatus, int]
+  var
+    seen: array[JpegStatus, int]
+    colours: set[JpegColour]
   discard probe([])
   for i in 0 ..< Count:
     var data = newSeq[byte](r.rand(MaxInput))
     for b in data.mitems:
       b = byte(r.rand(255))
-    inc seen[probe(data)]
+    let outcome = probe(data)
+    inc seen[outcome.status]
+    if outcome.status == jsOk:
+      colours.incl outcome.colour
   doAssert seen[jsOk] > Count div 3, "too few successes: " & $seen[jsOk]
   for status in [jsBadSize, jsTooLarge, jsBufferSize, jsBadColour]:
     doAssert seen[status] > Count div 100, "too few of " & $status
+  doAssert {jcRgb, jcCmyk} <= colours, "missing stored RGB or CMYK coverage"
 
 when isMainModule:
   main()

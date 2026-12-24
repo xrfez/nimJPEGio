@@ -93,9 +93,15 @@ and `decodeJpeg`, so that the limits are checked for the reduced picture.
 ## Writing
 
 `encodeJpeg` appends a baseline JPEG to a byte sequence. A refusal leaves the
-sequence unchanged. It accepts grey, RGB or RGBA rows, discards alpha and stores
-grey or YCbCr. The defaults are quality 75, 4:2:0 and optimised Huffman tables.
-CMYK, stored RGB, progressive output and metadata are unsupported.
+sequence unchanged. It accepts grey, RGB, RGBA or CMYK rows and discards alpha.
+RGB and RGBA default to YCbCr. Use `colour: jcRgb` to keep RGB samples. The
+defaults are quality 75, 4:2:0 for YCbCr, and optimised Huffman tables.
+
+Stored RGB and CMYK use full-size components and carry an Adobe marker with
+transform 0 in complete streams. Supply CMYK as ink amounts, with zero meaning
+no ink. The default `jiAuto` stores 255 minus ink with Adobe and plain ink
+amounts in abbreviated streams. Use `jiYes` or `jiNo` to choose either storage
+convention explicitly. The writer returns `jsBadColour` for YCCK.
 
 This example reads a reduced picture and writes it as a thumbnail. With RGB
 pixels already in memory, only the last five lines are needed.
@@ -130,10 +136,10 @@ sample of the largest picture so far (chroma at its reduced size). After growing
 for a larger picture it can hold up to twice that, and the old store too while
 it grows; a fresh `JpegEncoder()` holds no spare. With `sharedTables: true`,
 call `writeJpegTables` once with the same options. The tables depend only on
-quality, grey or colour, and the Huffman choice; tiles written with the same
-three decode with them. A different quality gives wrong colours that no status
-reports. This shares quantisation tables and, with `jhStandard`, Huffman tables.
-Optimised Huffman tables stay in each tile.
+quality, whether the model is YCbCr, and the Huffman choice. A different quality
+gives wrong colours that no status reports. Tiles omit JFIF, Adobe and
+quantisation tables. Standard Huffman tables are shared, and optimised Huffman
+tables stay in each tile.
 
 ## What it reads
 

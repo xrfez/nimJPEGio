@@ -35,8 +35,11 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `quant` holds the Annex K quantisation tables, scales them to libjpeg quality, and uses precomputed reciprocals to quantise these coefficients in zigzag order, rounding ties away from zero. Imports `tables`.
 - `encoder` checks the image geometry and input span, fills component rows, transforms
   visible blocks and writes a baseline scan. The default path counts symbols
-  before writing. Standard tables skip this pass. With shared tables, the image
-  omits JFIF and quantisation tables and carries only picture-specific Huffman tables.
+  before writing. Standard tables skip this pass. Stored RGB and CMYK use full-size
+  components, letter IDs and table slot zero throughout. Complete streams use
+  JFIF for grey and YCbCr and Adobe transform 0 for RGB and CMYK. With shared
+  tables the image omits APP markers and quantisation tables and carries only
+  picture-specific Huffman tables. Automatic CMYK inversion follows the Adobe marker.
   Imports `bitwriter`, `downsampling`, `fdct`,
   `huffcode`, `input`, `quant`, `scanwriter`, `segments` and `types`.
 - `segments` writes baseline JPEG headers and tables-only streams. Imports `huffcode`, `quant`, `scanwriter`, `tables`, and `types`.
@@ -106,7 +109,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   decoding abbreviated pictures with a separate tables stream.
 - `tests/tjpegwrite.nim` checks baseline round trips, refusals, strides, overlapping
   buffers and encoder reuse. Both writer overloads match the lengths and digests of
-  352 libjpeg-turbo 3.2.0 files in `tests/data/enc/reference.txt`.
+  528 libjpeg-turbo 3.2.0 files in `tests/data/enc/reference.txt` across grey, YCbCr,
+  stored RGB and CMYK.
 - `tests/tlayers.nim` checks imports between reader and writer modules.
 - `tests/tjpegexif.nim` checks JFIF and EXIF facts and their precedence, both TIFF
   byte orders, damaged and generated metadata, the first scan boundary and pixels
