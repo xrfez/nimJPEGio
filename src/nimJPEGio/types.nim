@@ -49,7 +49,9 @@ type
     jsDnl ## the frame height is zero (defined by a DNL marker): not supported
     jsComponents ## a component count other than 1, 3 or 4
     jsBadSampling ## a sampling factor outside 1..4
-    jsTooLarge ## the frame exceeds a dimension, sample, block or workspace limit
+    jsTooLarge
+      ## the frame exceeds a dimension, sample, block or workspace limit, or
+      ## metadata or the file exceeds its byte limit
     jsBufferSize ## the caller's buffer is smaller than the picture
     jsBadColour ## the stated colour model or output does not fit the components
     jsBadSize ## a nonpositive dimension or an effective stride shorter than one row

@@ -186,7 +186,7 @@ func describe*(s: JpegStatus): string =
   of jsDnl: "a frame height defined by a DNL marker is not supported"
   of jsComponents: "only 1, 3 or 4 components are supported"
   of jsBadSampling: "a sampling factor is not in 1..4"
-  of jsTooLarge: "the picture or its metadata is larger than the limits allow"
+  of jsTooLarge: "the picture, metadata or file exceeds the configured limit"
   of jsBufferSize: "the buffer is smaller than the picture"
   of jsBadColour: "the colour model or output does not fit the components"
   of jsBadSize: "the width, height or row stride is not valid"

@@ -48,8 +48,10 @@ If the iterator yields nothing or ends on a marker other than `0xDA`, the header
 ## Reading an ICC profile
 
 `readIccProfile` joins the chunks of an embedded profile and appends them to a `seq` you
-own. It gives `jsAbsent` when there is no profile and `jsBadMetadata` when its chunks do
-not fit together.
+own. A scan header or end-of-image marker closes the headers. Closed headers without
+a profile give `jsAbsent`. Missing, inconsistent or repeated chunks give
+`jsBadMetadata`, including repeats after a complete set. A framing error matters
+while the profile is absent or incomplete. The byte limit is checked after validation.
 
 ```nim
 import nimJPEGio
