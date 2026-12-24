@@ -136,6 +136,31 @@ if status != jsOk: quit describe(status)
 writeFile("thumbnail.jpg", jpeg)
 ```
 
+Set `density` for grey or YCbCr images. JFIF stores both axes rounded to whole
+numbers from 1 to 65,535. Use `juInch`, `juCm` or `juNone` for a unitless ratio.
+Build APP and comment segments directly in `opts.segments` with `addSegment`,
+`addExif`, `addXmp`, `addIccProfile` and `addComment`. They appear in call order
+after the encoder's JFIF or Adobe marker and before the quantisation tables.
+The encoder returns `jsBadMetadata` for an invalid density, malformed segments,
+or supplied JFIF or Adobe segments. Stored RGB and CMYK require the default
+JFIF density setting. Use EXIF to store density for those models.
+
+```nim
+import nimJPEGio
+
+let picture = readJpeg("picture.jpg")
+if picture.status != jsOk: quit describe(picture.status)
+let profile = readFile("profile.icc")
+var opts = JpegEncodeOptions(quality: 85,
+  density: JpegDensity(x: 300, y: 300, unit: juInch))
+let added = addIccProfile(opts.segments, profile.toOpenArrayByte(0, profile.high))
+if added != jsOk: quit describe(added)
+var jpeg: seq[byte]
+let status = encodeJpeg(picture.pixels, picture.width, picture.height, jpeg, opts)
+echo describe(status)  # no problem
+if status == jsOk: writeFile("with-profile.jpg", jpeg)
+```
+
 For tiles, reuse a `JpegEncoder` per thread. It keeps about two bytes per stored
 sample of the largest picture so far (chroma at its reduced size). After growing
 for a larger picture it can hold up to twice that, and the old store too while
@@ -145,6 +170,9 @@ quality, whether the model is YCbCr, and the Huffman choice. A different quality
 gives wrong colours that no status reports. Tiles omit JFIF, Adobe and
 quantisation tables. Standard Huffman tables are shared, and optimised Huffman
 tables stay in each tile.
+With `sharedTables`, both writer calls require the default density and empty
+`segments`. `writeJpegTables` applies the same metadata rules as `encodeJpeg`
+and writes only tables.
 
 ## What it reads
 

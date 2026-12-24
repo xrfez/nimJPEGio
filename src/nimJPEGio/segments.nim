@@ -1,8 +1,9 @@
 ## Baseline JPEG markers and standalone tables streams.
 
+from std/math import round
 from ./tables import Zigzag
 from ./scanwriter import HuffClass, hcDc, hcAc
-import ./[huffcode, quant, types]
+import ./[huffcode, quant, segmentbuild, types]
 
 {.push raises: [].}
 
@@ -19,6 +20,11 @@ type
   FrameComponents* = object ## Components in frame and interleaved scan order.
     count*: range[1 .. 4]
     entries*: array[4, FrameComponent] = arrayWith(FrameComponent(), 4)
+
+  JfifDensity* = tuple[x, y: uint16, unit: JpegDensityUnit]
+    ## Density ready to write in JFIF.
+
+const DefaultDensity = JpegEncodeOptions().density
 
 func storedColour*(opts: JpegEncodeOptions): JpegColour =
   ## Resolves the default stored model. Returns `jcDefault` for an incompatible option.
@@ -38,6 +44,29 @@ func storedColour*(opts: JpegEncodeOptions): JpegColour =
       of jlGrey: jcGrey
       of jlRgb, jlRgba: jcYCbCr
       of jlCmyk: jcCmyk
+
+func planMetadata*(
+    opts: JpegEncodeOptions, colour: JpegColour, jfif: var JfifDensity
+): JpegStatus =
+  ## Checks the metadata options for the resolved stored model.
+  let density = opts.density
+  if opts.sharedTables and opts.segments.len != 0:
+    result = jsBadMetadata
+  elif (opts.sharedTables or colour notin {jcGrey, jcYCbCr}) and
+      density != DefaultDensity:
+    result = jsBadMetadata
+  elif density.unit == juUnknown:
+    result = jsBadMetadata
+  else:
+    let
+      x = round(density.x)
+      y = round(density.y)
+    # Positive comparisons reject NaN and infinities before integer conversion.
+    if not (x >= 1 and x <= 65535 and y >= 1 and y <= 65535):
+      result = jsBadMetadata
+    else:
+      result = validateSegments(opts.segments)
+      jfif = (uint16(x), uint16(y), density.unit)
 
 func frameComponents*(
     colour: range[jcGrey .. jcYcck], subsampling: JpegSubsampling
@@ -93,9 +122,13 @@ proc writeSoi*(dst: var seq[byte]) =
   ## Appends the start-of-image marker.
   dst.add [0xff'u8, 0xd8]
 
-proc writeApp0*(dst: var seq[byte]) =
-  ## Appends JFIF 1.01 with unitless 1:1 density and no thumbnail.
-  dst.add [0xff'u8, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]
+proc writeApp0*(dst: var seq[byte], density: JfifDensity = (1'u16, 1'u16, juNone)) =
+  ## Appends JFIF 1.01 with a validated density and no thumbnail.
+  dst.startSegment(0xe0, 14)
+  dst.add [0x4a'u8, 0x46, 0x49, 0x46, 0, 1, 1, byte(density.unit)]
+  dst.addWord(density.x)
+  dst.addWord(density.y)
+  dst.add [0'u8, 0]
 
 proc writeApp14*(dst: var seq[byte], ycck: bool) =
   ## Appends Adobe APP14 with transform 2 for YCCK or 0 otherwise.
@@ -153,22 +186,25 @@ proc writeEoi*(dst: var seq[byte]) =
 
 proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
   ## Appends a tables-only stream with baseline quantisation tables and, for
-  ## `jhStandard`, Annex K Huffman tables. Returns `jsBadColour` without writing
-  ## any bytes when the stored model is incompatible with the input layout.
+  ## `jhStandard`, Annex K Huffman tables. Returns `jsBadColour` for an incompatible
+  ## stored model or `jsBadMetadata` for disallowed metadata options. Valid
+  ## metadata is used only in image streams. On failure `dst` is unchanged.
   let colour = storedColour(opts)
   if colour == jcDefault:
     result = jsBadColour
   else:
-    let hasChroma = colour in {jcYCbCr, jcYcck}
-    dst.writeSoi()
-    dst.writeDqt(0, scaleQuantTable(AnnexKLumaQuant, opts.quality))
-    if hasChroma:
-      dst.writeDqt(1, scaleQuantTable(AnnexKChromaQuant, opts.quality))
-    if opts.huffman == jhStandard:
-      dst.writeDht(hcDc, 0, AnnexKLumaDc)
-      dst.writeDht(hcAc, 0, AnnexKLumaAc)
+    var density: JfifDensity
+    result = planMetadata(opts, colour, density)
+    if result == jsOk:
+      let hasChroma = colour in {jcYCbCr, jcYcck}
+      dst.writeSoi()
+      dst.writeDqt(0, scaleQuantTable(AnnexKLumaQuant, opts.quality))
       if hasChroma:
-        dst.writeDht(hcDc, 1, AnnexKChromaDc)
-        dst.writeDht(hcAc, 1, AnnexKChromaAc)
-    dst.writeEoi()
-    result = jsOk
+        dst.writeDqt(1, scaleQuantTable(AnnexKChromaQuant, opts.quality))
+      if opts.huffman == jhStandard:
+        dst.writeDht(hcDc, 0, AnnexKLumaDc)
+        dst.writeDht(hcAc, 0, AnnexKLumaAc)
+        if hasChroma:
+          dst.writeDht(hcDc, 1, AnnexKChromaDc)
+          dst.writeDht(hcAc, 1, AnnexKChromaAc)
+      dst.writeEoi()

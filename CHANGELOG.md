@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Set `JpegEncodeOptions.density` for JFIF resolution and build APP and comment
+  segments in `JpegEncodeOptions.segments` with the metadata append routines.
+  The encoder checks both fields before reading pixels or appending bytes.
 - A bare `var opts: JpegOptions` or `var opts: JpegEncodeOptions` now fails to
   compile. Use `var opts = JpegOptions()` or `var opts = JpegEncodeOptions()`.
   A bare `var component: FrameComponent` also needs an initializer such as
