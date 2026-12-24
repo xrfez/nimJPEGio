@@ -40,8 +40,11 @@ proc writeJpeg*(
   ## Writes a picture from `readJpeg` or `decodeJpeg` to a JPEG file, replacing
   ## any existing file. Its size and pixel layout come from the picture, under
   ## the rules of `encodeJpeg` for a `JpegPicture`: check `picture.ok` first, as a
-  ## partial picture is written too. The orientation is not applied (see
-  ## `upright`) and metadata is not copied (see `copySegments`).
+  ## partial picture is written too.
+  ## For `joCmyk`, `picture.inverted` sets the input ink convention and
+  ## `opts.inverted` controls how the new JPEG stores the inks.
+  ## The orientation is not applied (see `upright`) and metadata is not copied
+  ## (see `copySegments`).
   ## A refusal returns the encoder's status and leaves the path untouched. File
   ## errors raise `IOError` as in the call for a buffer of pixels.
   var data: seq[byte] = @[]

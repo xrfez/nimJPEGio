@@ -31,6 +31,9 @@ let status = writeJpeg("small.jpg", upright(picture), JpegEncodeOptions(quality:
 echo describe(status)
 ```
 
+For `joCmyk` output, `picture.inverted` records the ink convention used by
+`encodeJpeg` and `writeJpeg` when you pass them the picture.
+
 Start at the [documentation index](docs/index.md).
 See [limits and statuses](docs/limits.md) for supported formats, limits and errors.
 A program that takes uploads should set [lower limits](docs/limits.md#limits-for-uploads).

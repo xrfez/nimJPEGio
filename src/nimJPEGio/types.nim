@@ -215,6 +215,9 @@ type
     width*, height*, channels*: int ## dimensions and channels of `pixels`
     orientation*: int ## turn still to apply (1: upright, 0: unavailable)
     output*: JpegOutput ## layout of `pixels`, as asked for in the options
+    inverted*: bool
+      ## True when `joCmyk` pixels are 255 minus ink, as determined by the
+      ## decode options and source markers.
     pixels*: seq[byte] ## interleaved samples in packed rows, empty without a picture
 
   JpegTables* = object

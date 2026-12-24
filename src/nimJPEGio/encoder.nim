@@ -508,7 +508,7 @@ func pictureLayout(picture: JpegPicture, layout: var JpegLayout): JpegStatus =
   result = jsOk
   case picture.output
   of joStored:
-    # Which model three or four stored components have is not recorded.
+    # Stored output can be written back only as grey.
     if picture.channels in {3, 4}:
       result = jsBadColour
     else:
@@ -535,14 +535,13 @@ proc encodeJpeg*(
   ## buffer of pixels.
   ## A picture that is not `ok` but has all its pixels (a cut or damaged file) is
   ## written like any other and gives `jsOk`, so check `picture.ok` first.
-  ## `picture.info.inverted` says whether `joCmyk` samples are 255 minus ink.
-  ## They are turned into ink amounts, and `opts.inverted` still says how the new
-  ## file stores them.
+  ## For `joCmyk`, `picture.inverted` sets the input ink convention and
+  ## `opts.inverted` controls how the new JPEG stores the inks.
   ## The orientation is not applied: pass `upright(picture)` to keep the displayed
   ## orientation. Metadata is not copied (see `copySegments`).
-  ## `joStored` pixels are written only with one channel, as grey. The picture
-  ## does not record which colour model three or four stored samples have, so
-  ## they return `jsBadColour`.
+  ## Writes single-component `joStored` pictures as grey and returns
+  ## `jsBadColour` for three or four stored components. Decode colour input as
+  ## `joRgb` or `joCmyk` to write it back.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or
   ## channels that do not fit `output`, `jsBufferSize` unless `pixels` holds
   ## exactly width * height * channels bytes, and otherwise what the call for a
@@ -557,7 +556,7 @@ proc encodeJpeg*(
     if result == jsOk:
       # Inverted samples need one flip more or less than ink amounts to be stored
       # as `opts.inverted` asks. Only CMYK input reads `p.invert`.
-      if picture.info.inverted:
+      if picture.inverted:
         p.invert = not p.invert
       var enc: JpegEncoder
       enc.encodePlanned(picture.pixels, p, used, dst)

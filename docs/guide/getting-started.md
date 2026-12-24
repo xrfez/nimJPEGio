@@ -64,6 +64,15 @@ if not status.ok: quit describe(status)
 echo jpeg.len > 0  # true
 ```
 
+For CMYK or YCCK input, request `output: joCmyk` to keep the four ink channels.
+`picture.inverted` says whether each sample is 255 minus ink. Set
+`JpegOptions.inverted` to `jiYes` for inverted samples or `jiNo` for ink
+amounts. The default `jiAuto` follows the Adobe marker, which is reported in
+`picture.info.inverted`. The picture-writing calls use the picture's ink
+convention, and `JpegEncodeOptions.inverted` controls storage in the new JPEG.
+The picture-writing calls accept `joStored` for single-component pictures.
+For colour input, decode as `joRgb` or `joCmyk` before writing.
+
 To decode into a buffer you own, call `peekJpeg`, size the buffer with
 `outputSize` and pass it to `decodeJpeg`, with the same options each time.
 

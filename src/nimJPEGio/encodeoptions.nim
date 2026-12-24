@@ -50,7 +50,7 @@ type
       ## CMYK and YCCK storage. `jiYes` uses 255 minus ink, `jiNo` uses ink
       ## amounts, and `jiAuto` inverts only when writing the Adobe marker.
       ## With `jiNo` in a complete stream or `jiYes` with `sharedTables`, pass the
-      ## same value in the reader's `JpegOptions.inverted` for grey or RGB conversion.
+      ## same value in the reader's `JpegOptions.inverted` to interpret the inks.
       ## The markers cannot signal those choices. Grey and RGB(A) input ignore it.
     density*: JpegDensity = JpegDensity(x: 1, y: 1, unit: juNone)
       ## JFIF density, rounded to whole numbers. Both sides must be finite and

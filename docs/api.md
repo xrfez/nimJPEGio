@@ -176,7 +176,7 @@ JpegEncodeOptions {.requiresInit.} = object
   inverted*: JpegInverted = jiAuto ## CMYK and YCCK storage. `jiYes` uses 255 minus ink, `jiNo` uses ink
                                    ## amounts, and `jiAuto` inverts only when writing the Adobe marker.
                                    ## With `jiNo` in a complete stream or `jiYes` with `sharedTables`, pass the
-                                   ## same value in the reader's `JpegOptions.inverted` for grey or RGB conversion.
+                                   ## same value in the reader's `JpegOptions.inverted` to interpret the inks.
                                    ## The markers cannot signal those choices. Grey and RGB(A) input ignore it.
   density*: JpegDensity = (x: 1.0, y: 1.0, unit: juNone) ## JFIF density, rounded to whole numbers. Both sides must be finite and
                                                          ## round to 1..65535, and the unit must be known. Stored RGB, CMYK, YCCK
@@ -231,7 +231,7 @@ proc encodeJpeg(picture: JpegPicture; dst: var seq[byte];
                 opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
 ```
 
-Appends a JPEG of a picture from `readJpeg` or `decodeJpeg`. Its width, height, `output` and `channels` say what `pixels` holds: `opts.layout` and `opts.stride` are not looked at. The other options act as in the call for a buffer of pixels. A picture that is not `ok` but has all its pixels (a cut or damaged file) is written like any other and gives `jsOk`, so check `picture.ok` first. `picture.info.inverted` says whether `joCmyk` samples are 255 minus ink. They are turned into ink amounts, and `opts.inverted` still says how the new file stores them. The orientation is not applied: pass `upright(picture)` to keep the displayed orientation. Metadata is not copied (see `copySegments`). `joStored` pixels are written only with one channel, as grey. The picture does not record which colour model three or four stored samples have, so they return `jsBadColour`. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or channels that do not fit `output`, `jsBufferSize` unless `pixels` holds exactly width * height * channels bytes, and otherwise what the call for a buffer of pixels returns.
+Appends a JPEG of a picture from `readJpeg` or `decodeJpeg`. Its width, height, `output` and `channels` say what `pixels` holds: `opts.layout` and `opts.stride` are not looked at. The other options act as in the call for a buffer of pixels. A picture that is not `ok` but has all its pixels (a cut or damaged file) is written like any other and gives `jsOk`, so check `picture.ok` first. For `joCmyk`, `picture.inverted` sets the input ink convention and `opts.inverted` controls how the new JPEG stores the inks. The orientation is not applied: pass `upright(picture)` to keep the displayed orientation. Metadata is not copied (see `copySegments`). Writes single-component `joStored` pictures as grey and returns `jsBadColour` for three or four stored components. Decode colour input as `joRgb` or `joCmyk` to write it back. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or channels that do not fit `output`, `jsBufferSize` unless `pixels` holds exactly width * height * channels bytes, and otherwise what the call for a buffer of pixels returns.
 
 Raises nothing.
 
@@ -253,7 +253,7 @@ Raises nothing.
 proc readJpeg(path: string; opts = JpegOptions(); maxBytes = 1 shl 28): JpegPicture
 ```
 
-Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the file cannot be opened or read. The JPEG status accompanies the pixels, including when a damaged scan gives a partial picture. Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`. The output is RGB unless `opts.output` says otherwise. File reads can block. While reading, the input buffer can use about twice `maxBytes`. Process memory can briefly exceed that as the buffer moves. A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
+Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the file cannot be opened or read. The JPEG status accompanies the pixels, including when a damaged scan gives a partial picture. Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`. The output is RGB unless `opts.output` says otherwise. For `joCmyk`, `picture.inverted` records the ink convention resolved from `opts.inverted` and the source markers. File reads can block. While reading, the input buffer can use about twice `maxBytes`. Process memory can briefly exceed that as the buffer moves. A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
 
 Raises: IOError.
 
@@ -330,7 +330,7 @@ Raises nothing.
 func upright(picture: JpegPicture): JpegPicture
 ```
 
-Returns the picture in display order with orientation 1. Orientations 5..8 swap its width and height. The status and stored-axis metadata stay intact. Orientation 0 becomes 1 whatever the layout. For orientations other than 0 and 1, returns the picture as supplied if the layout is invalid or the picture lacks pixels required for the turn.
+Returns the picture in display order with orientation 1. Orientations 5..8 swap its width and height. The status, ink convention and stored-axis metadata stay intact. Orientation 0 becomes 1 whatever the layout. For orientations other than 0 and 1, returns the picture as supplied if the layout is invalid or the picture lacks pixels required for the turn.
 
 Raises nothing.
 
@@ -342,7 +342,7 @@ Raises nothing.
 proc decodeJpeg(data: openArray[byte]; opts = JpegOptions()): JpegPicture
 ```
 
-Decodes a whole JPEG file or stream that carries its own tables into new pixels, in its stored orientation. The output is RGB unless `opts.output` says otherwise. Never raises: check the picture with `ok`. A damaged or cut stream can give a partial picture that is not `ok` but has pixels. A picture whose decode wrote nothing has an empty `pixels` that holds no memory. The pixels take at most `opts.maxSamples` bytes, and the decode needs working memory beside them. Running out of memory ends the program: lower the limits in `opts` for files from strangers.
+Decodes a whole JPEG file or stream that carries its own tables into new pixels, in its stored orientation. The output is RGB unless `opts.output` says otherwise. Never raises: check the picture with `ok`. A damaged or cut stream can give a partial picture that is not `ok` but has pixels. A picture whose decode wrote nothing has an empty `pixels` that holds no memory. For `joCmyk`, `picture.inverted` records the ink convention resolved from `opts.inverted` and the source markers. The pixels take at most `opts.maxSamples` bytes, and the decode needs working memory beside them. Running out of memory ends the program: lower the limits in `opts` for files from strangers.
 
 Raises nothing.
 
@@ -352,7 +352,7 @@ Raises nothing.
 proc decodeJpeg(data: string; opts = JpegOptions()): JpegPicture
 ```
 
-Decodes the bytes held in a string, such as the result of `readFile`. The string is not copied. It is the file's contents, not its path: use `readJpeg` for a path.
+Decodes the bytes held in a string, such as the result of `readFile`. The string is not copied. It is the file's contents, not its path: use `readJpeg` for a path. For `joCmyk`, `picture.inverted` records the ink convention as in the byte overload.
 
 Raises nothing.
 
@@ -693,6 +693,8 @@ JpegPicture = object
   width*, height*, channels*: int ## dimensions and channels of `pixels`
   orientation*: int          ## turn still to apply (1: upright, 0: unavailable)
   output*: JpegOutput        ## layout of `pixels`, as asked for in the options
+  inverted*: bool ## True when `joCmyk` pixels are 255 minus ink, as determined by the
+                  ## decode options and source markers.
   pixels*: seq[byte]         ## interleaved samples in packed rows, empty without a picture
 ```
 
@@ -775,6 +777,6 @@ Raises: IOError.
 proc writeJpeg(path: string; picture: JpegPicture; opts = JpegEncodeOptions()): JpegStatus
 ```
 
-Writes a picture from `readJpeg` or `decodeJpeg` to a JPEG file, replacing any existing file. Its size and pixel layout come from the picture, under the rules of `encodeJpeg` for a `JpegPicture`: check `picture.ok` first, as a partial picture is written too. The orientation is not applied (see `upright`) and metadata is not copied (see `copySegments`). A refusal returns the encoder's status and leaves the path untouched. File errors raise `IOError` as in the call for a buffer of pixels.
+Writes a picture from `readJpeg` or `decodeJpeg` to a JPEG file, replacing any existing file. Its size and pixel layout come from the picture, under the rules of `encodeJpeg` for a `JpegPicture`: check `picture.ok` first, as a partial picture is written too. For `joCmyk`, `picture.inverted` sets the input ink convention and `opts.inverted` controls how the new JPEG stores the inks. The orientation is not applied (see `upright`) and metadata is not copied (see `copySegments`). A refusal returns the encoder's status and leaves the path untouched. File errors raise `IOError` as in the call for a buffer of pixels.
 
 Raises: IOError.

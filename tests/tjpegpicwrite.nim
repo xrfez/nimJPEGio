@@ -4,6 +4,9 @@
 ## components, the check of channels against `output`, `stride` not reset, the
 ## layout check's status overwritten by the encoder's, no flip for inverted
 ## samples, and a file written after a refusal.
+## The ink checks failed when the source marker supplied the pixel convention,
+## the `joCmyk` check was removed, the encoder flipped unconditionally, or
+## `upright` dropped the convention.
 
 import std/[assertions, os, sequtils, tempfiles]
 import nimJPEGio
@@ -13,7 +16,7 @@ const Data = currentSourcePath().parentDir / "data"
 proc inkPixels(picture: JpegPicture): seq[byte] =
   ## The samples as the call for a buffer takes them.
   result = picture.pixels
-  if picture.output == joCmyk and picture.info.inverted:
+  if picture.inverted:
     result.applyIt(255'u8 - it)
 
 proc layoutOf(picture: JpegPicture): JpegLayout =
@@ -46,7 +49,7 @@ proc checkLongCall(picture: JpegPicture, dir, label: string) =
     doAssert got == expected, label & " differs from the long call"
     doAssert readFile(path) == cast[string](expected[1 ..^ 1]), label & " file"
 
-block everyOutput:
+proc checkEveryOutput() =
   let dir = createTempDir("tjpegpicwrite", "")
   defer:
     removeDir(dir)
@@ -89,9 +92,15 @@ proc withoutAdobe(data: seq[byte]): seq[byte] =
   let length = 2 + int(data[at + 2]) * 256 + int(data[at + 3])
   result = data[0 ..< at] & data[at + length .. ^1]
 
+proc checkSamples(expected, actual: openArray[byte], label: string) =
+  # At quality 95 and 4:4:4, each sample of these smooth pictures is within 6.
+  doAssert actual.len == expected.len, label & " sample count"
+  for i, sample in expected:
+    doAssert abs(int(sample) - int(actual[i])) <= 6,
+      label & " sample " & $i & ": " & $sample & " became " & $actual[i]
+
 proc checkRoundTrip(source: seq[byte], output: JpegOutput, label: string) =
-  ## Read, write and read again. At quality 95 without chroma subsampling no
-  ## sample of these smooth pictures moves by more than 6 (ink amounts for CMYK).
+  ## Read, write and read again, comparing ink amounts for CMYK.
   let first = decodeJpeg(source, JpegOptions(output: output))
   doAssert first.ok, label
   var data: seq[byte] = @[]
@@ -100,12 +109,7 @@ proc checkRoundTrip(source: seq[byte], output: JpegOutput, label: string) =
   let second = decodeJpeg(data, JpegOptions(output: output))
   doAssert second.ok and second.width == first.width and second.height == first.height and
     second.channels == first.channels, label
-  let
-    a = first.inkPixels
-    b = second.inkPixels
-  for i in 0 ..< a.len:
-    doAssert abs(int(a[i]) - int(b[i])) <= 6,
-      label & " sample " & $i & ": " & $a[i] & " became " & $b[i]
+  checkSamples(first.inkPixels, second.inkPixels, label)
 
 block roundTrips:
   const W = 32
@@ -128,6 +132,9 @@ block roundTrips:
   doAssert peekJpeg(inverted).info.inverted and peekJpeg(ycck).info.inverted
   doAssert not peekJpeg(plain).info.inverted
   doAssert peekJpeg(ycck).info.colour == jcYcck
+  for output in [joStored, joGrey, joRgb, joRgba]:
+    doAssert not decodeJpeg(inverted, JpegOptions(output: output)).inverted,
+      $output & " reports CMYK inversion"
   checkRoundTrip(grey, joGrey, "grey")
   checkRoundTrip(colour, joRgb, "RGB")
   checkRoundTrip(colour, joRgba, "RGBA")
@@ -135,15 +142,79 @@ block roundTrips:
   checkRoundTrip(plain, joCmyk, "CMYK plain")
   checkRoundTrip(ycck, joCmyk, "YCCK")
 
-  # `opts.inverted` says how the new file stores the samples, whatever the picture.
-  for source in [inverted, plain]:
-    let picture = decodeJpeg(source, JpegOptions(output: joCmyk))
+proc checkInkWrites(
+    picture: JpegPicture, sourceInverted: bool, colour: JpegColour, path, label: string
+) =
+  doAssert picture.orientation == 6, label
+  let turned = upright(picture)
+  doAssert turned.width == picture.height and turned.height == picture.width, label
+  doAssert turned.orientation == 1 and turned.info == picture.info, label
+  doAssert turned.inverted == sourceInverted,
+    label & " upright changed the ink convention"
+  var inks = turned.pixels
+  if sourceInverted:
+    inks.applyIt(255'u8 - it)
+  for stored in JpegInverted:
+    let
+      writeLabel = label & " write " & $stored
+      opts = JpegEncodeOptions(
+        colour: colour, quality: 95, subsampling: jss444, inverted: stored
+      )
+    var bytes: seq[byte] = @[]
+    doAssert encodeJpeg(turned, bytes, opts) == jsOk, writeLabel
+    doAssert writeJpeg(path, turned, opts) == jsOk, writeLabel
+    doAssert readFile(path) == cast[string](bytes), writeLabel & " file bytes"
+    # Explicit jiNo still writes an Adobe marker; use the requested convention.
+    let reread = readJpeg(path, JpegOptions(output: joCmyk, inverted: stored))
+    doAssert reread.ok and reread.width == turned.width and
+      reread.height == turned.height and reread.info.colour == colour, writeLabel
+    var actual = reread.pixels
+    if stored != jiNo:
+      actual.applyIt(255'u8 - it)
+    checkSamples(inks, actual, writeLabel)
+
+block inkConventions:
+  const
+    W = 32
+    H = 24
+  let dir = createTempDir("tjpegpicwrite", "")
+  defer:
+    removeDir(dir)
+  let sourcePath = dir / "source.jpg"
+  for colour in [jcCmyk, jcYcck]:
     for stored in [jiNo, jiYes]:
-      let opts = JpegEncodeOptions(layout: jlCmyk, inverted: stored)
-      var expected, got: seq[byte] = @[]
-      doAssert encodeJpeg(picture.inkPixels, W, H, expected, opts) == jsOk
-      doAssert encodeJpeg(picture, got, opts) == jsOk
-      doAssert got == expected, "inverted: " & $stored
+      let sourceLabel = $colour & " stored " & $stored
+      var opts = JpegEncodeOptions(
+        layout: jlCmyk,
+        colour: colour,
+        quality: 95,
+        subsampling: jss444,
+        inverted: stored,
+      )
+      doAssert setOrientation(opts.segments, 6) == jsOk, sourceLabel
+      var data: seq[byte] = @[]
+      doAssert encodeJpeg(smooth(W, H, 4), W, H, data, opts) == jsOk, sourceLabel
+      let marked = colour == jcYcck or stored == jiYes
+      if not marked:
+        data = data.withoutAdobe
+      writeFile(sourcePath, cast[string](data))
+      let contents = readFile(sourcePath)
+      for mode in JpegInverted:
+        let
+          decodeOpts = JpegOptions(output: joCmyk, inverted: mode)
+          inverted = mode == jiYes or (mode == jiAuto and marked)
+        for (reader, picture) in [
+          ("bytes", decodeJpeg(data, decodeOpts)),
+          ("string", decodeJpeg(contents, decodeOpts)),
+          ("file", readJpeg(sourcePath, decodeOpts)),
+        ]:
+          let label = sourceLabel & " read " & $mode & " " & reader
+          doAssert picture.ok and picture.info.colour == colour, label
+          doAssert picture.info.inverted == marked, label & " marker convention"
+          doAssert picture.inverted == inverted, label & " decoded ink convention"
+          checkInkWrites(picture, inverted, colour, dir / "written.jpg", label)
+
+checkEveryOutput()
 
 block refusals:
   let dir = createTempDir("tjpegpicwrite", "")
