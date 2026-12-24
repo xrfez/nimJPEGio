@@ -109,7 +109,8 @@ proc segments*(d: openArray[byte]): seq[(int, int, int)] =
       break
 
 proc splitTables*(d: openArray[byte]): (seq[byte], seq[byte]) =
-  ## A tables-only stream and the image stream without DQT and DHT.
+  ## Returns a tables-only stream with the DQT and DHT segments before the first SOS,
+  ## followed by the remaining image stream.
   var tabs = @[0xFF'u8, 0xD8]
   var img = @[0xFF'u8, 0xD8]
   var last = 2
