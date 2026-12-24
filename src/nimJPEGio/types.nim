@@ -227,7 +227,7 @@ type
     mcusTotal*: int ## MCUs in the picture
 
   JpegPicture* = object ## Decoded pixels and their source metadata.
-    status*: JpegStatus ## outcome of the decode, including a partial picture
+    status*: JpegStatus ## outcome, including input limits and partial decoding
     info*: JpegInfo ## source metadata, including after `upright`
     width*, height*, channels*: int ## dimensions and channels of `pixels`
     orientation*: int ## turn still to apply (1: upright, 0: unavailable)

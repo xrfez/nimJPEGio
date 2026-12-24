@@ -6,7 +6,7 @@ How the code is laid out and why. Keep it true: change it in the same commit as 
 
 Internal modules live under `src/nimJPEGio/`. The imports below list internal modules.
 
-- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `layout`, `markers`, `metadata`, `orient`, `output`, `progressive`, `segmentwalk`, `sequential`, and `types`.
+- `src/nimJPEGio.nim` exposes the public API and coordinates decoding. Imports `files`, `layout`, `markers`, `metadata`, `orient`, `output`, `progressive`, `segmentwalk`, `sequential`, and `types`.
   It also imports `encoder` for writing.
 - `types` defines the API data types, encoder options and shared decoder state. It has no decoder imports.
 - `layout` computes scaled plane geometry, buffer sizes and reduced-decode limits without allocating. Imports `types`.
@@ -22,6 +22,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   byte order and reports readable facts from damaged directories. Imports `types`.
 - `metadata` joins the chunks of an ICC profile found by `jpegSegments`. Imports `segmentwalk` and `types`.
 - `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
+- `files` reads a path in growing chunks with a byte limit and an EOF probe. Imports `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
   It also builds optimal specifications from symbol counts.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
@@ -48,8 +49,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `colour` converts rows between colour models. It has no decoder imports.
 - `output` writes rows to the caller's buffer and fills damaged regions. Imports `colour`, `types`, and `upsampling`.
 
-Writer modules can import other writer modules, `types`, `tables`, `dctconsts`,
-and the standard library. Reader modules do not import writer modules.
+Reader and writer modules can import their own layer, shared modules and the
+standard library. Shared modules depend only on other shared modules and the
+standard library.
 
 ## Reduced decoding
 
@@ -64,8 +66,10 @@ the selected scale. Progressive scans retain all 64 coefficients per padded bloc
 
 ## Layers and import rules
 
-The decoder uses the Nim standard library and does no file or network access. The caller
-passes the bytes and the output buffer.
+`decodeJpeg` takes in-memory input and a caller-owned output buffer. `readJpeg`
+delegates file access to `files`, then uses the same decoder. It sizes the pixel
+buffer when the decoder reaches its output buffer check. The file is closed
+before decoding begins. File reads can block the calling thread.
 
 ## Threads and data ownership
 The library starts no thread and holds no global mutable state. A `JpegDecoder` owns its
@@ -110,6 +114,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegicc.nim` checks `readIccProfile`: chunk order and count, cut and damaged
   headers, the size limit, and that a refusal leaves the destination alone.
 - `tests/tjpegorient.nim` checks the EXIF mappings, buffer refusals and applying `upright` twice.
+- `tests/tjpegfiles.nim` checks file errors, the byte limit, partial pictures and parity with `decodeJpeg`.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,

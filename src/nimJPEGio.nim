@@ -1,5 +1,7 @@
-## Reads sequential and progressive JPEG and writes baseline JPEG with 8-bit samples.
-## Use `peekJpeg` and `outputSize` to size the buffer before calling `decodeJpeg`.
+## Reads sequential and progressive JPEG and writes baseline JPEG with 8-bit
+## samples. Use `readJpeg` to read a file, or use `peekJpeg` and `outputSize`
+## to size a caller-owned buffer for `decodeJpeg`. File access is confined to
+## the bounded reader in `files.nim`.
 ##
 ## Writing
 ## =======
@@ -158,7 +160,7 @@
 import std/importutils
 import
   ./nimJPEGio/[
-    encoder, layout, markers, metadata, orient, output, progressive, segmentwalk,
+    encoder, files, layout, markers, metadata, orient, output, progressive, segmentwalk,
     sequential, types,
   ]
 
@@ -491,3 +493,30 @@ proc decodeJpeg*(
   let none = JpegTables()
   var dec: JpegDecoder
   decodeImpl(dec, data, none, dst, opts)
+
+proc readJpeg*(
+    path: string, opts = JpegOptions(output: joRgb), maxBytes = 1 shl 28
+): JpegPicture {.raises: [IOError].} =
+  ## Reads and decodes a JPEG file in its stored orientation. Raises `IOError`
+  ## if the file cannot be opened or read. The JPEG status accompanies the
+  ## pixels, including when a damaged scan gives a partial picture.
+  ## Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`.
+  ## The default output is RGB. Supplied options replace the default object,
+  ## so `JpegOptions(scale: jscHalf)` selects half-size stored components.
+  ## File reads can block.
+  var data: seq[byte] = @[]
+  result.status = readJpegBytes(path, maxBytes, data)
+  if result.status == jsOk:
+    var dec: JpegDecoder
+    var decoded = decodeJpeg(dec, data, result.pixels, opts)
+    if decoded.status == jsBufferSize:
+      result.pixels = newSeq[byte](outputSize(decoded.info, opts))
+      decoded = decodeJpeg(dec, data, result.pixels, opts)
+    result.status = decoded.status
+    result.info = decoded.info
+    result.orientation = decoded.info.orientation
+    result.pixels.setLen(decoded.written)
+    if decoded.written > 0:
+      result.width = outputWidth(decoded.info, opts.scale)
+      result.height = outputHeight(decoded.info, opts.scale)
+      result.channels = outputChannels(decoded.info, opts.output)

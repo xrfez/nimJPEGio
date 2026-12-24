@@ -9,6 +9,8 @@
   width and height (and the density axes).
 - Apply EXIF orientation with `orientPixels` or `upright`. The latter returns
   a `JpegPicture` whose orientation is reset to 1 after the turn.
+- Read files with `readJpeg`, a byte limit, and RGB output by default. File access
+  errors raise `IOError`. JPEG status and any partial pixels are returned together.
 
 ## 0.3.0 (2026-12-24)
 

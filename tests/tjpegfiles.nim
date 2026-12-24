@@ -1,0 +1,124 @@
+## Checks the file boundary, byte limits and parity with the memory decoder.
+## Seen to fail with the open/read skipped, the byte cap or EOF checks removed,
+## the default options changed, or the decoder's status or pixels dropped.
+
+import std/[assertions, os, tempfiles]
+when defined(posix):
+  from std/posix import access, F_OK
+
+import nimJPEGio
+
+const
+  Data = currentSourcePath().parentDir / "data"
+  Grey = Data / "jpeg" / "grey_7x5_q75.jpg"
+  Cmyk = Data / "jpeg" / "cmyk_32x24_q90.jpg"
+  Progressive = Data / "jpeg" / "enc_prog_bands_420_96x40.jpg"
+  Deep = Data / "jpeg" / "enc_prog_deep_scans_8x8.jpg"
+  Camera = Data / "meta" / "camera.jpg"
+  Rgb = JpegOptions(output: joRgb)
+
+proc checkDecode(
+    picture: JpegPicture, source: string, opts: JpegOptions, label: string
+) =
+  let header = peekJpeg(source.toOpenArrayByte(0, source.high), opts)
+  var pixels = newSeq[byte](outputSize(header.info, opts))
+  let decoded = decodeJpeg(source.toOpenArrayByte(0, source.high), pixels, opts)
+  pixels.setLen(decoded.written)
+  doAssert picture.status == decoded.status, label & " decode status"
+  doAssert picture.info == decoded.info, label & " stored metadata"
+  doAssert picture.orientation == decoded.info.orientation,
+    label & " stored orientation"
+  doAssert picture.pixels == pixels, label & " decoded pixels"
+  if decoded.written > 0:
+    let (w, h) =
+      (outputWidth(decoded.info, opts.scale), outputHeight(decoded.info, opts.scale))
+    doAssert (picture.width, picture.height) == (w, h), label & " output dimensions"
+    doAssert picture.channels == outputChannels(decoded.info, opts.output),
+      label & " output channels"
+  else:
+    doAssert (picture.width, picture.height, picture.channels) == (0, 0, 0),
+      label & " empty output dimensions"
+
+block fixtures:
+  let cameraPicture = readJpeg(Camera)
+  checkDecode(cameraPicture, readFile(Camera), Rgb, "camera")
+  doAssert cameraPicture.orientation == 6, "camera orientation remains stored"
+  doAssert (cameraPicture.width, cameraPicture.height) == (24, 16),
+    "stored camera dimensions"
+  let turned = upright(cameraPicture)
+  doAssert (turned.width, turned.height) == (16, 24), "upright camera dimensions"
+  doAssert turned.orientation == 1 and upright(turned) == turned,
+    "upright camera orientation"
+
+  let half = JpegOptions(scale: jscHalf)
+  let grey = readJpeg(Grey, half)
+  checkDecode(grey, readFile(Grey), half, "half grey")
+  doAssert grey.channels == 1, "explicit scale keeps the options' stored output"
+
+  let rgba = JpegOptions(output: joRgba)
+  checkDecode(readJpeg(Cmyk, rgba), readFile(Cmyk), rgba, "CMYK to RGBA")
+
+proc checkFiles(dir: string) =
+  doAssertRaises IOError:
+    discard readJpeg(dir / "missing.jpg")
+  doAssertRaises IOError:
+    discard readJpeg(dir)
+
+  let path = dir / "picture.jpg"
+  writeFile(path, "")
+  let empty = readJpeg(path, maxBytes = 0)
+  doAssert empty.status == jsNotJpeg and empty.pixels.len == 0,
+    "empty file at zero limit"
+  doAssert readJpeg(path, maxBytes = -1).status == jsTooLarge, "negative byte limit"
+
+  writeFile(path, "not a JPEG")
+  let invalid = readJpeg(path)
+  doAssert invalid.status == jsNotJpeg and invalid.pixels.len == 0, "non-JPEG file"
+
+  let source = readFile(Progressive)
+  let cut = source[0 ..< source.len - 5]
+  writeFile(path, cut)
+  let damaged = readJpeg(path)
+  doAssert damaged.status == jsTruncated and damaged.pixels.len > 0,
+    "cut scan keeps pixels: " & $damaged.status & ", " & $damaged.pixels.len & " bytes"
+  checkDecode(damaged, cut, Rgb, "cut scan")
+
+  let opts = JpegOptions(output: joRgb, maxSamples: 1)
+  checkDecode(readJpeg(path, opts), cut, opts, "decode sample limit")
+  doAssert readJpeg(path, opts).status == jsTooLarge, "decode sample limit"
+
+  let
+    deep = readFile(Deep)
+    manyScans = JpegOptions(output: joRgb, maxScans: 900)
+  writeFile(path, deep)
+  checkDecode(
+    readJpeg(path, manyScans, maxBytes = deep.len),
+    deep,
+    manyScans,
+    "file at the byte limit",
+  )
+  checkDecode(
+    readJpeg(path, manyScans, maxBytes = high(int)),
+    deep,
+    manyScans,
+    "largest byte limit",
+  )
+  let tooLarge = readJpeg(path, manyScans, maxBytes = deep.len - 1)
+  doAssert tooLarge.status == jsTooLarge and tooLarge.pixels.len == 0,
+    "one byte over the limit"
+  doAssert readJpeg(path, maxBytes = 0).status == jsTooLarge,
+    "nonempty file at zero limit"
+
+block fileOutcomes:
+  let dir = createTempDir("jpegfiles", "")
+  try:
+    checkFiles(dir)
+  finally:
+    removeDir(dir)
+
+when defined(posix):
+  block endlessDevice:
+    if access("/dev/zero", F_OK) == 0:
+      let endless = readJpeg("/dev/zero", maxBytes = 8193)
+      doAssert endless.status == jsTooLarge and endless.pixels.len == 0,
+        "endless device byte limit"

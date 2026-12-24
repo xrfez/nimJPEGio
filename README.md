@@ -21,22 +21,21 @@ requires "https://github.com/xrfez/nimJPEGio"
 ```nim
 import nimJPEGio
 
-let file = readFile("picture.jpg")
-let opts = JpegOptions(output: joRgb)
-let header = peekJpeg(file.toOpenArrayByte(0, file.high), opts)
-if not header.ok:
-  quit describe(header.status)
-
-var pixels = newSeq[byte](outputSize(header.info, opts))
-let decoded = decodeJpeg(file.toOpenArrayByte(0, file.high), pixels, opts)
-if decoded.written == 0:
-  quit describe(decoded.status)
+let picture = readJpeg("picture.jpg")
+if picture.status != jsOk:
+  quit describe(picture.status)
 # For a sound 7 by 5 picture this prints: 7 x 5: no problem
-echo header.info.width, " x ", header.info.height, ": ", describe(decoded.status)
+echo picture.width, " x ", picture.height, ": ", describe(picture.status)
 ```
 
-A damaged or cut stream can still give a picture: `written` is then not 0, `status` says
-what went wrong and `mcus` counts the blocks (MCUs) decoded without a fault.
+`readJpeg` defaults to RGB and raises `IOError` on a file access failure. A damaged
+or cut JPEG can still return pixels alongside its status. Call `upright(picture)`
+to apply any EXIF orientation. The input byte limit is `maxBytes` (256 MiB by
+default). A file exceeding it or a negative limit returns `jsTooLarge`.
+
+Use `decodeJpeg` to read from memory into your own buffer. Its `written` field
+reports the picture bytes produced and `mcus` counts the blocks (MCUs) decoded
+without a fault.
 
 ## Density and orientation
 
