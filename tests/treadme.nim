@@ -1,10 +1,11 @@
 ## The README's decode, ICC profile, metadata writing and copying examples compile
 ## and run.
 ##
-## Seen to fail: `describe` misspelt in an example ("undeclared identifier"), and
-## without the density swap in the copying example.
+## Seen to fail when `describe` was misspelt ("undeclared identifier"), when the
+## copying example skipped the density swap, and when it omitted `opts` from `encodeJpeg`.
 
 import std/[assertions, os, osproc, strutils, tempfiles]
+import nimJPEGio
 
 const Root = currentSourcePath().parentDir.parentDir
 
@@ -21,7 +22,24 @@ proc examples(readme: string): seq[string] =
       inBlock = true
       result.add ""
 
-proc run(code, printed: string) =
+proc checkCopiedPicture(dir: string) =
+  let
+    path = dir / "upright.jpg"
+    picture = readJpeg(path)
+  doAssert picture.status == jsOk, "upright.jpg decode"
+  doAssert picture.info.density == JpegDensity(x: 240, y: 300, unit: juInch),
+    "upright.jpg JFIF density"
+  doAssert picture.orientation == 1, "upright.jpg EXIF orientation"
+  let
+    jpeg = readFile(path)
+    expected = readFile(dir / "profile.icc")
+  var profile: seq[byte]
+  doAssert readIccProfile(jpeg.toOpenArrayByte(0, jpeg.high), profile) == jsOk,
+    "upright.jpg ICC profile"
+  doAssert profile == @(expected.toOpenArrayByte(0, expected.high)),
+    "upright.jpg ICC profile bytes"
+
+proc run(code, printed: string, checkCopy = false) =
   let dir = createTempDir("readme", "")
   defer:
     removeDir(dir)
@@ -37,6 +55,8 @@ proc run(code, printed: string) =
   )
   doAssert exitCode == 0, output
   doAssert printed in output, output
+  if checkCopy:
+    checkCopiedPicture(dir)
 
 proc main*() =
   let code = examples(readFile(Root / "README.md"))
@@ -45,7 +65,7 @@ proc main*() =
   run(code[1], "the stream does not hold what was asked for")
   run(code[2], "1 x 1: no problem")
   run(code[3], "no problem")
-  run(code[4], "16 x 24 at 240.0 x 300.0: no problem")
+  run(code[4], "16 x 24 at 240.0 x 300.0: no problem", checkCopy = true)
 
 when isMainModule:
   main()
