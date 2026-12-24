@@ -13,6 +13,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `markers` walks segments and reads frame headers and standalone tables. Imports `layout`, `tables` and `types`.
 - `huffcode` holds the Annex K specifications and builds canonical codes indexed by symbol.
 - `bitwriter` packs entropy bits, stuffs data bytes, writes restart markers, and reserves output space by block.
+- `scanwriter` shares sequential block and MCU traversal between symbol counting and bit emission. Imports `bitwriter` and `huffcode`.
 - `bitreader` reads entropy-coded bits, Huffman symbols, and restart markers. Imports `types`.
 - `dctconsts` defines the 13-bit fixed-point DCT weights.
 - `input` splits grey, RGB, RGBA and CMYK pixels into padded rows, with optional RGB to YCbCr conversion or CMYK inversion. It has no decoder imports.
@@ -59,7 +60,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   `tests/data/jpeg/make.py` writes the fixtures.
 - `tests/tjpegscale.nim` covers reduced decoding, damage, resource limits and decoder reuse.
 - `tests/tjpeglayout.nim` checks scaled geometry, full-size fixture parity, and buffer budgets.
-- `tests/tjpegentropy.nim` checks Annex K codes, bit packing, stuffing and restart markers.
+- `tests/tjpegentropy.nim` checks Annex K codes, bit packing, stuffing and restart markers,
+  and round-trips sequential scans while comparing counted and emitted symbols.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,
