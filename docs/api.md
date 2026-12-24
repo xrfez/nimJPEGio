@@ -292,6 +292,27 @@ Raises nothing.
 
 ## nimJPEGio/metacopy
 
+### `stripMetadata`
+
+```nim fragment
+proc stripMetadata(srcPath, dstPath: string; maxBytes = 1 shl 28): JpegStatus
+```
+
+Strips a JPEG file using the same preservation rules as the byte overload. The input and output each have a `maxBytes` limit. A negative limit or excess size returns `jsTooLarge`. File errors raise `IOError` and name the path. On failure, an existing destination keeps its contents and an absent destination stays absent. The source and destination can be the same file. An atomic rename installs the completed file, retaining existing permission bits and following destination symlinks to their referent.
+
+Raises: IOError.
+
+### `replaceMetadata`
+
+```nim fragment
+proc replaceMetadata(srcPath, dstPath: string; segments: openArray[byte];
+                     maxBytes = 1 shl 28): JpegStatus
+```
+
+Replaces a JPEG file's metadata using the same segment rules as the byte overload. Shares the byte limit, atomic installation and error behavior of the file overload of `stripMetadata`.
+
+Raises: IOError.
+
 ### `replaceMetadata`
 
 ```nim fragment
@@ -301,7 +322,7 @@ proc replaceMetadata(data: openArray[byte]; dst: var seq[byte];
 
 Appends a JPEG with replaced metadata to `dst`. Keeps JFIF and Adobe headers in place, trimming their tails and clearing JFIF thumbnail dimensions. Replaces all other APP and COM segments, even between scans. Inserts the supplied complete APP and COM segments after the leading metadata, before coding markers. `segments` may be empty and may not contain JFIF or Adobe. Supply at most one ICC profile. Omit `jkIcc` from `copySegments` before calling `addIccProfile`. Duplicate chunks can pass framing checks but make `readIccProfile` return `jsBadMetadata`. Update or omit XMP if its orientation disagrees with EXIF. `setOrientation` changes only EXIF.
 
-Discards everything after the first end-of-image marker (EOI). A stream ending cleanly after a scan can omit EOI. Unmarked trailing bytes then look like scan data and stay in the copy. To ensure the trailer is gone, reject images without EOI or decode the pixels and write a new JPEG.
+Discards everything after the first end-of-image marker (EOI). A stream ending cleanly in a scan can omit EOI. Unmarked bytes stay in the copy while the stream is still in a scan. To ensure the trailer is gone, reject images without EOI or decode the pixels and write a new JPEG.
 
 Checks framing only. Tables, selectors, scan scripts and entropy may still fail to decode. Returns `jsBadMetadata` for invalid replacement segments or short identified JFIF or Adobe headers, and `jsTooLarge` if the appended result cannot fit in `dst`. Either input may be a view of `dst`. A failure leaves `dst` unchanged.
 
@@ -313,7 +334,7 @@ Raises nothing.
 proc stripMetadata(data: openArray[byte]; dst: var seq[byte]): JpegStatus
 ```
 
-Appends a JPEG with only JFIF and Adobe headers, a complete ICC profile and a minimal EXIF segment for orientations 2 through 8. Orientation and ICC come from before the first scan. Drops damaged ICC chunk sets and all other metadata, including JFIF thumbnails. Discards bytes after the first end-of-image marker (EOI). Without EOI, unmarked trailing bytes look like scan data and stay. To ensure the trailer is gone, reject images without EOI or decode the pixels and write a new JPEG. Shares the framing and destination rules of `replaceMetadata`.
+Appends a JPEG with only JFIF and Adobe headers, a complete ICC profile and a minimal EXIF segment for orientations 2 through 8. Orientation and ICC come from before the first scan. Drops damaged ICC chunk sets and all other metadata, including JFIF thumbnails. Discards bytes after the first end-of-image marker (EOI). Without EOI, unmarked bytes stay while the stream is still in a scan. To ensure the trailer is gone, reject images without EOI or decode the pixels and write a new JPEG. Shares the framing and destination rules of `replaceMetadata`.
 
 Raises nothing.
 

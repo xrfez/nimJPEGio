@@ -180,9 +180,10 @@
 ## its first TIFF directory. See `JpegInfo` for how metadata damage affects
 ## decoding. Use `pixelsPerInch` to prefer complete JFIF density
 ## in a physical unit, falling back to EXIF density.
-## Use `stripMetadata` before sharing JPEG bytes, or `replaceMetadata` to supply
+## Use `stripMetadata` before sharing a JPEG, or `replaceMetadata` to supply
 ## your own segments. Both copy the coded picture without decoding it.
-## Without an end-of-image marker, unmarked trailing bytes can stay in the copy.
+## Both accept files or byte buffers. Without an end-of-image marker, unmarked
+## bytes stay while the stream is still in a scan.
 
 import
   ./nimJPEGio/[
