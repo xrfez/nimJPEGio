@@ -1,5 +1,7 @@
-## Reads sequential and progressive JPEG and writes baseline JPEG with 8-bit samples.
-## Use `peekJpeg` and `outputSize` to size the buffer before calling `decodeJpeg`.
+## Reads sequential and progressive JPEG and writes baseline JPEG with 8-bit
+## samples. Use `readJpeg` to read a file, or use `peekJpeg` and `outputSize`
+## to size a caller-owned buffer for `decodeJpeg`. File access is confined to
+## the bounded reader in `files.nim`.
 ##
 ## Writing
 ## =======
@@ -113,10 +115,10 @@
 ## the caller owns: the components as stored (`joStored`, chroma upsampled to
 ## full size, no colour conversion), grey, RGB, RGBA (alpha 255) or CMYK.
 ## In a partly decoded picture the alpha of the filled MCUs is
-## `JpegOptions.fillAlpha` (0, transparent, by default). The pixels are not
-## turned: a caller that shows the picture must apply it. 1 is upright, 2..8
-## are the EXIF turns and mirrors, 5..8 swap width and height (and the density
-## axes). `JpegInfo.orientation` reports the EXIF value.
+## `JpegOptions.fillAlpha` (0, transparent, by default). Decoding writes the
+## pixels in their stored orientation. Apply the EXIF orientation reported in
+## `JpegInfo.orientation` with `orientPixels` or turn a `JpegPicture` with
+## `upright`. Orientations 5..8 swap width and height (and the density axes).
 ##
 ## Colour: the caller may state the colour model (TIFF and PDF say it
 ## themselves) or leave `jcDefault`, which uses the rule of libjpeg and the
@@ -158,8 +160,8 @@
 import std/importutils
 import
   ./nimJPEGio/[
-    encoder, layout, markers, metadata, output, progressive, segmentwalk, sequential,
-    types,
+    encoder, files, layout, markers, metadata, orient, output, progressive, segmentwalk,
+    sequential, types,
   ]
 
 export
@@ -171,7 +173,7 @@ export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,
   JpegResult, JpegTables, JpegDecoder, MaxProgressiveScans, outputChannels,
   readJpegTables, JpegSegmentKind, JpegSegment, jpegSegments, readIccProfile,
-  JpegDensityUnit, JpegDensity, JpegExifState
+  JpegDensityUnit, JpegDensity, JpegExifState, JpegPicture, orientPixels, upright
 
 {.push raises: [].}
 
@@ -203,7 +205,7 @@ func describe*(s: JpegStatus): string =
   of jsTooLarge: "the picture, metadata or file exceeds the configured limit"
   of jsBufferSize: "the buffer is smaller than the picture"
   of jsBadColour: "the colour model or output does not fit the components"
-  of jsBadSize: "the width, height or row stride is not valid"
+  of jsBadSize: "invalid dimensions, stride, channels or orientation"
   of jsAbsent: "the stream does not hold what was asked for"
   of jsBadMetadata: "the pieces of the metadata are missing, repeated or not valid"
 
@@ -456,6 +458,7 @@ proc decodeJpeg*(
   ## started. The result's `info` is valid from the frame header on. It reports
   ## marker information at the first scan header, including density and EXIF
   ## orientation. The decoder writes the pixels in the stored orientation.
+  ## Apply `orientPixels` to turn them for display.
   ## `dec` keeps its memory between calls, so decoding many
   ## pictures of one size allocates only the first time.
   decodeImpl(dec, data, tables, dst, opts)
@@ -490,3 +493,30 @@ proc decodeJpeg*(
   let none = JpegTables()
   var dec: JpegDecoder
   decodeImpl(dec, data, none, dst, opts)
+
+proc readJpeg*(
+    path: string, opts = JpegOptions(output: joRgb), maxBytes = 1 shl 28
+): JpegPicture {.raises: [IOError].} =
+  ## Reads and decodes a JPEG file in its stored orientation. Raises `IOError`
+  ## if the file cannot be opened or read. The JPEG status accompanies the
+  ## pixels, including when a damaged scan gives a partial picture.
+  ## Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`.
+  ## The default output is RGB. Supplied options replace the default object,
+  ## so `JpegOptions(scale: jscHalf)` selects half-size stored components.
+  ## File reads can block.
+  var data: seq[byte] = @[]
+  result.status = readJpegBytes(path, maxBytes, data)
+  if result.status == jsOk:
+    var dec: JpegDecoder
+    var decoded = decodeJpeg(dec, data, result.pixels, opts)
+    if decoded.status == jsBufferSize:
+      result.pixels = newSeq[byte](outputSize(decoded.info, opts))
+      decoded = decodeJpeg(dec, data, result.pixels, opts)
+    result.status = decoded.status
+    result.info = decoded.info
+    result.orientation = decoded.info.orientation
+    result.pixels.setLen(decoded.written)
+    if decoded.written > 0:
+      result.width = outputWidth(decoded.info, opts.scale)
+      result.height = outputHeight(decoded.info, opts.scale)
+      result.channels = outputChannels(decoded.info, opts.output)

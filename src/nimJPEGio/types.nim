@@ -52,9 +52,9 @@ type
     jsTooLarge
       ## the frame exceeds a dimension, sample, block or workspace limit, or
       ## metadata or the file exceeds its byte limit
-    jsBufferSize ## the caller's buffer is smaller than the picture
+    jsBufferSize ## a caller-supplied buffer is smaller than the picture
     jsBadColour ## the stated colour model or output does not fit the components
-    jsBadSize ## a nonpositive dimension or an effective stride shorter than one row
+    jsBadSize ## invalid picture dimensions, stride, channel count or orientation
     jsAbsent ## the stream does not hold what was asked for
     jsBadMetadata ## the pieces of the metadata are missing, repeated or not valid
 
@@ -212,9 +212,9 @@ type
       ## damaged block.
     orientation*: int
       ## EXIF orientation (1..8), or zero if unavailable or invalid.
-      ## The pixels are not turned: a caller that shows the picture must apply
-      ## it. 1 is upright, 2..8 are the EXIF turns and mirrors, 5..8 swap width
-      ## and height (and the density axes).
+      ## Decoding leaves pixels in stored order. Use `orientPixels` or `upright`
+      ## to apply this value. 1 is upright, 2..8 are the EXIF turns and mirrors,
+      ## and 5..8 swap width and height (and the density axes).
     icc*: bool ## An ICC segment was seen before the first scan.
     xmp*: bool ## A standard or extended XMP segment was seen before the first scan.
 
@@ -225,6 +225,13 @@ type
       ## bytes of the buffer holding a picture (0: the buffer was not touched)
     mcus*: int ## MCUs decoded without a fault
     mcusTotal*: int ## MCUs in the picture
+
+  JpegPicture* = object ## Decoded pixels and their source metadata.
+    status*: JpegStatus ## outcome, including input limits and partial decoding
+    info*: JpegInfo ## source metadata, including after `upright`
+    width*, height*, channels*: int ## dimensions and channels of `pixels`
+    orientation*: int ## turn still to apply (1: upright, 0: unavailable)
+    pixels*: seq[byte] ## interleaved samples in packed rows, empty without a picture
 
   JpegTables* = object
     ## Quantisation and Huffman tables, read from a tables-only stream or

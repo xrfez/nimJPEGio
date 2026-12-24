@@ -108,7 +108,8 @@ block optionDefaults:
     opts.huffman == jhOptimised and opts.restartInterval == 0 and not opts.sharedTables and
     opts.inverted == jiAuto, "writer option defaults"
   doAssert ord(jsBadSize) == ord(jsBadColour) + 1 and
-    describe(jsBadSize) == "the width, height or row stride is not valid", "size status"
+    describe(jsBadSize) == "invalid dimensions, stride, channels or orientation",
+    "size status"
 
 proc wireOrder(table: array[64, byte]): array[64, byte] =
   for k, i in Zigzag:

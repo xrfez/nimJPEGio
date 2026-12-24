@@ -8,7 +8,7 @@
 import std/[assertions, os, strutils]
 
 const
-  Shared = ["types", "tables", "dctconsts", "segmentwalk"]
+  Shared = ["types", "tables", "dctconsts", "segmentwalk", "orient", "files"]
   Readers = [
     "bitreader", "blocks", "colour", "exif", "idct", "layout", "markers", "metadata",
     "output", "progressive", "reducedidct", "sequential", "upsampling",
