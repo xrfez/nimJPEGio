@@ -51,6 +51,9 @@ task asan, "Run the tests under AddressSanitizer (clang)":
 task fmt, "Format every Nim file with nph (only when no one is editing them)":
   exec "nph src tests tools"
 
+task apidoc, "Write docs/api.md from the doc comments (tests/tpages.nim checks it)":
+  selfExec "r --hints:off --warnings:off tools/apidoc.nim"
+
 task docs, "HTML documentation into htmldocs/":
   selfExec "doc --project --outdir:htmldocs " & main
 

@@ -1,0 +1,681 @@
+# nimJPEGio: the API
+
+Everything `import nimJPEGio` gives you. Written by `nim apidoc` from the doc comments in `src/`.
+For examples and other pages, see [index.md](index.md).
+
+## nimJPEGio/decoder
+
+### `pixelsPerInch`
+
+```nim fragment
+func pixelsPerInch(info: JpegInfo): JpegDensity
+```
+
+Uses JFIF density first, then EXIF, if both axes have a value and a physical unit. Converts pixels per centimetre to pixels per inch. Returns zero density if neither source gives both axes in a physical unit.
+
+Raises nothing.
+
+### `outputWidth`
+
+```nim fragment
+func outputWidth(info: JpegInfo; scale: JpegScale): int
+```
+
+Output width at `scale`, rounded up, or zero for a nonpositive source width.
+
+Raises nothing.
+
+### `outputHeight`
+
+```nim fragment
+func outputHeight(info: JpegInfo; scale: JpegScale): int
+```
+
+Output height at `scale`, rounded up, or zero for a nonpositive source height.
+
+Raises nothing.
+
+### `outputSize`
+
+```nim fragment
+func outputSize(info: JpegInfo; output: JpegOutput): int
+```
+
+Full-size output bytes, or zero for an invalid, impossible or unrepresentable size.
+
+Raises nothing.
+
+### `outputSize`
+
+```nim fragment
+func outputSize(info: JpegInfo; opts: JpegOptions): int
+```
+
+Output bytes at `opts.scale`, or zero for an invalid, impossible or unrepresentable size. Use `peekJpeg` with `opts` to check decode limits.
+
+Raises nothing.
+
+### `peekJpeg`
+
+```nim fragment
+proc peekJpeg(data: openArray[byte]; opts: JpegOptions = JpegOptions()): JpegResult
+```
+
+Reads through the first scan header without decoding samples. Once the frame and output options are accepted, a cut or damaged stream returns `jsOk` with the first frame and the marker information read so far, including density, orientation, ICC and XMP presence, and restart interval. `colour` and `inverted` follow from it, so on a cut stream they may differ from a decode of the whole file. A progressive stream gives `jsOk` (and `info.progressive`); the kinds that are not supported give their own status. Checks the frame, limits, output and colour model of `opts` as `decodeJpeg` does, including the plane, source-block and progressive memory limits. A frame refused for its size still reports its claimed width, height and component count.
+
+Raises nothing.
+
+### `decodeJpeg`
+
+```nim fragment
+proc decodeJpeg(dec: var JpegDecoder; data: openArray[byte]; tables: JpegTables;
+                dst: var openArray[byte]; opts: JpegOptions = JpegOptions()): JpegResult
+```
+
+Decodes the image stream `data`, using `tables` for any table the stream does not define itself, into `dst` as interleaved 8-bit samples in the layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written). A picture that decodes only in part still fills the whole picture area (see the module description); `result.written` is 0 when no picture was started. The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. `dec` keeps its memory between calls, so decoding many pictures of one size allocates only the first time.
+
+Raises nothing.
+
+### `decodeJpeg`
+
+```nim fragment
+proc decodeJpeg(dec: var JpegDecoder; data: openArray[byte];
+                dst: var openArray[byte]; opts: JpegOptions = JpegOptions()): JpegResult
+```
+
+Decodes a whole JPEG file or stream that carries its own tables, with the memory of `dec`; see the overload with `tables`.
+
+Raises nothing.
+
+### `decodeJpeg`
+
+```nim fragment
+proc decodeJpeg(data: openArray[byte]; tables: JpegTables;
+                dst: var openArray[byte]; opts: JpegOptions = JpegOptions()): JpegResult
+```
+
+Decodes the image stream `data` against `tables` with a decoder of its own (see the overload taking a `JpegDecoder` for repeated decodes).
+
+Raises nothing.
+
+### `decodeJpeg`
+
+```nim fragment
+proc decodeJpeg(data: openArray[byte]; dst: var openArray[byte];
+                opts: JpegOptions = JpegOptions()): JpegResult
+```
+
+Decodes a whole JPEG file or stream that carries its own tables; see the overload with `tables`.
+
+Raises nothing.
+
+## nimJPEGio/encoder
+
+### `JpegEncoder`
+
+```nim fragment
+JpegEncoder = object
+```
+
+Reusable workspace for one thread. It keeps about two bytes per stored sample of the largest picture so far (chroma at its reduced size). After growing for a larger picture it can hold up to twice that, and the old store too while it grows; a fresh `JpegEncoder()` holds no spare. Reset with `JpegEncoder()` to release storage.
+
+### `encodeJpeg`
+
+```nim fragment
+proc encodeJpeg(enc: var JpegEncoder; pixels: openArray[byte];
+                width, height: int; dst: var seq[byte];
+                opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
+```
+
+Appends a JPEG from grey, RGB, RGBA or CMYK rows. Alpha is discarded. Stored RGB and CMYK use full-size components and Adobe transform 0 in complete streams. CMYK input is ink amounts, with zero meaning no ink. By default it is stored inverted when the Adobe marker is present. In 4:2:0, padding below the image repeats the last downsampled chroma row. Baseline uses picture-specific Huffman tables by default. Use `jhStandard` for the Annex K tables without a counting pass. With `progressive`, libjpeg's default script counts and encodes each Huffman-coded scan separately, ignoring `huffman` and reusing the same coefficient store. For a 200 × 150 RGB checkerboard (3 × 5 pixel cells, quality 75, 4:2:0), progressive took 1.40 ms and wrote 16,054 bytes. Optimised baseline took 0.81 ms and wrote 16,403 bytes. Times are medians per image in a Linux x86-64 release build with workspace reuse. With `sharedTables`, supply the decoder with the tables produced by `writeJpegTables` from the same options. The tables depend only on quality, whether the model is YCbCr, and the Huffman choice. A different quality gives wrong colours that no status reports. Progressive images carry their Huffman tables and share quantisation tables. Restart markers stay in the image. Complete streams write `opts.segments` after JFIF or Adobe and before the quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF. Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault density with stored RGB or CMYK, or metadata incompatible with `sharedTables`. All pixels are read before `dst` grows, so they may be a view of `dst`. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or a nonzero stride shorter than a row, `jsBufferSize` for short input, `jsTooLarge` for sides above 65535 or sizes that cannot fit in an int, and `jsBadColour` for unsupported layouts or stored colour models.
+
+Raises nothing.
+
+### `encodeJpeg`
+
+```nim fragment
+proc encodeJpeg(pixels: openArray[byte]; width, height: int; dst: var seq[byte];
+                opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
+```
+
+Appends a JPEG using a temporary workspace. The overload with a `JpegEncoder` has the same input, aliasing and status rules.
+
+Raises nothing.
+
+### `writeJpegTables`
+
+```nim fragment
+proc writeJpegTables(opts: JpegEncodeOptions; dst: var seq[byte]): JpegStatus
+```
+
+Appends a tables-only stream for images encoded with `sharedTables`. Quantisation tables are always shared. With `jhStandard` the stream includes the Huffman tables too. Only YCbCr uses a second table slot. The stream follows the Huffman choice in both encoding modes. Applies the same density and segment rules as `encodeJpeg`. Valid metadata options affect only image streams. Returns `jsBadColour` for unsupported layouts or stored colour models and `jsBadMetadata` for refused metadata. On failure `dst` is unchanged.
+
+Raises nothing.
+
+## nimJPEGio/files
+
+### `readJpeg`
+
+```nim fragment
+proc readJpeg(path: string; opts = JpegOptions(output: joRgb);
+              maxBytes = 1 shl 28): JpegPicture
+```
+
+Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the file cannot be opened or read. The JPEG status accompanies the pixels, including when a damaged scan gives a partial picture. Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`. The default output is RGB. Supplied options replace the default object, so `JpegOptions(scale: jscHalf)` selects half-size stored components. File reads can block. The input buffer's capacity can reach about twice `maxBytes`. Process memory can briefly exceed that as the buffer moves. A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
+
+Raises: IOError.
+
+## nimJPEGio/markers
+
+### `readJpegTables`
+
+```nim fragment
+proc readJpegTables(data: openArray[byte]; tables: var JpegTables): JpegStatus
+```
+
+Reads a tables-only stream (SOI, DQT and DHT segments, EOI; as in a TIFF's JPEGTables tag or a PDF's shared tables) into `tables`, which keeps what it held before except the tables the stream defines again. APPn, COM and DRI segments are skipped; a frame or scan header is `jsBadMarker`. After a failure `tables` is unspecified and should be discarded.
+
+Raises nothing.
+
+## nimJPEGio/metadata
+
+### `readIccProfile`
+
+```nim fragment
+proc readIccProfile(data: openArray[byte]; dst: var seq[byte];
+                    maxBytes = 1 shl 24): JpegStatus
+```
+
+Appends the ICC profile of a JPEG stream to `dst`, its chunks joined in the order of their numbers. Only the headers up to the first scan header are read, and the profile's content is not checked. On any status but `jsOk`, `dst` is unchanged. `data` must not be a view of `dst`.
+
+Header validation precedes the size check. A malformed or repeated chunk takes precedence over later framing errors, even after a complete set. An end-of-image marker closes the headers, like a first scan header. Framing errors matter only while chunks are incomplete or absent.
+
+- `jsNotJpeg`: no start-of-image marker.
+
+- `jsAbsent`: the headers hold no profile.
+
+- `jsBadMetadata`: a chunk is missing, repeated, too short for its number and count, numbered 0 or above the count, or disagrees about the count; or all chunks are there and hold no bytes.
+
+- `jsTruncated`, `jsBadMarker`: the headers are cut or damaged before the profile is complete or while it is absent.
+
+- `jsTooLarge`: the profile is longer than `maxBytes`. The default holds any profile a JPEG stream can carry.
+
+Raises nothing.
+
+### `copySegments`
+
+```nim fragment
+proc copySegments(data: openArray[byte]; segments: var seq[byte];
+                  kinds = {jkExif, jkXmp, jkXmpExtended, jkIcc, jkComment};
+                  maxBytes = 1 shl 24): JpegStatus
+```
+
+Appends the selected metadata segments byte for byte in file order, from SOI up to the first scan header or EOI. Selection is limited to APPn (0xE0..0xEF) and COM, including when `jkOther` is selected. MPF and C2PA (`jkOther`) hold offsets into or a hash of the original file, which become invalid in the new file.
+
+Selecting `jkJfif` or `jkAdobe` returns `jsBadMetadata` first because the encoder writes its own. Then a missing SOI returns `jsNotJpeg`, and cut or damaged headers return `jsTruncated` or `jsBadMarker`. Once the headers are whole, `jsTooLarge` takes precedence over `jsOk` if the selected bytes exceed `maxBytes` or the destination's representable length. A negative limit refuses even an empty selection. Otherwise an empty selection returns `jsOk` and appends zero bytes. The byte count includes framing.
+
+On any failure, `segments` is unchanged. `data` must not be a view of `segments`.
+
+Raises nothing.
+
+## nimJPEGio/orient
+
+### `orientPixels`
+
+```nim fragment
+proc orientPixels(src: openArray[byte];
+                  width, height, channels, orientation: int;
+                  dst: var openArray[byte]): JpegStatus
+```
+
+Copies a packed picture with 1, 3 or 4 channels into a separate buffer. `src` and `dst` must not overlap. Orientations 0 and 1 copy the pixels in order. Orientations 5..8 swap the axes. Returns `jsBadSize` for nonpositive or overflowing dimensions, unsupported channels or an orientation outside 0..8, and `jsBufferSize` if either buffer is short. A refusal leaves `dst` untouched.
+
+Raises nothing.
+
+### `upright`
+
+```nim fragment
+func upright(picture: JpegPicture): JpegPicture
+```
+
+Returns the picture in display order with orientation 1. Orientations 5..8 swap its width and height. The status and stored-axis metadata stay intact. Orientation 0 becomes 1 whatever the layout. For orientations other than 0 and 1, returns the picture as supplied if the layout is invalid or the picture lacks pixels required for the turn.
+
+Raises nothing.
+
+## nimJPEGio/segmentbuild
+
+### `addSegment`
+
+```nim fragment
+proc addSegment(segments: var seq[byte]; marker: int; payload: openArray[byte]): JpegStatus
+```
+
+Appends one APPn (0xE0..0xEF) or COM (0xFE) segment. Returns `jsBadMarker` for other markers and `jsTooLarge` for payloads over 65,533 bytes. Leaves `segments` unchanged on failure. `payload` must not be a view of `segments`.
+
+Raises nothing.
+
+### `addExif`
+
+```nim fragment
+proc addExif(segments: var seq[byte]; tiff: openArray[byte]): JpegStatus
+```
+
+Appends an APP1 segment with the Exif identifier followed by `tiff`. Returns `jsTooLarge` above 65,527 bytes and leaves `segments` unchanged. `tiff` must not be a view of `segments`.
+
+Raises nothing.
+
+### `addXmp`
+
+```nim fragment
+proc addXmp(segments: var seq[byte]; packet: openArray[byte]): JpegStatus
+```
+
+Appends an APP1 segment with the XMP identifier followed by `packet`. Returns `jsTooLarge` above 65,502 bytes and leaves `segments` unchanged. `packet` must not be a view of `segments`.
+
+Raises nothing.
+
+### `addIccProfile`
+
+```nim fragment
+proc addIccProfile(segments: var seq[byte]; profile: openArray[byte]): JpegStatus
+```
+
+Appends an ICC profile as consecutive APP2 segments. Chunks hold at most 65,519 profile bytes and are numbered from 1. Returns `jsBadMetadata` for an empty profile and `jsTooLarge` above 255 chunks. Leaves `segments` unchanged on failure. `profile` must not be a view of `segments`.
+
+Raises nothing.
+
+### `addComment`
+
+```nim fragment
+proc addComment(segments: var seq[byte]; text: openArray[byte]): JpegStatus
+```
+
+Appends one COM segment. Returns `jsTooLarge` above 65,533 bytes and leaves `segments` unchanged. `text` must not be a view of `segments`.
+
+Raises nothing.
+
+### `setOrientation`
+
+```nim fragment
+proc setOrientation(segments: var seq[byte]; orientation: int): JpegStatus
+```
+
+Sets EXIF orientation (1..8) in copied JPEG metadata. Patches the first orientation tag in IFD0 of the first Exif segment when the entry is complete and holds a single SHORT or LONG. The first tag counts even when unreadable or duplicated. Setting 1 succeeds without a write if that tag is missing or unreadable. Without an Exif segment, setting 2..8 appends a minimal Exif segment. Returns `jsBadMetadata` for invalid segments, an out-of-range value, or setting 2..8 in an existing Exif segment without a writable orientation entry. Any failure preserves `segments`.
+
+After turning the pixels upright, set 1 for viewers that use EXIF. EXIF's densities, pixel size and thumbnail still describe the unturned picture. An XMP `tiff:Orientation` keeps its original value. A viewer that uses it may turn the picture again.
+
+Raises nothing.
+
+## nimJPEGio/segmentwalk
+
+### `jpegSegments`
+
+```nim fragment
+iterator jpegSegments(data: openArray[byte]): JpegSegment
+```
+
+Yields complete segments after SOI through the first scan header (0xDA). The headers ended early if the iteration yields nothing or its last marker is different from 0xDA. EOI ends iteration. Fill and stray bytes between markers are skipped. TEM and restart markers have empty bodies.
+
+Use `data.toOpenArray(s.body.a, s.body.b)` for a view of the body. An empty body gives a zero-length view, including at the end of `data`.
+
+Raises nothing.
+
+## nimJPEGio/types
+
+### `MaxProgressiveScans`
+
+```nim fragment
+MaxProgressiveScans = 500
+```
+
+The default of `JpegOptions.maxScans`: the most scans a progressive stream may have (libjpeg's default script has 10 for colour and 6 for grey, a script that splits the bands and the bits finely a few hundred); the next one is refused with `jsBadScan`.
+
+### `JpegStatus`
+
+```nim fragment
+JpegStatus = enum
+  jsOk,                     ## the operation succeeded
+  jsDamaged,                ## the scan data is invalid after `JpegResult.mcus` good MCUs
+  jsTruncated,              ## the data ends before the picture is complete
+  jsNotJpeg,                ## the data does not start with an SOI marker
+  jsBadMarker,              ## a marker, a segment length or an order of segments is invalid
+  jsBadFrame,               ## the frame header is invalid (a zero width, duplicate ids, ...)
+  jsBadTable,               ## a DQT or DHT segment is invalid (over-subscribed codes, a bad length)
+  jsMissingTable,           ## a scan names a quantisation or Huffman table that was never defined
+  jsBadScan, ## a scan header names a missing or repeated component or too many blocks, or
+              ## (progressive) breaks the scan script rules or is beyond the scan limit
+  jsNoScan,                 ## the stream ends before any scan
+  jsNoFrame,                ## the stream ends, or a scan starts, before a frame header
+  jsArithmetic,             ## arithmetic coding: not supported
+  jsLossless,               ## lossless coding: not supported
+  jsHierarchical,           ## a hierarchical or differential frame: not supported
+  jsPrecision,              ## a sample precision other than 8 bits
+  jsDnl,                    ## the frame height is zero (defined by a DNL marker): not supported
+  jsComponents,             ## a component count other than 1, 3 or 4
+  jsBadSampling,            ## a sampling factor outside 1..4
+  jsTooLarge, ## the frame exceeds a dimension, sample, block or workspace limit, or
+               ## metadata or the file exceeds its byte limit
+  jsBufferSize,             ## a caller-supplied buffer is smaller than the picture
+  jsBadColour,              ## the stated colour model or output does not fit the components
+  jsBadSize,                ## invalid picture dimensions, stride, channel count or orientation
+  jsAbsent,                 ## the stream does not hold what was asked for
+  jsBadMetadata              ## the pieces of the metadata are missing, repeated or not valid
+```
+
+Outcome of a JPEG or metadata operation.
+
+### `JpegSegmentKind`
+
+```nim fragment
+JpegSegmentKind = enum
+  jkOther,                  ## Any marker outside the kinds below, including scan headers.
+  jkJfif,                   ## An APP0 JFIF header.
+  jkExif,                   ## An APP1 EXIF segment.
+  jkXmp,                    ## An APP1 segment with standard XMP.
+  jkXmpExtended,            ## An APP1 chunk of extended XMP.
+  jkIcc,                    ## An APP2 chunk of an ICC profile.
+  jkAdobe,                  ## An APP14 Adobe segment.
+  jkComment                  ## A COM segment.
+```
+
+Kind of marker segment, identified by its marker and payload prefix.
+
+### `JpegSegment`
+
+```nim fragment
+JpegSegment = object
+  marker*: int               ## Marker code, such as 0xE1 for APP1 or 0xDA for a scan header.
+  kind*: JpegSegmentKind     ## Kind determined from the marker and payload identifier.
+  whole*: Slice[int]         ## From the marker's 0xFF through the last byte of the segment.
+  body*: Slice[int]          ## Payload after the identifier, starting at the chunk number for ICC.
+```
+
+Where a marker segment lies in the caller's data.
+
+### `JpegColour`
+
+```nim fragment
+JpegColour = enum
+  jcDefault,                ## (an option only) use the default rule; never reported in `JpegInfo`
+  jcGrey,                   ## one component
+  jcYCbCr,                  ## three components, luma and two chroma
+  jcRgb,                    ## three components, red green blue
+  jcCmyk,                   ## four components, cyan magenta yellow black
+  jcYcck                     ## four components, YCbCr of the CMY part and black
+```
+
+Colour model of the stored components.
+
+### `JpegInverted`
+
+```nim fragment
+JpegInverted = enum
+  jiAuto,                   ## Decode or encode inverted CMYK when an Adobe marker is present.
+  jiYes,                    ## the four components are stored as 255 minus the ink
+  jiNo                       ## the four components are ink amounts
+```
+
+Storage convention for the four components of CMYK or YCCK.
+
+### `JpegLayout`
+
+```nim fragment
+JpegLayout = enum
+  jlGrey,                   ## one grey sample
+  jlRgb,                    ## red, green, blue
+  jlRgba,                   ## red, green, blue, alpha (alpha is discarded)
+  jlCmyk                     ## cyan, magenta, yellow, black ink amounts (0: no ink)
+```
+
+Interleaved 8-bit samples, row after row.
+
+### `JpegSubsampling`
+
+```nim fragment
+JpegSubsampling = enum
+  jss420,                   ## half width and half height
+  jss422,                   ## half width and full height
+  jss444                     ## full width and height
+```
+
+Chroma sampling of a written picture.
+
+### `JpegHuffman`
+
+```nim fragment
+JpegHuffman = enum
+  jhOptimised,              ## tables built from the picture's symbol counts
+  jhStandard                 ## the standard tables from T.81 Annex K
+```
+
+Choice of Huffman tables for baseline encoding.
+
+### `JpegDensityUnit`
+
+```nim fragment
+JpegDensityUnit = enum
+  juNone,                   ## The density ratio gives only the shape of a pixel.
+  juInch,                   ## Pixels per inch.
+  juCm,                     ## Pixels per centimetre.
+  juUnknown                  ## A unit number the metadata format does not define.
+```
+
+Unit used for both density axes.
+
+### `JpegDensity`
+
+```nim fragment
+JpegDensity = object
+  x*, y*: float64            ## Zero if the value is unavailable.
+  unit*: JpegDensityUnit     ## Unit shared by both axes.
+```
+
+Pixels per unit along the stored image axes.
+
+### `JpegEncodeOptions`
+
+```nim fragment
+JpegEncodeOptions {.requiresInit.} = object
+  layout*: JpegLayout = jlRgb ## the input sample layout
+  stride*: int = 0           ## bytes from one row to the next (0: tightly packed)
+  quality*: int = 75         ## libjpeg quality, clamped to 1..100
+  colour*: JpegColour = jcDefault ## stored model; `jcDefault`: grey for `jlGrey`, YCbCr for RGB(A), CMYK for `jlCmyk`.
+                                  ## `jcRgb` keeps RGB samples. A model the layout cannot give (grey from RGB)
+                                  ## and `jcYcck` are jsBadColour
+  subsampling*: JpegSubsampling = jss420 ## of the chroma; ignored where none is stored
+  huffman*: JpegHuffman = jhOptimised ## Huffman table choice for baseline images and tables streams. Ignored
+                                      ## when encoding a progressive image, which builds its own tables per scan.
+  progressive*: bool = false ## Write libjpeg's default progressive scans. Huffman tables come from
+                             ## the picture for each coded scan, regardless of `huffman`.
+                             ## Annex K tables lack the symbols for end-of-band runs.
+  restartInterval*: int = 0  ## MCUs between restart markers, clamped to 0..65535 (0: none)
+  sharedTables*: bool = false ## Omit APP markers, quantisation tables and any standard Huffman tables.
+                              ## Picture-specific Huffman tables stay in the image.
+  inverted*: JpegInverted = jiAuto ## CMYK storage. `jiYes` stores 255 minus ink, `jiNo` stores ink amounts,
+                                   ## and `jiAuto` inverts only when writing the Adobe marker. Grey and RGB(A)
+                                   ## pictures ignore it
+  density*: JpegDensity = (x: 1.0, y: 1.0, unit: juNone) ## JFIF density, rounded to whole numbers. Both sides must be finite and
+                                                         ## round to 1..65535, and the unit must be known. Stored RGB, CMYK and
+                                                         ## `sharedTables` require the default (unitless 1 by 1).
+  segments*: seq[byte] = [] ## Complete APPn and COM segments in file order. Build directly in
+                            ## `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile`
+                            ## or `addComment`, or copy them with `copySegments`. Malformed segments,
+                            ## JFIF and Adobe are refused.
+                            ## `sharedTables` requires an empty sequence.
+```
+
+Encode settings. Start with `JpegEncodeOptions()` for RGB input at quality 75.
+
+### `JpegOutput`
+
+```nim fragment
+JpegOutput = enum
+  joStored,                 ## the components as stored: 1, 3 or 4 samples per pixel
+  joGrey,                   ## one sample per pixel
+  joRgb,                    ## three samples per pixel
+  joRgba,                   ## four samples per pixel, the last 255 (`fillAlpha` in filled MCUs)
+  joCmyk                     ## four samples per pixel (CMYK or YCCK streams only), as stored
+```
+
+Layout of the interleaved samples produced by decoding.
+
+### `JpegScale`
+
+```nim fragment
+JpegScale = enum
+  jscFull,                  ## Full size.
+  jscHalf,                  ## One half.
+  jscQuarter,               ## One quarter.
+  jscEighth                  ## One eighth.
+```
+
+Reduction of each output axis, rounded up.
+
+### `JpegOptions`
+
+```nim fragment
+JpegOptions {.requiresInit.} = object
+  output*: JpegOutput = joStored ## the layout of the output samples
+  scale*: JpegScale = jscFull ## Output scale. Source axes still count against `maxWidth` and `maxHeight`.
+                              ## At reduced scales, `maxSamples` counts scaled samples. Entropy work
+                              ## follows the source block and scan counts. Lower `maxSourceBlocks` and
+                              ## `maxScans` for untrusted input. Use `peekJpeg` with the same options to
+                              ## check the reduced limits.
+  colour*: JpegColour = jcDefault ## the colour model, or `jcDefault` for the rule
+  maxWidth*: int = 65535     ## frames wider than this are refused (`jsTooLarge`)
+  maxHeight*: int = 65535    ## frames higher than this are refused
+  maxSamples*: int = 67108864 ## Caps both output area times source components and output area times
+                              ## output channels. At reduced scales, the area is scaled and entropy work
+                              ## follows source block and scan counts. Lower `maxSourceBlocks` and
+                              ## `maxScans` for untrusted input. Use `peekJpeg` with the same options to
+                              ## check the reduced limits.
+  maxSourceBlocks*: int = 4194304 ## Caps padded source blocks at reduced scales only. A scan may visit
+                                  ## that many blocks regardless of `maxSamples`. For untrusted input,
+                                  ## lower this and `maxScans` to limit entropy work, and use `peekJpeg`
+                                  ## with the same options to check the reduced limits.
+  fill*: byte = 0            ## the value of every colour sample of an MCU that could not be decoded
+  fillAlpha*: byte = 0       ## the alpha of such an MCU in `joRgba` (0: transparent)
+  inverted*: JpegInverted = jiAuto ## whether four-component samples are stored inverted
+  fancy*: bool = true ## triangle upsampling where it applies; false: replication. At `jscEighth`
+                      ## subsampled chroma is replicated either way, as libjpeg does.
+  maxScans*: int = 500       ## most scans of a progressive stream (`jsBadScan` beyond)
+```
+
+Decode settings and limits. Start with `JpegOptions()`, including when assigning `result`.
+
+### `JpegExifState`
+
+```nim fragment
+JpegExifState = enum
+  jeNone,                   ## No EXIF segment before the first scan.
+  jeRead, ## IFD0 read successfully. Unstated values are zero; an unstated unit is
+           ## inch, also in a damaged block.
+  jeDamaged                  ## Broken directory or value. Readable facts are still reported.
+```
+
+State of the first EXIF header before the first scan.
+
+### `JpegInfo`
+
+```nim fragment
+JpegInfo = object
+  width*, height*: int       ## the source picture's size in pixels
+  components*: int           ## 1, 3 or 4
+  precision*: int            ## bits per sample (8)
+  hSamp*, vSamp*: array[4, int] ## sampling factors per component (first `components` used)
+  ids*: array[4, int]        ## component identifiers as in the frame header
+  progressive*: bool         ## the frame is progressive (SOF2)
+  incomplete*: bool ## progressive, set by a decode: the script ended before every
+                    ## coefficient reached its last bit (a coarser picture)
+  jfif*: bool                ## a JFIF segment was seen before the first scan
+  adobe*: bool               ## an Adobe APP14 segment was seen before the first scan
+  adobeTransform*: int       ## its transform byte (0 when `adobe` is false)
+  inverted*: bool            ## the marker convention assumes inverted samples (four components with Adobe)
+  colour*: JpegColour        ## the colour model by the default rule
+  restartInterval*: int ## MCUs between restart markers in force at the first scan (0: none); a later
+                        ## change governs the scans after it and is not reported
+  density*: JpegDensity      ## Density from the last JFIF header before the first scan.
+  exif*: JpegExifState       ## State of the first EXIF header before the first scan.
+  exifDensity*: JpegDensity ## Density from that EXIF header; an unstated unit is inch, also in a
+                            ## damaged block.
+  orientation*: int ## EXIF orientation (1..8), or zero if unavailable or invalid.
+                    ## Decoding leaves pixels in stored order. Use `orientPixels` or `upright`
+                    ## to apply this value. 1 is upright, 2..8 are the EXIF turns and mirrors,
+                    ## and 5..8 swap width and height (and the density axes).
+  icc*: bool                 ## An ICC segment was seen before the first scan.
+  xmp*: bool                 ## A standard or extended XMP segment was seen before the first scan.
+```
+
+What the headers say, without decoding the picture.
+
+### `JpegResult`
+
+```nim fragment
+JpegResult = object
+  status*: JpegStatus        ## what stopped it, or no problem; `describe` words it
+  info*: JpegInfo            ## valid once the frame header has been read
+  written*: int              ## bytes of the buffer holding a picture (0: the buffer was not touched)
+  mcus*: int                 ## MCUs decoded without a fault
+  mcusTotal*: int            ## MCUs in the picture
+```
+
+The outcome of a peek or a decode.
+
+### `JpegPicture`
+
+```nim fragment
+JpegPicture = object
+  status*: JpegStatus        ## outcome, including input limits and partial decoding
+  info*: JpegInfo            ## source metadata, including after `upright`
+  width*, height*, channels*: int ## dimensions and channels of `pixels`
+  orientation*: int          ## turn still to apply (1: upright, 0: unavailable)
+  pixels*: seq[byte]         ## interleaved samples in packed rows, empty without a picture
+```
+
+Decoded pixels and their source metadata.
+
+### `JpegTables`
+
+```nim fragment
+JpegTables = object
+```
+
+Quantisation and Huffman tables, read from a tables-only stream or carried over from earlier. A default value holds no table.
+
+### `describe`
+
+```nim fragment
+func describe(s: JpegStatus): string
+```
+
+A short phrase for a status, for a caller's message.
+
+Raises nothing.
+
+### `ok`
+
+```nim fragment
+func ok(r: JpegResult): bool
+```
+
+True for `jsOk`, including a successful header peek or an incomplete progressive script.
+
+Raises nothing.
+
+### `JpegDecoder`
+
+```nim fragment
+JpegDecoder = object
+```
+
+Scratch memory for decoding many pictures one after the other (tiles of a TIFF): the planes and row buffers are kept and grown as needed, so decodes after the first of a size allocate nothing. Use one per thread.
+
+### `outputChannels`
+
+```nim fragment
+func outputChannels(info: JpegInfo; output: JpegOutput): int
+```
+
+Samples per pixel of `output` for this stream, 0 when the combination is impossible (`joCmyk` needs four components).
+
+Raises nothing.

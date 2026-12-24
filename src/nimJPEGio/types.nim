@@ -28,7 +28,7 @@ type Huff* = object ## Index `vals` only below `nvals`, and only when `valid`.
   nvals*: int
 
 type
-  JpegStatus* = enum
+  JpegStatus* = enum ## Outcome of a JPEG or metadata operation.
     jsOk ## the operation succeeded
     jsDamaged ## the scan data is invalid after `JpegResult.mcus` good MCUs
     jsTruncated ## the data ends before the picture is complete
@@ -60,23 +60,23 @@ type
 
   JpegSegmentKind* = enum
     ## Kind of marker segment, identified by its marker and payload prefix.
-    jkOther
-    jkJfif
-    jkExif
-    jkXmp
-    jkXmpExtended
-    jkIcc
-    jkAdobe
-    jkComment
+    jkOther ## Any marker outside the kinds below, including scan headers.
+    jkJfif ## An APP0 JFIF header.
+    jkExif ## An APP1 EXIF segment.
+    jkXmp ## An APP1 segment with standard XMP.
+    jkXmpExtended ## An APP1 chunk of extended XMP.
+    jkIcc ## An APP2 chunk of an ICC profile.
+    jkAdobe ## An APP14 Adobe segment.
+    jkComment ## A COM segment.
 
   JpegSegment* = object ## Where a marker segment lies in the caller's data.
     marker*: int ## Marker code, such as 0xE1 for APP1 or 0xDA for a scan header.
-    kind*: JpegSegmentKind
+    kind*: JpegSegmentKind ## Kind determined from the marker and payload identifier.
     whole*: Slice[int] ## From the marker's 0xFF through the last byte of the segment.
     body*: Slice[int]
       ## Payload after the identifier, starting at the chunk number for ICC.
 
-  JpegColour* = enum
+  JpegColour* = enum ## Colour model of the stored components.
     jcDefault ## (an option only) use the default rule; never reported in `JpegInfo`
     jcGrey ## one component
     jcYCbCr ## three components, luma and two chroma
@@ -84,8 +84,8 @@ type
     jcCmyk ## four components, cyan magenta yellow black
     jcYcck ## four components, YCbCr of the CMY part and black
 
-  JpegInverted* = enum
-    jiAuto ## inverted when the stream has an Adobe segment (four components)
+  JpegInverted* = enum ## Storage convention for the four components of CMYK or YCCK.
+    jiAuto ## Decode or encode inverted CMYK when an Adobe marker is present.
     jiYes ## the four components are stored as 255 minus the ink
     jiNo ## the four components are ink amounts
 
@@ -100,11 +100,11 @@ type
     jss422 ## half width and full height
     jss444 ## full width and height
 
-  JpegHuffman* = enum
+  JpegHuffman* = enum ## Choice of Huffman tables for baseline encoding.
     jhOptimised ## tables built from the picture's symbol counts
     jhStandard ## the standard tables from T.81 Annex K
 
-  JpegDensityUnit* = enum
+  JpegDensityUnit* = enum ## Unit used for both density axes.
     juNone ## The density ratio gives only the shape of a pixel.
     juInch ## Pixels per inch.
     juCm ## Pixels per centimetre.
@@ -112,7 +112,7 @@ type
 
   JpegDensity* = object ## Pixels per unit along the stored image axes.
     x*, y*: float64 ## Zero if the value is unavailable.
-    unit*: JpegDensityUnit
+    unit*: JpegDensityUnit ## Unit shared by both axes.
 
   JpegEncodeOptions* {.requiresInit.} = object
     ## Encode settings. Start with `JpegEncodeOptions()` for RGB input at quality 75.
@@ -157,7 +157,7 @@ type
       ## JFIF and Adobe are refused.
       ## `sharedTables` requires an empty sequence.
 
-  JpegOutput* = enum
+  JpegOutput* = enum ## Layout of the interleaved samples produced by decoding.
     joStored ## the components as stored: 1, 3 or 4 samples per pixel
     joGrey ## one sample per pixel
     joRgb ## three samples per pixel
@@ -204,7 +204,7 @@ type
     maxScans*: int = MaxProgressiveScans
       ## most scans of a progressive stream (`jsBadScan` beyond)
 
-  JpegExifState* = enum
+  JpegExifState* = enum ## State of the first EXIF header before the first scan.
     jeNone ## No EXIF segment before the first scan.
     jeRead
       ## IFD0 read successfully. Unstated values are zero; an unstated unit is
