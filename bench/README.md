@@ -74,3 +74,38 @@ command, on the same machine:
 Use the same `bench/` directory for both (copy it into the old checkout if it differs
 or is missing). Run the two programs in turn, several times, with nothing else busy. A
 difference smaller than what two runs of one program show is not a result.
+
+## Counting instructions
+
+On x86-64 Linux with x86-64-v3 support, GCC and Valgrind (including its
+Callgrind headers), run `nim count` from the repository root. Use
+`nim count NAME` to select cases by substring. It builds with `-d:release`
+and again with `-march=x86-64-v3`.
+
+Each measurement counts a call made with a warmed workspace. The tile case
+counts one call per tile, reusing the same workspace across all 64 tiles of
+128 × 128 pixels. All other cases use 1024 × 1024 pixels at quality 85.
+The sample count is for the full-size input, including when decoding to a
+reduced size or RGBA. The output hash covers every decoded sample or encoded
+JPEG byte. If the libjpeg-turbo memory API is available, the line includes
+its instructions per sample and the ratio of nimJPEGio to libjpeg-turbo.
+Set `LIBJPEG` to choose a compatible library. A dash marks an unavailable
+comparison.
+
+Accepted counts are one file per GCC, `bench/counts/gcc-<version>.txt`, where
+`<version>` is `gcc -dumpfullversion`. Every file stays in the repository. Its
+first line names that GCC and the Nim version the counts were made with. The
+rows `nim count` prints are exactly the file's rows, so a file can also be
+made from the output of the CI step: its three lines that start with `#` and
+all the rows after them, and nothing else.
+
+When that file exists and its first line also names the running Nim, `nim count`
+compares. Over 3% more instructions, or another output hash, exits 1 and names
+the case and both numbers. Over 3% fewer instructions is a hint to accept the
+new line. Libjpeg-turbo numbers are for reference.
+
+Without that file, or when it names another Nim, `nim count` prints its rows,
+says that it does not judge, and says how to make the file. It exits 0.
+`nim count -- --accept` writes only the file of the running GCC. The first
+`--` passes the flag through Nim's command line parser. CI runs `nim count`
+and does not accept a new file.

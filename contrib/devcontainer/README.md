@@ -3,8 +3,8 @@
 This folder holds a small, self-contained build environment: what the project's CI uses, and
 nothing more. CI builds it and runs the tests in it; to work in it yourself, put it where you need it.
 
-- `Dockerfile`: Ubuntu 24.04, gcc and clang, and Nim 2.4.2 (the version CI uses) with atlas, nimble
-  and nph, the formatter (on x86-64; nph has no program for arm64, such as Apple's processors).
+- `Dockerfile`: Ubuntu 24.04 with gcc, clang, Valgrind and Nim 2.4.2 (the version CI uses).
+  It includes atlas, nimble and the nph formatter. The formatter runs on x86-64.
 - `devcontainer.json`: opens the repository in that container (VS Code, Cursor, or any editor
   that reads devcontainer files) and fetches the dependencies.
 
@@ -33,6 +33,7 @@ every system: what runs only on Windows is tested by CI.
     nim test                    # the test suite
     nim test tjpegsegments      # one test file
     nim asan                    # under AddressSanitizer (clang)
+    nim count                   # instruction counts; judges this GCC's file (x86-64-v3)
     nim fmt                     # format every file (x86-64 only)
     nim docs                    # the HTML documentation
 
