@@ -9,6 +9,8 @@
 ## Seen to fail after removing one example's `import nimJPEGio`, marking all
 ## guide examples as fragments, and padding the README to 151 lines. A README
 ## with 150 newline-terminated lines passes after removing one final line ending.
+## Marking the metadata example as a fragment fails the upright.jpg example check.
+## Removing its density swap still fails the JFIF density check on the new page.
 
 import std/[assertions, os, osproc, sets, strutils, tables]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
@@ -196,6 +198,7 @@ proc main*() =
     if line.startsWith("--path:"):
       paths.add "--path:" & root / line["--path:".len .. ^1].strip(chars = {'"', ' '})
 
+  let metadataPage = root / "docs/guide/metadata.md"
   let scratch = getTempDir() / "nimJPEGio-pages-" & $getCurrentProcessId()
   createDir(scratch)
   defer:
@@ -204,8 +207,8 @@ proc main*() =
     let run = scratch / "run" & $i
     let program = page.examples
     if program.len == 0:
-      doAssert page != root / "docs/guide/getting-started.md",
-        "getting-started.md has no whole examples to write upright.jpg"
+      doAssert page != metadataPage,
+        "metadata.md has no whole examples to write upright.jpg"
       continue
     createDir(run)
     copyFile(root / "tests/data/jpeg/grey_7x5_q75.jpg", run / "picture.jpg")
@@ -222,7 +225,7 @@ proc main*() =
     )
     doAssert code == 0,
       "the examples of " & page.relativePath(root) & " fail:\n" & output
-    if page == root / "docs/guide/getting-started.md":
+    if page == metadataPage:
       checkCopiedPicture(run)
   doAssert examples(root / "README.md").len > 0, "README.md has no example"
 

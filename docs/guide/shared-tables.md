@@ -1,0 +1,46 @@
+# Share JPEG tables across tiles
+
+Use a tables-only stream when a TIFF or PDF container stores the JPEG tables
+separately from the image streams. Write the tables once, encode each tile
+with the same settings, and store the tables and tiles in the container.
+
+This example uses one JPEG as a tile, then reads its tables and decodes the
+tile. It prints `no problem`.
+
+```nim
+import nimJPEGio
+
+let picture = readJpeg("picture.jpg")
+if not picture.ok: quit describe(picture.status)
+let opts = JpegEncodeOptions(quality: 85, sharedTables: true, huffman: jhStandard)
+
+var tableBytes: seq[byte]
+var status = writeJpegTables(opts, tableBytes)
+if not status.ok: quit describe(status)
+
+var encoder: JpegEncoder
+var tile: seq[byte]
+status = encodeJpeg(encoder, picture.pixels, picture.width, picture.height, tile, opts)
+if not status.ok: quit describe(status)
+
+var tables: JpegTables
+status = readJpegTables(tableBytes, tables)
+if not status.ok: quit describe(status)
+var pixels = newSeq[byte](picture.pixels.len)
+var decoder: JpegDecoder
+let decoded = decodeJpeg(decoder, tile, tables, pixels)
+if not decoded.status.ok: quit describe(decoded.status)
+echo describe(decoded.status)
+```
+
+Reuse the encoder for the next tile and read the shared tables only once.
+Keep one encoder and decoder per thread. The pixel buffer above uses the
+known size of the original RGB tile. For dimensions from an image header,
+check `peekJpeg` and pass its `info` to `outputSize` with the same decode options.
+
+Quantisation tables are shared. Baseline tiles with `jhStandard` also share
+Huffman tables. Optimised baseline and progressive tiles carry their own.
+Tiles omit the JFIF and Adobe markers, so keep density at its default and
+leave metadata segments empty. A mismatched table can give wrong colours
+with a success status. See [common mistakes](../limits.md#common-mistakes)
+for CMYK, YCCK and missing Huffman tables.
