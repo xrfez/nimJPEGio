@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Inspect JPEG header segments with `jpegSegments`, which yields byte ranges in the
+  input through the first scan header and identifies JFIF, Exif, XMP, extended XMP,
+  ICC, Adobe and comment segments.
+
 ## 0.2.0 (2026-12-24)
 
 - Decode sequential and progressive JPEG at half, quarter or eighth resolution with

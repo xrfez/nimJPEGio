@@ -130,12 +130,13 @@
 ## `jscEighth`. YCbCr to RGB uses the JFIF equations in 16-bit fixed point.
 
 import std/importutils
-import ./nimJPEGio/[layout, markers, output, progressive, sequential, types]
+import
+  ./nimJPEGio/[layout, markers, output, progressive, segmentwalk, sequential, types]
 
 export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,
   JpegResult, JpegTables, JpegDecoder, MaxProgressiveScans, outputChannels,
-  readJpegTables
+  readJpegTables, JpegSegmentKind, JpegSegment, jpegSegments
 
 {.push raises: [].}
 
@@ -260,7 +261,7 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
   ## A frame refused for its size still reports its claimed width, height and
   ## component count.
   var d = JpegDecoder(opts: opts, peeking: true)
-  if data.len < 2 or data[0] != 0xFF or data[1] != 0xD8:
+  if not hasSoi(data):
     result.status = jsNotJpeg
   else:
     d.pos = 2
@@ -341,7 +342,7 @@ proc decodeImpl(
     opts: JpegOptions,
 ): JpegResult =
   reset(d, tables, opts)
-  if data.len < 2 or data[0] != 0xFF or data[1] != 0xD8:
+  if not hasSoi(data):
     result.status = jsNotJpeg
     return
   d.pos = 2
