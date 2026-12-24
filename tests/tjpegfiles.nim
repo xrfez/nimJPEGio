@@ -1,8 +1,10 @@
 ## Checks the file boundary, byte limits and parity with the memory decoder.
 ## Seen to fail with the open/read skipped, the byte cap or EOF checks removed,
-## the default options changed, or the decoder's status or pixels dropped.
+## the default options changed, or the decoder's status or pixels dropped;
+## the empty `pixels` of a refused picture left as it was or only shortened to
+## length 0.
 
-import std/[assertions, os, tempfiles]
+import std/[assertions, os, strutils, tempfiles]
 when defined(posix):
   from std/posix import access, F_OK
 
@@ -58,6 +60,30 @@ block fixtures:
   let rgba = JpegOptions(output: joRgba)
   checkDecode(readJpeg(Cmyk, rgba), readFile(Cmyk), rgba, "CMYK to RGBA")
 
+proc greyWithoutTable(side: int): string =
+  ## The grey fixture claiming `side` by `side` pixels, its first Huffman table
+  ## turned into a comment.
+  result = readFile(Grey)
+  let
+    frame = result.find("\xFF\xC0")
+    table = result.find("\xFF\xC4")
+  doAssert frame >= 0 and table >= 0, "grey fixture markers"
+  for field in [frame + 5, frame + 7]: # height, then width
+    result[field] = char(side shr 8)
+    result[field + 1] = char(side and 0xFF)
+  result[table + 1] = '\xFE'
+
+proc checkRefusedPixels(dir: string) =
+  let path = dir / "no_table.jpg"
+  for side in [7, 4600]:
+    writeFile(path, greyWithoutTable(side))
+    let refused = readJpeg(path)
+    doAssert refused.status == jsMissingTable, "missing table: " & $refused.status
+    doAssert (refused.info.width, refused.info.height) == (side, side), "claimed size"
+    doAssert refused.pixels.len == 0 and refused.width == 0, "no pixels"
+    doAssert refused.pixels.capacity == 0,
+      "a refused picture keeps " & $refused.pixels.capacity & " bytes"
+
 proc checkFiles(dir: string) =
   doAssertRaises IOError:
     discard readJpeg(dir / "missing.jpg")
@@ -109,12 +135,16 @@ proc checkFiles(dir: string) =
   doAssert readJpeg(path, maxBytes = 0).status == jsTooLarge,
     "nonempty file at zero limit"
 
-block fileOutcomes:
+proc checkAll() =
   let dir = createTempDir("jpegfiles", "")
   try:
     checkFiles(dir)
+    checkRefusedPixels(dir)
   finally:
     removeDir(dir)
+
+block fileOutcomes:
+  checkAll()
 
 when defined(posix):
   block endlessDevice:

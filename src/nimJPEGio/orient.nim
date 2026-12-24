@@ -64,6 +64,7 @@ proc orientPixels*(
 func upright*(picture: JpegPicture): JpegPicture =
   ## Returns the picture in display order with orientation 1. Orientations 5..8
   ## swap its width and height. The status and stored-axis metadata stay intact.
+  ## Orientation 0 becomes 1 whatever the layout.
   ## If a turn requires pixels the picture lacks, or the layout is invalid,
   ## returns the picture as supplied.
   let size =
