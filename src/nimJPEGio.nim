@@ -41,7 +41,8 @@
 ## ===============
 ## * Sequential Huffman coding, 8-bit samples: baseline (SOF0) and extended
 ##   sequential (SOF1, which may use four tables of each kind and 16-bit
-##   quantisation tables).
+##   quantisation tables). Frames of webcams and AVI files that leave out the
+##   standard Huffman tables decode too.
 ## * Progressive Huffman coding (SOF2), 8-bit: scan scripts allowed by the
 ##   standard (T.81 Annex G) within `JpegOptions.maxScans`. This includes DC and AC
 ##   scans, spectral selection, successive approximation (first and refinement

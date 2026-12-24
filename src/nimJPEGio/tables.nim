@@ -118,7 +118,7 @@ proc decodedHuff(spec: HuffSpec): Huff =
   var counts: array[16, int]
   for length, count in spec.counts:
     counts[length - 1] = int(count)
-  discard buildHuff(result, counts, spec.values)
+  doAssert buildHuff(result, counts, spec.values)
 
 const
   StandardDc = [decodedHuff(AnnexKLumaDc), decodedHuff(AnnexKChromaDc)]

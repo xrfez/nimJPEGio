@@ -87,10 +87,10 @@ block withoutPicture:
   let path = dir / "input.jpg"
   let grey = cast[seq[byte]](readFile(Data / "jpeg" / "grey_7x5_q75.jpg"))
   let none: seq[byte] = @[]
-  # The Huffman tables become comments, so a scan is refused after the pixels exist.
+  # The quantisation tables become comments, so a scan is refused after the pixels exist.
   var noTable = grey
   for i in 0 ..< noTable.high:
-    if noTable[i] == 0xFF and noTable[i + 1] == 0xC4:
+    if noTable[i] == 0xFF and noTable[i + 1] == 0xDB:
       noTable[i + 1] = 0xFE
   for (label, data, opts, status) in [
     ("empty", none, JpegOptions(), jsNotJpeg),

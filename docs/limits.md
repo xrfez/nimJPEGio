@@ -140,6 +140,7 @@ A 32-bit program gets `jsTooLarge` when writing progressive pictures over about
 | Setting single fields of the `result` of a routine that returns `JpegOptions` or `JpegEncodeOptions`. The compiler only warns, and the other fields are zero. | Start with `result = JpegOptions()` or `result = JpegEncodeOptions()`. |
 | Calling `pixels.setLen(width * height)` for RGB output. | Use `pixels.setLen(outputSize(header.info, opts))` after a successful peek with the same options. |
 | Leaving `inverted: jiAuto` when decoding shared-table CMYK tiles whose samples are stored inverted. The tiles omit the Adobe marker. | Set `inverted: jiYes` for inverted data when converting to grey or RGB. Use `jiNo` for ink amounts. Match the source convention. |
+| Giving `readJpegTables` only the quantisation half (DQT) of a file's shared tables. Sequential tiles are then read with the standard Huffman tables, which can give wrong pixels with `jsOk`. | Give both halves, DQT and DHT. |
 | Decoding YCCK tiles written with `sharedTables` without naming the model. They have no Adobe marker, so they are read as plain CMYK. | Set `JpegOptions.colour` to `jcYcck`. |
 | Displaying the pixels of `readJpeg` or `decodeJpeg(bytes)` directly and ignoring EXIF orientation. | Display `upright(picture)` with its returned dimensions. |
 | Treating a nonempty pixel buffer as a complete picture after `jsTruncated`. | Check the status before accepting the pixels. If you allow partial output, flag it as partial. |
