@@ -98,9 +98,11 @@ proc measure(name: string, samples: int, work: proc()) =
   # The warm-up is not measured; it also finds how many calls fill a round.
   var calls = 0
   let warmUp = getMonoTime()
-  while elapsedNs(warmUp) < RoundNs:
+  while true:
     work()
     inc calls
+    if elapsedNs(warmUp) >= RoundNs:
+      break
 
   var rounds: array[Rounds, float] # nanoseconds a sample
   for round in rounds.mitems:
