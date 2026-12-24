@@ -32,6 +32,8 @@
 ## A different quality gives wrong colours that no status reports.
 ## Such streams omit APP markers and quantisation tables. Baseline can share
 ## standard Huffman tables. Progressive carries its own Huffman tables.
+## When a container already holds the tables, read them with `readJpegTables`
+## and pass them to the `encodeJpeg` overload with `JpegTables`.
 ## Set `opts.density` for grey and YCbCr JFIF density and build metadata directly
 ## in `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile` or
 ## `addComment`. The encoder writes those segments in order after JFIF or Adobe.

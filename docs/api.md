@@ -166,9 +166,9 @@ JpegEncodeOptions {.requiresInit.} = object
   subsampling*: JpegSubsampling = jss420 ## Sampling of Cb and Cr in YCbCr or YCCK. Y and K stay full size.
                                          ## Grey, stored RGB and plain CMYK ignore this option.
   huffman*: JpegHuffman = jhOptimised ## Huffman table choice for baseline images and tables streams. Ignored
-                                      ## when encoding a progressive image, which builds its own tables per scan.
-  progressive*: bool = false ## Write libjpeg's default progressive scans. Huffman tables come from
-                             ## the picture for each coded scan, regardless of `huffman`.
+                                      ## when encoding a progressive image or supplying caller tables.
+  progressive*: bool = false ## Write libjpeg's default progressive scans. Without caller tables,
+                             ## each coded scan defines its own Huffman tables, regardless of `huffman`.
                              ## Annex K tables lack the symbols for end-of-band runs.
   restartInterval*: int = 0  ## MCUs between restart markers, clamped to 0..65535 (0: none)
   sharedTables*: bool = false ## Omit APP markers, quantisation tables and any standard Huffman tables.
@@ -221,6 +221,22 @@ proc encodeJpeg(pixels: openArray[byte]; width, height: int; dst: var seq[byte];
 ```
 
 Appends a JPEG using a temporary workspace. The overload with a `JpegEncoder` has the same input, aliasing and status rules.
+
+Raises nothing.
+
+### `encodeJpeg`
+
+```nim fragment
+proc encodeJpeg(enc: var JpegEncoder; pixels: openArray[byte];
+                width, height: int; tables: JpegTables; dst: var seq[byte];
+                opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
+```
+
+Appends an abbreviated image that uses quantisation tables from `tables`. Supply the same tables when decoding. The image omits APP, COM and DQT markers, and follows the shared-table rules for density and ink inversion. The `quality`, `huffman` and `sharedTables` options do not affect this overload.
+
+The encoder uses the supplied Huffman tables and writes local definitions for any table without a needed code. When no Huffman tables are supplied, the image carries optimised tables. Progressive images also use local definitions when given the standard Annex K set.
+
+Returns `jsMissingTable` for undefined quantisation slots or an incomplete set of Huffman tables for the stored model, and `jsBadTable` for invalid tables or a 16-bit quantisation table in a baseline image. Cb and Cr use slot 1 at any sampling. Other components use slot 0. The ordinary overload's input, aliasing and other status rules apply. On any failure `dst` is unchanged.
 
 Raises nothing.
 
@@ -464,8 +480,8 @@ JpegStatus = enum
   jsNotJpeg,                ## the data does not start with an SOI marker
   jsBadMarker,              ## a marker, a segment length or an order of segments is invalid
   jsBadFrame,               ## the frame header is invalid (a zero width, duplicate ids, ...)
-  jsBadTable,               ## a DQT or DHT segment is invalid (over-subscribed codes, a bad length)
-  jsMissingTable,           ## a required table is undefined after applying sequential Huffman defaults
+  jsBadTable,               ## a table is invalid or has 16-bit quantisation precision in a baseline encode
+  jsMissingTable,           ## a required quantisation or Huffman table is undefined
   jsBadScan, ## a scan header names a missing or repeated component or too many blocks, or
               ## (progressive) breaks the scan script rules or is beyond the scan limit
   jsNoScan,                 ## the stream ends before any scan

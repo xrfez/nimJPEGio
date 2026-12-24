@@ -35,9 +35,9 @@ type
     jsNotJpeg ## the data does not start with an SOI marker
     jsBadMarker ## a marker, a segment length or an order of segments is invalid
     jsBadFrame ## the frame header is invalid (a zero width, duplicate ids, ...)
-    jsBadTable ## a DQT or DHT segment is invalid (over-subscribed codes, a bad length)
-    jsMissingTable
-      ## a required table is undefined after applying sequential Huffman defaults
+    jsBadTable
+      ## a table is invalid or has 16-bit quantisation precision in a baseline encode
+    jsMissingTable ## a required quantisation or Huffman table is undefined
     jsBadScan
       ## a scan header names a missing or repeated component or too many blocks, or
       ## (progressive) breaks the scan script rules or is beyond the scan limit
@@ -230,6 +230,7 @@ type
     ## and Huffman tables used by progressive scans require explicit definitions.
     quant: array[4, array[64, uint16]] # in zigzag order
     hasQuant: array[4, bool]
+    wideQuant: array[4, bool] # DQT precision, even when every step fits in a byte
     dc: array[4, Huff]
     ac: array[4, Huff]
 

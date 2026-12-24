@@ -36,10 +36,10 @@ type
       ## Grey, stored RGB and plain CMYK ignore this option.
     huffman*: JpegHuffman = jhOptimised
       ## Huffman table choice for baseline images and tables streams. Ignored
-      ## when encoding a progressive image, which builds its own tables per scan.
+      ## when encoding a progressive image or supplying caller tables.
     progressive*: bool = false
-      ## Write libjpeg's default progressive scans. Huffman tables come from
-      ## the picture for each coded scan, regardless of `huffman`.
+      ## Write libjpeg's default progressive scans. Without caller tables,
+      ## each coded scan defines its own Huffman tables, regardless of `huffman`.
       ## Annex K tables lack the symbols for end-of-band runs.
     restartInterval*: int = 0
       ## MCUs between restart markers, clamped to 0..65535 (0: none)

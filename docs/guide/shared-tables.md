@@ -38,9 +38,38 @@ Keep one encoder and decoder per thread. The pixel buffer above uses the
 known size of the original RGB tile. For dimensions from an image header,
 check `peekJpeg` and pass its `info` to `outputSize` with the same decode options.
 
-Quantisation tables are shared. Baseline tiles with `jhStandard` also share
-Huffman tables. Optimised baseline and progressive tiles carry their own.
+With `sharedTables`, tiles share quantisation tables. Baseline tiles with
+`jhStandard` also share Huffman tables. Optimised baseline and progressive
+tiles carry their own Huffman tables.
 Tiles omit the JFIF and Adobe markers, so keep density at its default and
 leave metadata segments empty. A mismatched table can give wrong colours
 with a success status. See [common mistakes](../limits.md#common-mistakes)
 for CMYK, YCCK and missing Huffman tables.
+
+## Add a tile to an existing TIFF
+
+Pass the bytes of the TIFF's JPEGTables tag and the replacement tile's RGB
+pixels to this procedure.
+
+```nim
+import nimJPEGio
+
+proc encodeReplacement(
+    tag, rgb: openArray[byte], width, height: int
+): tuple[status: JpegStatus, tile: seq[byte]] =
+  var tables: JpegTables
+  result.status = readJpegTables(tag, tables)
+  if result.status.ok:
+    var encoder: JpegEncoder
+    result.status = encodeJpeg(encoder, rgb, width, height, tables, result.tile)
+```
+
+Each call returns a new tile, so a tile from an earlier call is never mixed into
+the next one. On success, store `tile` in the TIFF and keep its JPEGTables tag. For multiple
+tiles, reuse the parsed tables and the encoder. Set the encoder's colour and
+subsampling to match the TIFF. The supplied quantisation tables determine the
+steps, independently of `quality`. If a shared Huffman code is missing for a
+symbol in the tile, the tile carries a replacement Huffman table. A tag with
+quantisation tables alone also works. Baseline encoding returns `jsBadTable`
+for a 16-bit DQT. Use `progressive: true` if your container reader supports
+progressive tiles.
