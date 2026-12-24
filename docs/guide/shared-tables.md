@@ -55,16 +55,17 @@ pixels to this procedure.
 import nimJPEGio
 
 proc encodeReplacement(
-    tag, rgb: openArray[byte], width, height: int, tile: var seq[byte]
-): JpegStatus =
+    tag, rgb: openArray[byte], width, height: int
+): tuple[status: JpegStatus, tile: seq[byte]] =
   var tables: JpegTables
-  result = readJpegTables(tag, tables)
-  if result.ok:
+  result.status = readJpegTables(tag, tables)
+  if result.status.ok:
     var encoder: JpegEncoder
-    result = encodeJpeg(encoder, rgb, width, height, tables, tile)
+    result.status = encodeJpeg(encoder, rgb, width, height, tables, result.tile)
 ```
 
-On success, store `tile` in the TIFF and keep its JPEGTables tag. For multiple
+Each call returns a new tile, so a tile from an earlier call is never mixed into
+the next one. On success, store `tile` in the TIFF and keep its JPEGTables tag. For multiple
 tiles, reuse the parsed tables and the encoder. Set the encoder's colour and
 subsampling to match the TIFF. The supplied quantisation tables determine the
 steps, independently of `quality`. If a shared Huffman code is missing for a

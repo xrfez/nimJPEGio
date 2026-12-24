@@ -3,6 +3,8 @@
 ## code. Dropping the missing-table checks accepted incomplete sets. Removing
 ## validation accepted wrong-precision or inconsistent tables, or failed when
 ## building a quantiser from a zero step. Ignoring 16-bit steps changed pixels.
+## Leaving wideQuant set after an 8-bit DQT read over a 16-bit one refused the
+## valid baseline tile at the redefinition (`tile encode failed: jsBadTable`).
 
 import std/[assertions, importutils]
 import nimJPEGio

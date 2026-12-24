@@ -36,7 +36,7 @@
 | `jsBadMarker` | A marker, segment length or segment order is invalid. | Check the stream boundaries or replace the damaged source. Give `readJpegTables` a tables-only stream, not an image. Give `addSegment` an APPn (0xE0..0xEF) or COM (0xFE) marker. |
 | `jsBadFrame` | The frame header is invalid, for example due to zero width or duplicate component IDs. | Get a valid image stream. |
 | `jsBadTable` | A quantisation or Huffman table is invalid, or a supplied quantisation table has 16-bit precision in a baseline encode. | Replace the damaged tables, or use progressive encoding for 16-bit quantisation tables. |
-| `jsMissingTable` | A table required by a scan is undefined, or a caller's table set is incomplete for the encoder's stored colour model. | Supply the matching shared tables if the image is abbreviated. |
+| `jsMissingTable` | A table required by a scan is undefined, or a caller's table set is incomplete for the encoder's stored colour model. | When decoding an abbreviated image, supply the matching shared tables. When writing with caller tables, give quantisation slot 0, and slot 1 for YCbCr or YCCK, with DC and AC Huffman tables for the same slots, or give no Huffman tables at all. |
 | `jsBadScan` | A scan header or progressive scan order is invalid, or the scan limit was exceeded. | Raise `maxScans` only for a valid stream that exceeds your chosen limit. Otherwise replace the stream. |
 | `jsNoScan` | The stream has a frame but no image scan. | Check that you have the whole image stream. |
 | `jsNoFrame` | No frame header was found before the stream ended or a scan started. | Verify that the bytes are an image stream. Use `readJpegTables` for a tables-only stream. |
