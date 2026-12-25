@@ -1,8 +1,10 @@
 ## Guard test: contrib/devcontainer, the container for people who use this repository, keeps up with
 ## CI. It fails when the Dockerfile's Nim or nph differs from ci.yml's, when CI installs a system
 ## package the Dockerfile lacks (a line of ci.yml that ends in `# container: not needed` is left out:
-## a job the container does not do), or when a README no longer names what is there. CI's job
-## `container` proves that the image builds and that the suite passes in it.
+## a job the container does not do), when a README no longer names what is there, when the
+## Dockerfile lacks the Git line `RUN git config --system --add safe.directory '*'` before USER, or
+## when no job of ci.yml runs `docker build` on the folder. CI's job `container` proves that the
+## image builds and that the suite passes in it.
 ## The package scan assumes CI uses no folded `run:` blocks or redirections in its install
 ## commands, and no step names that look like `apt install` commands.
 ##
@@ -16,6 +18,7 @@
 ## Matching `#` only at the start of the line misses the packages after an indented comment.
 ## Dropping `/README.md` from the root README's link fails the link check.
 ## Commenting out the build step in ci.yml fails the build check.
+## Misspelling the folder, keeping comments or not asking for `docker build` fails its cases.
 
 import std/[os, strutils]
 
@@ -52,6 +55,24 @@ proc installed(text: string): seq[string] =
         elif manager and word == "install":
           install = true
 
+proc uncommented(line: string): string =
+  ## The line up to the `#` that starts a comment: one at the start or after a space.
+  var commentStart = line.len
+  for i, ch in line:
+    if ch == '#' and (i == 0 or line[i - 1] in Whitespace):
+      commentStart = i
+      break
+  line.substr(0, commentStart - 1)
+
+proc buildsFolder(text: string): bool =
+  ## True when the workflow names both `docker build` and contrib/devcontainer outside comments.
+  ## This only notices a job that was removed or commented out; the job itself proves the rest.
+  var code = ""
+  for line in text.splitLines:
+    code.add line.uncommented
+    code.add '\n'
+  "docker build" in code and "contrib/devcontainer" in code
+
 block aptPackages:
   let cases = [
     ("sudo apt-get -y install libjpeg-dev", @["libjpeg-dev"]),
@@ -75,6 +96,27 @@ block aptPackages:
       failures.add(command & " returned " & $packages & ", expected " & $expected)
   doAssert failures.len == 0, "\n" & failures.join("\n")
 
+block dockerBuild:
+  let cases = [
+    ("      - run: docker build -t nimjpegio-dev contrib/devcontainer", true),
+    ("      - run: docker build ./contrib/devcontainer", true),
+    ("run: |\n  docker build -t nimjpegio-dev \\\n    contrib/devcontainer", true),
+    ("      - run: docker build -t nimjpegio-dev \"contrib/devcontainer\"", true),
+    # The step commented out, beside a build of something else.
+    (
+      "      # - run: docker build contrib/devcontainer\n      - run: docker build -t other .",
+      false,
+    ),
+    # The step missing, the folder still named.
+    ("      - run: ls contrib/devcontainer", false),
+  ]
+  var failures: seq[string]
+  for (workflow, expected) in cases:
+    let built = workflow.buildsFolder
+    if built != expected:
+      failures.add(workflow & " returned " & $built & ", expected " & $expected)
+  doAssert failures.len == 0, "\n" & failures.join("\n")
+
 proc main() =
   let root = currentSourcePath().parentDir.parentDir
   let folder = root / "contrib" / "devcontainer"
@@ -85,7 +127,8 @@ proc main() =
     dockerfile.find("\nRUN git config --system --add safe.directory '*'\n")
   let user = dockerfile.find("\nUSER ")
   doAssert gitConfig >= 0 and gitConfig < user,
-    "Dockerfile must set Git safe.directory before USER"
+    "Dockerfile must have the line `RUN git config --system --add safe.directory '*'` " &
+      "before USER"
 
   var nim, nph = ""
   for line in dockerfile.splitLines:
@@ -116,15 +159,7 @@ proc main() =
   doAssert "contrib/devcontainer/README.md" in page(root / "README.md"),
     "README.md does not link to contrib/devcontainer/README.md"
 
-  # The workflow puts the Docker build in a single-line run step.
-  var built = false
-  for line in ci.splitLines:
-    let step = line.split('#', maxsplit = 1)[0].strip
-    if (
-      step.startsWith("- run: docker build ") or step.startsWith("run: docker build ")
-    ) and step.endsWith(" contrib/devcontainer"):
-      built = true
-      break
-  doAssert built, "no job of ci.yml runs `docker build` on contrib/devcontainer"
+  doAssert ci.buildsFolder,
+    "no job of ci.yml runs `docker build` on contrib/devcontainer"
 
 main()
