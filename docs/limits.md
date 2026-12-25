@@ -10,7 +10,9 @@
 - 8-bit progressive Huffman JPEG (SOF2).
 - One to four components with sampling factors from 1 to 4. Ratios that
   are not whole numbers decode by replication and were not compared with
-  another decoder.
+  another decoder. At 1/2, 1/4 and 1/8 size, a component sampled 2x4 or 4x2 beside
+  one sampled 1x1 gives slightly other samples than libjpeg; at full size they are
+  the same.
 - Grey, YCbCr, RGB, CMYK and YCCK. Output is RGB by default and can be grey,
   RGBA, BGR, BGRA, stored samples or, for four-component input, CMYK.
 - Two components, as in PDF images of two inks. No marker says what they mean, so
