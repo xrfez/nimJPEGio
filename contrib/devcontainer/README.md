@@ -5,6 +5,8 @@ nothing more. CI builds it and runs the tests in it; to work in it yourself, put
 
 - `Dockerfile`: Ubuntu 24.04 with gcc, clang, Valgrind and Nim 2.4.4 (the version CI uses).
   It includes atlas, nimble and the nph formatter. The formatter runs on x86-64.
+  The build gets Nim from nim-lang.org, or from the Nim project's build archive on GitHub
+  (nim-lang/nightlies) when that fails, and checks either file against the same SHA-256.
 - `devcontainer.json`: opens the repository in that container (VS Code, Cursor, or any editor
   that reads devcontainer files) and fetches the dependencies.
 

@@ -1,15 +1,20 @@
 ## Guard test: contrib/devcontainer, the container for people who use this repository, keeps up with
-## CI. It fails when the Dockerfile's Nim or nph differs from ci.yml's, when CI installs a system
-## package the Dockerfile lacks (a line of ci.yml that ends in `# container: not needed` is left out:
-## a job the container does not do), when a README no longer names what is there, when the
-## Dockerfile lacks the Git line `RUN git config --system --add safe.directory '*'` before USER, or
-## when no job of ci.yml runs `docker build` on the folder. CI's job `container` proves that the
-## image builds and that the suite passes in it.
+## CI. It fails when the Dockerfile's Nim (version, release, addresses, checksums) or nph (version,
+## checksum) differs from ci.yml's, when CI installs a system package the Dockerfile lacks (a line
+## of ci.yml that ends in `# container: not needed` is left out: a job the container does not do),
+## when a README no longer names what is there, when the Dockerfile lacks the Git line
+## `RUN git config --system --add safe.directory '*'` before USER, or when no job of ci.yml runs
+## `docker build` on the folder. CI's job `container` proves that the image builds and that the
+## suite passes in it.
 ## The package scan assumes CI uses no folded `run:` blocks or redirections in its install
 ## commands, and no step names that look like `apt install` commands.
+## Both files name every checksum of Nim, with the same 64 hexadecimal digits, also where only one
+## of them uses it (Linux arm64 the Dockerfile; macOS and Windows ci.yml). That it is the checksum
+## of the file at either place, only the download itself proves.
 ##
-## Seen to fail: the Dockerfile's `ARG NIM_VERSION` changed by hand ("ci.yml uses Nim 2.4.2, the
-## Dockerfile 2.4.0").
+## Seen to fail: one character changed in either file in NIM_VERSION, NIM_NIGHTLY, each checksum of
+## Nim, nph's version or nph's checksum; one digit added to a checksum, or one made a `g`, in both
+## files; one character changed in any address of Nim, and one job's second address commented out.
 ## Restoring the old `apt-get install` substring search misses other forms and includes comments.
 ## Disabling the comment cut counted the comment words and `git` in the clang case below.
 ## Joining continuations before dropping a `#` line returned no packages for the continued
@@ -20,7 +25,7 @@
 ## Commenting out the build step in ci.yml fails the build check.
 ## Misspelling the folder, keeping comments or not asking for `docker build` fails its cases.
 
-import std/[os, strutils]
+import std/[os, sequtils, strutils]
 
 proc page(path: string): string =
   ## Reads the file with LF line endings even in a CRLF checkout.
@@ -72,6 +77,59 @@ proc buildsFolder(text: string): bool =
     code.add line.uncommented
     code.add '\n'
   "docker build" in code and "contrib/devcontainer" in code
+
+proc setting(text, start: string): string =
+  ## What follows `start` on the first line that begins with it, without quotes; else "".
+  result = ""
+  for line in text.splitLines:
+    if line.startsWith(start):
+      result = line.substr(start.len).strip(chars = {' ', '\'', '"'})
+      break
+
+proc isSha256(text: string): bool =
+  ## True for 64 hexadecimal digits.
+  text.len == 64 and text.allCharsInSet(HexDigits)
+
+proc addresses(text: string): seq[string] =
+  ## The quoted addresses `text` gets an archive of Nim from, in their order, comments left out.
+  result = @[]
+  for line in text.splitLines:
+    for part in line.uncommented.split('"'):
+      if part.startsWith("https://") and "/nim-${NIM_VERSION}" in part:
+        result.add part
+
+proc checkNimValues(dockerfile, ci: string) =
+  ## The version, the release and every checksum of Nim are the same in both files.
+  for name in [
+    "NIM_VERSION", "NIM_NIGHTLY", "NIM_SHA256_LINUX_X64", "NIM_SHA256_LINUX_ARM64",
+    "NIM_SHA256_MACOSX_ARM64", "NIM_SHA256_WINDOWS_X64",
+  ]:
+    let
+      here = dockerfile.setting("ARG " & name & "=")
+      used = ci.setting("  " & name & ": ")
+    doAssert here.len > 0, "the Dockerfile has no ARG " & name
+    doAssert used == here, name & ": ci.yml has " & used & ", the Dockerfile " & here
+    if "SHA256" in name:
+      doAssert here.isSha256, name & " is not a SHA-256: " & here
+
+proc checkNimAddresses(dockerfile, ci: string) =
+  ## Every step `Nim` of ci.yml tries the Dockerfile's two places, in the same order.
+  let linux = dockerfile.addresses
+  doAssert linux.len == 2, "the Dockerfile does not name two places for Nim"
+  # macOS and Windows take the archive from the same places, under names of their own.
+  let
+    macos = linux.mapIt(it.replace("-${a}", "-macosx_arm64"))
+    windows = @[
+      linux[0].replace("-${a}.tar.xz", "_x64.zip"),
+      linux[1].replace("-${a}.tar.xz", "-windows_x64.zip"),
+    ]
+  var found: seq[seq[string]] = @[]
+  for step in ci.split("- name: Nim\n")[1 .. ^1]:
+    found.add step.addresses
+    doAssert found[^1] in [linux, macos, windows],
+      "ci.yml gets Nim from " & $found[^1] & ", the Dockerfile from " & $linux
+  for places in [linux, macos, windows]:
+    doAssert places in found, "no job of ci.yml gets Nim from " & $places
 
 block aptPackages:
   let cases = [
@@ -130,25 +188,19 @@ proc main() =
     "Dockerfile must have the line `RUN git config --system --add safe.directory '*'` " &
       "before USER"
 
-  var nim, nph = ""
-  for line in dockerfile.splitLines:
-    if line.startsWith("ARG NIM_VERSION="):
-      nim = line.split('=')[1].strip
-    elif line.startsWith("ARG NPH_VERSION="):
-      nph = line.split('=')[1].strip
-  doAssert nim.len > 0, "the Dockerfile has no ARG NIM_VERSION"
+  checkNimValues(dockerfile, ci)
+  checkNimAddresses(dockerfile, ci)
+  let
+    nim = dockerfile.setting("ARG NIM_VERSION=")
+    nph = dockerfile.setting("ARG NPH_VERSION=")
+    nphSum = dockerfile.setting("ARG NPH_SHA256=")
   doAssert nph.len > 0, "the Dockerfile has no ARG NPH_VERSION"
   doAssert "nph/releases/download/v" & nph & "/" in ci,
     "ci.yml does not use nph " & nph & ", the Dockerfile does"
-  var seen = 0
-  for line in ci.splitLines:
-    let at = line.find("nim-version:")
-    if at >= 0:
-      let version =
-        line[at + "nim-version:".len .. ^1].strip(chars = {' ', '\'', '"', '}'})
-      doAssert version == nim, "ci.yml uses Nim " & version & ", the Dockerfile " & nim
-      inc seen
-  doAssert seen > 0, "ci.yml names no nim-version"
+  doAssert nphSum.isSha256 and "\"" & nphSum & "  $RUNNER_TEMP/nph.tar.gz\"" in ci,
+    "ci.yml does not check nph against " & nphSum & ", the Dockerfile does"
+  doAssert "nim-version:" notin ci,
+    "a job of ci.yml gets Nim from an action, not from the places compared here"
 
   let there = dockerfile.installed
   for package in ci.installed:
