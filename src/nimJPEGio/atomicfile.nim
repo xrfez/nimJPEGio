@@ -162,6 +162,6 @@ proc writeAtomically*(path: string, data: openArray[byte]) {.raises: [IOError].}
         removeFile(temp.path)
   except OSError as e:
     # The first line is the system's reason; the rest names the temporary file.
-    let reason = e.msg.split('\n')[0]
+    let reason = e.msg.splitLines()[0]
     raise
       newException(IOError, "cannot replace JPEG file " & path & " (" & reason & ")")
