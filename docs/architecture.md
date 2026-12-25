@@ -61,9 +61,10 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   run the same edit in memory and pass the result to `atomicfile`. Imports `atomicfile`,
   `exif`, `files`, `metadata`, `segmentbuild`, `segmentwalk`, `tables` and `types`.
 - `atomicfile` replaces a file by writing a sibling and renaming it over the target. For
-  `writefile` it writes an existing device or pipe directly, as a rename would replace it. It
-  follows symbolic links to the file they lead to, keeps an existing target's permissions,
-  removes the sibling on failure and turns every `OSError` into an `IOError` with the path.
+  `writefile` it writes an existing device or pipe directly, as a rename would replace it, and
+  refuses a file that the program may not write to. It follows symbolic links to the file
+  they lead to, keeps an existing target's permissions, removes the sibling on failure and
+  turns every `OSError` into an `IOError` with the path.
 - `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
 - `files` reads a path in growing chunks with a byte limit and an EOF probe. It provides
   `readJpeg`, which passes the resulting bytes to `picture`. Imports `picture` and `types`.
@@ -218,10 +219,12 @@ decoding begins. File reads can block the calling thread.
 `writeJpeg` calls `encodeJpeg` before opening the file. An encoding refusal
 returns its status without touching the path. After a successful encode,
 `writeOrReplace` in `atomicfile` asks what the path leads to. An existing device or
-pipe is written directly. Any other target goes to `writeAtomically`, which writes a
-sibling and renames it, so a failed write leaves the old file as it was. The calls
-that edit metadata use `writeAtomically` alone, which replaces a device or pipe. File
-errors raise `IOError`. File writes can block the calling thread.
+pipe is written directly. An ordinary file that the program may not write to is
+refused. Any other target goes to `writeAtomically`, which writes a sibling and
+renames it, so a failed write leaves the old file as it was. The calls that edit
+metadata use `writeAtomically` alone, which replaces a device or pipe, and on Linux
+and macOS a read-only file. File errors raise `IOError`. File writes can block the
+calling thread.
 
 ## Threads and data ownership
 The library starts no thread and holds no global mutable state. A `JpegDecoder` owns its
@@ -311,7 +314,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   buffer call, and that each form of the calls compiles.
 - `tests/tjpegwritefile.nim` checks file output against `encodeJpeg`, replacement,
   untouched paths on refusal, file errors and readback with `readJpeg`. It cuts writes with
-  a limit on the file size and checks permissions, links, pipes and that no temporary file stays.
+  a limit on the file size and checks permissions, read-only files, links, pipes and that no
+  temporary file stays.
 - `tests/tjpegpicwrite.nim` checks writing a `JpegPicture` against the calls for a buffer,
   by reading it again, and what is refused.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,

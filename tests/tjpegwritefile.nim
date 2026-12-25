@@ -4,7 +4,9 @@
 ## Also seen to fail, each with one line of the library changed:
 ## - replacing: writing in place, or not removing the temporary file ("cut write",
 ##   "failed rename"), ignoring the count of a write or a failed rename, a mode not
-##   kept, a read-only file refused, a link not followed.
+##   kept, a link not followed.
+## - a read-only file: skipping the write open before replacement ("expected
+##   IOError"), ignoring its error ("wrong reason"), leaving it open ("file stayed open").
 ## - pipes: renaming over them, for a link to one too, a second opening of a Windows
 ##   pipe, taking a part of the bytes or none for all, leaving the pipe open, a path
 ##   cut at its NUL.
@@ -67,6 +69,40 @@ when defined(linux):
     for _, name in walkDir("/proc/self/fd", relative = true):
       result.add(name)
     result.sort()
+
+  type
+    CapHeader {.bycopy.} = object
+      version: uint32
+      pid: cint
+
+    CapSets {.bycopy.} = object
+      effective, permitted, inheritable: uint32
+
+  const
+    CapVersion = 0x20080522'u32 # _LINUX_CAPABILITY_VERSION_3
+    DacOverride = 1'u32 shl 1 # CAP_DAC_OVERRIDE
+
+  proc capget(
+    header: var CapHeader, data: var array[2, CapSets]
+  ): cint {.importc, cdecl, raises: [].}
+
+  proc capset(
+    header: var CapHeader, data: var array[2, CapSets]
+  ): cint {.importc, cdecl, raises: [].}
+
+  proc setOverride(enabled: bool): bool =
+    ## Returns the previous state so root can test the refusal and restore it.
+    var
+      header = CapHeader(version: CapVersion)
+      data = default(array[2, CapSets])
+    doAssert capget(header, data) == 0, osErrorMsg(osLastError())
+    result = (data[0].effective and DacOverride) != 0
+    data[0].effective =
+      if enabled:
+        data[0].effective or (data[0].permitted and DacOverride)
+      else:
+        data[0].effective and not DacOverride
+    doAssert capset(header, data) == 0, osErrorMsg(osLastError())
 
 const Old = "\x00old\xFF"
 
@@ -219,7 +255,7 @@ for source in Source:
           doAssert entries(dir) == @["target.jpg"], "cut write left a file"
 
       block modeKept:
-        for mode in [{fpUserRead, fpUserWrite, fpGroupRead}, {fpUserRead, fpGroupRead}]:
+        for mode in [{fpUserRead, fpUserWrite, fpGroupRead}, {fpUserRead, fpUserWrite}]:
           removeFile(target)
           writeFile(target, Old)
           setFilePermissions(target, mode)
@@ -309,16 +345,39 @@ for source in Source:
         doAssert write(target, source) == jsOk
         doAssert descriptorEntries() == descriptors, "file stayed open"
 
-    when defined(windows):
+    # Root may write to any file, and only Linux lets it give that up.
+    if defined(linux) or defined(windows) or not isAdmin():
       block readOnlyFile:
         writeFile(target, Old)
-        let saved = getFilePermissions(target)
-        setFilePermissions(target, saved - {fpUserWrite})
-        discard failure(target, source)
-        doAssert readFile(target) == Old, "read-only file changed"
-        doAssert entries(dir) == @["target.jpg"], "read-only file left another"
-        setFilePermissions(target, saved)
+        var paths = @[target]
+        when defined(posix):
+          createSymlink("target.jpg", link)
+          paths.add link
+        let
+          saved = getFilePermissions(target)
+          readOnly = {fpUserRead, fpGroupRead, fpOthersRead}
+          before = entries(dir)
+        setFilePermissions(target, readOnly)
+        when defined(linux):
+          let hadOverride = setOverride(false)
+        try:
+          for path in paths:
+            let error = failure(path, source)
+            when defined(posix):
+              doAssert osErrorMsg(OSErrorCode(EACCES)) in error,
+                "wrong reason: " & error
+            doAssert readFile(target) == Old, "read-only file changed"
+            doAssert entries(dir) == before, "read-only file left another"
+          when defined(posix):
+            doAssert getFilePermissions(target) == readOnly, "mode was changed"
+        finally:
+          when defined(linux):
+            discard setOverride(hadOverride)
+          setFilePermissions(target, saved)
+        when defined(posix):
+          removeFile(link)
 
+    when defined(windows):
       block pipe:
         let name = r"\\.\pipe\jpegwritefile-" & $getCurrentProcessId() & $source
         # One instance: a second opening would find no server.

@@ -13,8 +13,7 @@
   by it needs one more entry.
 - `writeJpeg` needs a folder it can write to, also to replace a file that is there. The
   replaced file is a new one: it keeps its permissions, but not its owner or access lists,
-  and other hard links keep the old picture. On Linux and macOS a read-only file is now
-  replaced where it raised `IOError` before.
+  and other hard links keep the old picture. A read-only file still raises `IOError`.
 
 ### Reading and writing
 

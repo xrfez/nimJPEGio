@@ -86,6 +86,9 @@ same holds for permissions, owner and access lists, links, a killed process and 
 loss. The target's folder must be writable. After an `IOError` an old file is as it
 was, and an absent one is still absent.
 
+- A target that the program may not write to, such as a read-only file, raises
+  `IOError` on every platform. Root may write to a read-only file on Linux and macOS,
+  so for root it is replaced.
 - An existing device or pipe is written directly and stays what it is. A failed write
   can leave a part of the JPEG in it.
 - `/dev/stdout` redirected to a file is that file, so it is replaced. What the program

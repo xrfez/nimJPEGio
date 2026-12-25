@@ -16,10 +16,9 @@ proc writeJpeg*(
   ## The JPEG is written to a new file in the target's folder, which must be
   ## writable, and renamed over the target once it is complete. A symbolic link
   ## stays, and the file it leads to is replaced. A replaced file is a new one:
-  ## its permission bits are kept, its owner and access lists are not. A
-  ## read-only file is replaced on Linux and macOS, where its folder decides,
-  ## and raises `IOError` on Windows. An existing device or pipe is written
-  ## directly.
+  ## its permission bits are kept, its owner and access lists are not. A file
+  ## that the program may not write to, such as a read-only one, is not replaced
+  ## and raises `IOError`. An existing device or pipe is written directly.
   ## Raises `IOError` naming the path if the file cannot be written or
   ## replaced. An old file then keeps its bytes and an absent one stays absent,
   ## but a device or pipe may have taken a part. A program killed while writing
@@ -48,8 +47,8 @@ proc writeJpeg*(
   ## A refusal returns the encoder's status and leaves the path untouched. The
   ## file is replaced as in the call for a buffer of pixels: only by a finished
   ## one, in a folder that must be writable, keeping its permission bits but not
-  ## its owner or access lists. A failed write raises `IOError` and leaves the
-  ## old file as it was.
+  ## its owner or access lists. A read-only file or a failed write raises
+  ## `IOError` and leaves the old file as it was.
   var data: seq[byte] = @[]
   result = encodeJpeg(picture, data, opts)
   if result == jsOk:

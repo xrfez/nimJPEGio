@@ -147,13 +147,18 @@ else:
       raiseOSError(osLastError(), "closing the file")
 
   proc openSpecial(path: string): Option[FileHandle] =
+    # An ordinary file is opened too, and closed as it was: a rename asks only for
+    # the right to write to the folder, and a read-only file has to be refused.
     let mode = existingMode(path)
     result = none(FileHandle)
-    if mode.isSome and not S_ISREG(mode.get):
+    if mode.isSome:
       let handle = posix.open(path.cstring, O_WRONLY or O_CLOEXEC)
       if handle < 0:
         raiseOSError(osLastError(), "opening the file")
-      result = some(handle)
+      if S_ISREG(mode.get):
+        closeChecked(handle)
+      else:
+        result = some(handle)
 
   proc setMode(handle: FileHandle, mode: Mode) =
     if fchmod(handle, mode and Mode(0o7777)) != 0:
@@ -223,7 +228,7 @@ proc writeAtomically*(path: string, data: openArray[byte]) {.raises: [IOError].}
 
 proc writeOrReplace*(path: string, data: openArray[byte]) {.raises: [IOError].} =
   ## Writes into an existing device or pipe. Creates or replaces any other file
-  ## with `writeAtomically`.
+  ## with `writeAtomically`, but refuses one that the program may not write to.
   checkPath(path)
   var special = none(FileHandle)
   try:
