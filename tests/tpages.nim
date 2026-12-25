@@ -13,6 +13,8 @@
 ## Removing its density swap still fails the JFIF density check on the new page.
 ## The folder example fails its check when it matches `.jpg` in lower case only or
 ## copies the photos as they are.
+## The large picture's example fails its check when it leaves its loop after the first part or
+## writes the whole strip each time.
 
 import std/[assertions, os, osproc, sets, strutils, tables]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
@@ -156,6 +158,22 @@ proc checkCleanedPhotos(dir: string) =
     doAssert photo.len < original.len and
       expected == @(photo.toOpenArrayByte(0, photo.high)), name & " was not cleaned"
 
+proc makeLargePicture(path: string) =
+  ## 90 by 200 pixels, more rows than the example reads at a time.
+  var pixels = newSeq[byte](90 * 200 * 3)
+  for i, sample in pixels.mpairs:
+    sample = byte(i div 270 + i mod 50)
+  doAssert writeJpeg(path, pixels, 90, 200) == jsOk
+
+proc checkLargePicture(dir: string) =
+  let whole = readJpeg(dir / "large.jpg")
+  doAssert whole.ok
+  let ppm = readFile(dir / "large.ppm")
+  let head = "P6\n" & $whole.width & " " & $whole.height & "\n255\n"
+  doAssert ppm.startsWith(head), "large.ppm has another header"
+  doAssert ppm.toOpenArrayByte(head.len, ppm.high) == whole.pixels,
+    "large.ppm has other pixels"
+
 proc checkStatuses(page: string) =
   var statuses: set[JpegStatus]
   for place, line in page.places:
@@ -224,6 +242,7 @@ proc main*() =
       paths.add "--path:" & root / line["--path:".len .. ^1].strip(chars = {'"', ' '})
 
   let metadataPage = root / "docs/guide/metadata.md"
+  let largePage = root / "docs/guide/large-pictures.md"
   let scratch = getTempDir() / "nimJPEGio-pages-" & $getCurrentProcessId()
   createDir(scratch)
   defer:
@@ -241,6 +260,8 @@ proc main*() =
     copyFile(root / "tests/data/meta/camera.jpg", run / "camera.jpg")
     if page == metadataPage:
       fillPhotos(root, run / "photos")
+    if page == largePage:
+      makeLargePicture(run / "large.jpg")
     let file = scratch / "page" & $i & ".nim"
     writeFile(file, program)
     let (output, code) = execCmdEx(
@@ -255,6 +276,8 @@ proc main*() =
     if page == metadataPage:
       checkCopiedPicture(run)
       checkCleanedPhotos(run)
+    if page == largePage:
+      checkLargePicture(run)
   doAssert examples(root / "README.md").len > 0, "README.md has no example"
 
 when isMainModule:

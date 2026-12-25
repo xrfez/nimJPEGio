@@ -60,6 +60,9 @@ type
     jsBadSize ## invalid picture dimensions, stride, channel count or orientation
     jsAbsent ## the stream does not hold what was asked for
     jsBadMetadata ## the pieces of the metadata are missing, repeated or not valid
+    jsRowState
+      ## `nextRows` was called without a picture from `startRows`, with `data` of another
+      ## length, or with a buffer that shares memory with `data`
 
   JpegSegmentKind* = enum
     ## Kind of marker segment, identified by its marker and payload prefix.
@@ -223,8 +226,8 @@ type
     status*: JpegStatus ## the first fault, or no problem; `describe` words it
     info*: JpegInfo ## valid once the frame header has been read
     written*: int
-      ## bytes of the picture in the buffer (0: the buffer was not touched). The bytes
-      ## that `JpegOptions.stride` leaves between the rows are not in it
+      ## bytes of the picture that this call put in the buffer (0: the buffer was not
+      ## touched). The bytes that `JpegOptions.stride` leaves between the rows are not in it
     mcus*: int
       ## MCUs decoded without a fault, wherever they are in the picture. Those shown
       ## behind a bad code do not count, up to the next restart marker. After damage the
@@ -283,6 +286,7 @@ func describe*(s: JpegStatus): string =
   of jsBadSize: "invalid dimensions, stride, channels or orientation"
   of jsAbsent: "the stream does not hold what was asked for"
   of jsBadMetadata: "the pieces of the metadata are missing, repeated or not valid"
+  of jsRowState: "the call for rows does not fit the picture that was started"
 
 func ok*(r: JpegResult): bool {.inline.} =
   ## True for `jsOk`, including a successful header peek or an incomplete progressive script.

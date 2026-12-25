@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Change your code
+
+- `JpegStatus` has a new last value, `jsRowState`, which only `nextRows` gives. An exhaustive
+  `case` over it without `else` no longer compiles ("not all cases are covered"). Add an
+  `else`, or a branch for the new value. An array indexed by it needs one more entry.
+
+### Reading and writing
+
+- Read a picture a few rows at a time, for pixels that do not fit in memory: `startRows`
+  reads the headers, and each `nextRows` writes as many whole rows as fit into your buffer.
+  The rows, status and counts are those of `decodeJpeg`. A 4:2:0 picture of 6000 x 4000
+  pixels becomes a PPM file with 5.9 MiB of memory in place of 78, measured as below. See
+  [read a picture larger than memory](docs/guide/large-pictures.md).
 - Write rows stored bottom-up, as in most Windows bitmaps, with
   `JpegEncodeOptions.bottomUp`. It works with every layout and `stride`. The calls that
   take a `JpegPicture` ignore it, as they do `stride`.

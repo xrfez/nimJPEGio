@@ -2,7 +2,8 @@
 ## samples. Use `readJpeg` to read a file or `decodeJpeg` to decode bytes in
 ## memory; both give a `JpegPicture`, checked with `ok`. To decode into your own
 ## buffer, size it with `peekJpeg` and `outputSize`, and set `stride` and `bottomUp`
-## for the rows of a surface or a bitmap. Use `writeJpeg` to write
+## for the rows of a surface or a bitmap. Use `startRows` and `nextRows` to read a
+## picture larger than memory a few rows at a time. Use `writeJpeg` to write
 ## a file, or `encodeJpeg` to append a JPEG to a buffer.
 ##
 ## Writing
@@ -102,7 +103,7 @@
 ##
 ## Decoding hostile input
 ## ======================
-## No decode raises an exception. `readJpeg` and `writeJpeg` raise `IOError` only
+## No decode raises an exception, by rows or whole. `readJpeg` and `writeJpeg` raise `IOError` only
 ## for file errors. Decode allocations use checked sizes. The caller
 ## sets the largest width, height and sample count (`JpegOptions`); a frame
 ## above them is refused before any allocation (a 140-byte stream that claims
@@ -122,7 +123,9 @@
 ## frame geometry (the grids are sized from it) and is checked by the compiler
 ## in debug and release builds; only `-d:danger` leaves it unchecked.
 ##
-## The pixels take `outputSize(info, opts)` bytes, the padding of a `stride` included.
+## The pixels take `outputSize(info, opts)` bytes, the padding of a `stride` included. Read
+## by rows they take no more than the buffer you pass to `nextRows`, one row at least. The
+## limits count the whole picture then too.
 ## A sequential picture whose first scan holds every component is decoded with one or two
 ## rows of MCUs in memory. Every other picture, and one decoded over its own input, needs
 ## the component planes of the whole picture. At full size these may use up to twice
@@ -202,14 +205,14 @@
 import
   ./nimJPEGio/[
     decoder, decoderstate, encodeoptions, encoder, files, markers, metacopy, metadata,
-    orient, picture, segmentbuild, segmentwalk, types, writefile,
+    orient, picture, rowreader, segmentbuild, segmentwalk, types, writefile,
   ]
 
 export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,
   JpegResult, JpegTables, JpegDecoder, JpegPicture, MaxProgressiveScans, describe, ok,
   outputChannels, outputWidth, outputHeight, outputSize, peekJpeg, decodeJpeg, readJpeg,
-  readJpegTables
+  readJpegTables, JpegRows, startRows, nextRows
 
 export
   JpegSegmentKind, JpegSegment, jpegSegments, readIccProfile, JpegDensityUnit,

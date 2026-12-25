@@ -2,19 +2,13 @@
 
 import std/assertions
 import nimJPEGio
-import ./pitchrows
+import ./[pitchrows, rowread]
 
 const Blank = 0x3C'u8 ## what the buffer holds before a decode
 
 type Decoded = object
   result: JpegResult
   pixels: seq[byte]
-
-func packed(opts: JpegOptions): JpegOptions =
-  ## The options with tightly packed rows from the top.
-  result = opts
-  result.stride = 0
-  result.bottomUp = false
 
 func packedSize(info: JpegInfo, opts: JpegOptions): int =
   outputSize(info, packed(opts))
@@ -164,6 +158,23 @@ proc probe*(
     checkAgainstFull(decoded, data, tables, opts)
   result = (decoded.status, decoded.written)
 
+proc probeRows*(
+    rows: var JpegRows,
+    data: openArray[byte],
+    opts: JpegOptions,
+    tables: JpegTables,
+    draw: int,
+): int {.raises: [].} =
+  ## Read the picture a few rows at a time, in batches made from `draw`, with the reused
+  ## `rows`, and check every call against one decode of the whole. Returns the number of
+  ## samples written.
+  var batches: array[5, int]
+  for i, count in batches.mpairs:
+    count = 1 + (draw shr (4 * i) and 15) * (if i == 4: 5 else: 1)
+  let whole = wholePicture(data, tables, opts)
+  checkByRows(rows, data, tables, opts, whole, batches, "by rows")
+  result = whole.result.written
+
 func hashOf(data: openArray[byte]): uint32 =
   ## FNV-1a.
   result = 2166136261'u32
@@ -183,7 +194,8 @@ func optionsOf(hash: uint32): JpegOptions =
   )
 
 proc exercise*(data: openArray[byte]) {.raises: [].} =
-  ## Try the bytes as an image at every scale and as a stream of shared tables.
+  ## Try the bytes as an image at every scale, by rows at one of them, and as a stream of
+  ## shared tables.
   var dec: JpegDecoder
   var tables: JpegTables
   discard readJpegTables(data, tables)
@@ -195,3 +207,5 @@ proc exercise*(data: openArray[byte]) {.raises: [].} =
     opts.stride = drawStride(data, opts, int(hash shr 14) + i)
     discard probe(dec, data, opts)
   discard probe(dec, data, opts, shortBy = 1)
+  var rows: JpegRows
+  discard probeRows(rows, data, opts, JpegTables(), int(hash shr 8))

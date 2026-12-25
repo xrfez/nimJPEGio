@@ -14,6 +14,7 @@ type RowPlan* = object ## How the rows of the components become picture rows.
     ## a component is enlarged up and down with the triangle filter: the first and the last
     ## picture row of an MCU row then take samples from the MCU row beside it
   chans, stride: int ## bytes of a pixel, and from one row to the next
+  rowBytes*: int ## bytes of the pixels in a row
 
 # The row interleavers. Each is its own proc over `openArray` rows and a `var openArray`
 # output, with the checks off (the caller `pack` has tested every length): a loop that
@@ -199,11 +200,16 @@ func planRows*(d: JpegDecoder): RowPlan =
         KindRepeat
   result.reachesOver = KindH2V2 in result.kinds or KindH1V2 in result.kinds
   result.chans = outputChannels(d.info, d.opts.output)
-  result.stride =
-    if d.opts.stride == 0:
-      d.outW * result.chans
-    else:
-      d.opts.stride
+  result.rowBytes = d.outW * result.chans
+  result.stride = if d.opts.stride == 0: result.rowBytes else: d.opts.stride
+
+func rowsThatFit*(plan: RowPlan, size: int): int =
+  ## How many whole picture rows a buffer of `size` bytes holds. The last one needs no
+  ## padding behind it.
+  if size < plan.rowBytes:
+    0
+  else:
+    1 + (size - plan.rowBytes) div plan.stride
 
 proc prepareRows*(d: var JpegDecoder, plan: RowPlan) =
   ## Sizes the buffers of the output, for the MCU rows that the store holds.
@@ -287,23 +293,28 @@ proc emitMcuRow(
     d: var JpegDecoder,
     plan: RowPlan,
     mcuRow: int,
-    rows: Slice[int],
+    rows, batch: Slice[int],
     dst: var openArray[byte],
 ) =
-  ## Writes the picture rows `rows`, which lie in MCU row `mcuRow` and are ready. Writes
-  ## nothing if the store does not hold that MCU row.
+  ## Writes the picture rows `rows` of `batch`, which lie in MCU row `mcuRow` and are ready.
+  ## Writes nothing if the store does not hold that MCU row.
   if d.mcuRows.holds(mcuRow):
     let firstY = mcuRow * d.mcuH
-    # The rows beside this one count only for its first and last picture row. When one of
-    # those is ready, the row beside it is held and judged.
     let here = d.anyMissing(mcuRow)
-    let above = plan.reachesOver and d.anyMissing(mcuRow - 1)
-    let below = plan.reachesOver and d.anyMissing(mcuRow + 1)
     for y in rows:
       # From the picture row alone, wherever its samples lie in the planes.
-      let offset = (if d.opts.bottomUp: d.outH - 1 - y else: y) * plan.stride
-      let nearMissing =
-        here or (above and y == firstY) or (below and y == firstY + d.mcuH - 1)
+      let line =
+        if d.opts.bottomUp:
+          batch.b - y
+        else:
+          y - batch.a
+      let offset = line * plan.stride
+      # The MCU row above is looked at for the first picture row alone, and the one below
+      # for the last. They can share a slot, and only then is it sure to be theirs.
+      let above = plan.reachesOver and y == firstY and d.anyMissing(mcuRow - 1)
+      let below =
+        plan.reachesOver and y == firstY + d.mcuH - 1 and d.anyMissing(mcuRow + 1)
+      let nearMissing = here or above or below
       emitRow(d, plan.kinds, nearMissing, y, dst, offset)
       if here:
         let mcus = d.mcusOf(mcuRow)
@@ -318,13 +329,13 @@ proc emitMcuRow(
         )
 
 proc emitRows*(
-    d: var JpegDecoder, plan: RowPlan, first, stop: int, dst: var openArray[byte]
+    d: var JpegDecoder, plan: RowPlan, rows, batch: Slice[int], dst: var openArray[byte]
 ) =
-  ## Writes the picture rows `first ..< stop`, which are ready. Relies on `dst` holding every
-  ## row of the picture at the distance and in the order of the options.
-  var y = first
-  while y < stop:
+  ## Writes the picture rows `rows`, which are ready. Relies on `dst` holding the picture
+  ## rows `batch`, of which they are a part, at the distance and in the order of the options.
+  var y = rows.a
+  while y <= rows.b:
     let mcuRow = y div d.mcuH
-    let next = min((mcuRow + 1) * d.mcuH, stop)
-    emitMcuRow(d, plan, mcuRow, y .. next - 1, dst)
+    let next = min((mcuRow + 1) * d.mcuH, rows.b + 1)
+    emitMcuRow(d, plan, mcuRow, y .. next - 1, batch, dst)
     y = next
