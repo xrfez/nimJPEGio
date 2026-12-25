@@ -1,7 +1,8 @@
 ## Reads sequential and progressive JPEG and writes both with 8-bit
 ## samples. Use `readJpeg` to read a file or `decodeJpeg` to decode bytes in
 ## memory; both give a `JpegPicture`, checked with `ok`. To decode into your own
-## buffer, size it with `peekJpeg` and `outputSize`. Use `writeJpeg` to write
+## buffer, size it with `peekJpeg` and `outputSize`, and set `stride` and `bottomUp`
+## for the rows of a surface or a bitmap. Use `writeJpeg` to write
 ## a file, or `encodeJpeg` to append a JPEG to a buffer.
 ##
 ## Writing
@@ -121,7 +122,8 @@
 ## frame geometry (the grids are sized from it) and is checked by the compiler
 ## in debug and release builds; only `-d:danger` leaves it unchecked.
 ##
-## The pixels take `outputSize(info, opts)` bytes. At full size, the component
+## The pixels take `outputSize(info, opts)` bytes, the padding of a `stride` included.
+## At full size, the component
 ## planes may use up to twice `maxSamples` bytes plus 4 MiB. Reduced decodes size
 ## the component planes at the selected scale, with whole-MCU padding.
 ## Progressive decoding also needs 128 bytes per padded source block. At reduced
@@ -138,6 +140,10 @@
 ## `JpegPicture` or in a buffer the caller owns. They are RGB unless
 ## `JpegOptions.output` asks for grey, RGBA or BGRA (alpha 255), BGR, CMYK or the
 ## components as stored (`joStored`, chroma upsampled to full size, no colour conversion).
+## In your own buffer the rows are tightly packed from the top, unless
+## `JpegOptions.stride` sets the bytes from one row to the next or `bottomUp` puts the
+## bottom row first. The bytes between the rows are never written. A `JpegPicture`
+## always has packed rows from the top.
 ## In a partly decoded picture the alpha of the filled MCUs is
 ## `JpegOptions.fillAlpha` (0, transparent, by default).
 ## For display, apply the EXIF orientation reported by `JpegInfo.orientation`.

@@ -59,8 +59,8 @@ not trust, pass the limits above and cap the length while you receive them.
 ## Read into a BGR or BGRA buffer
 
 Set `output: joBgr` for blue, green, red byte order or `output: joBgra` for
-blue, green, red, alpha. Both give tightly packed rows. BGRA gives decoded pixels
-alpha 255 and uses `fillAlpha` for filled pixels, just like RGBA.
+blue, green, red, alpha. Both give tightly packed rows unless you set a
+[stride](#read-into-a-surface). BGRA gives decoded pixels alpha 255 and uses `fillAlpha` for filled pixels, just like RGBA.
 
 This example sizes a BGRA buffer, decodes into it and writes it back as JPEG.
 
@@ -81,3 +81,36 @@ let height = outputHeight(header.info, opts.scale)
 let status = writeJpeg("copy.jpg", bgra, width, height, JpegEncodeOptions(layout: jlBgra))
 if not status.ok: quit describe(status)
 ```
+
+## Read into a surface
+
+A window surface or a bitmap has rows at a distance of its own, and some have the bottom
+row first. Set `stride` to the bytes from one row to the next, and `bottomUp: true` when
+the first row in memory is the bottom row of the picture. The decode writes the pixels
+of each row and leaves the bytes between the rows as they are, in a partial picture too.
+
+This example decodes into a 24-bit bitmap, whose rows are padded to four bytes and
+start at the bottom. For a 7 by 5 JPEG it prints `120 bytes, 24 a row`.
+
+```nim
+import nimJPEGio
+
+let data = readFile("picture.jpg")
+var opts = JpegOptions(output: joBgr, bottomUp: true)
+let header = peekJpeg(data, opts)
+if not header.ok: quit describe(header.status)
+
+opts.stride = (outputWidth(header.info, opts.scale) * 3 + 3) div 4 * 4
+let height = outputHeight(header.info, opts.scale)
+var bitmap = newSeq[byte](opts.stride * height)
+let decoded = decodeJpeg(data.toOpenArrayByte(0, data.high), bitmap, opts)
+if not decoded.ok: quit describe(decoded.status)
+echo bitmap.len, " bytes, ", opts.stride, " a row"
+```
+
+For memory you hold by its address, pass a view: `toOpenArray` of a
+`ptr UncheckedArray[byte]`. The last row needs no padding behind it, so
+`outputSize(info, opts)` can be a little less than stride times height. A shorter buffer
+gives `jsBufferSize` and a stride below the bytes of a row `jsBadSize`, both with nothing
+written. `written` counts the bytes of the picture without the padding. `readJpeg` and
+the `decodeJpeg` that returns a `JpegPicture` ignore both options.

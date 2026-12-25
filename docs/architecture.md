@@ -206,6 +206,9 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/utils/jpegread.nim` reads those fixtures, decodes into a guarded buffer and
   splits header segments.
 - `tests/tjpegscale.nim` covers reduced decoding, damage, resource limits and decoder reuse.
+- `tests/tjpegpitch.nim` checks decoding with `stride` and `bottomUp` through every call
+  that takes a buffer: the rows against a packed decode, the bytes between and behind
+  them, refusals and buffer sizes, on sound, damaged and cut streams.
 - `tests/tjpeglayout.nim` checks scaled geometry, full-size fixture parity, and buffer budgets.
 - `tests/tjpegentropy.nim` checks Annex K codes, bit packing, stuffing and restart markers,
   and round-trips sequential scans while comparing counted and emitted symbols.
@@ -272,7 +275,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   to catch changes in decode status, image metadata or output bytes.
 - `tests/tfuzzjpeg.nim` checks that decoder internals stay private. It runs generated
   and damaged streams and every prefix of four fixtures through the probe in
-  `tests/utils/jpegprobe.nim`. The probe checks segment ranges and metadata agreement.
+  `tests/utils/jpegprobe.nim`. The probe checks segment ranges, metadata agreement
+  and rows with a stride or from the bottom against a packed decode.
   The libFuzzer target `tests/fuzz/fjpeg.nim` also uses the probe.
 - `tests/tjpegencfuzz.nim` runs generated writer calls through the probe in
   `tests/utils/encodeprobe.nim`, which the libFuzzer target `tests/fuzz/fencode.nim` shares:
