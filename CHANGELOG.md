@@ -13,8 +13,9 @@
   `info`, unless you ask for `joStored` or `joGrey`. `JpegInfo.colour` is `jcDefault`
   for it, which no accepted file gave before.
 - An exhaustive `case` over `JpegOutput` or `JpegLayout` without `else` no longer
-  compiles ("not all cases are covered"). Add branches for the new values: `joBgr` and
-  `joBgra` in `JpegOutput`, `jlBgr` and `jlBgra` in `JpegLayout`.
+  compiles ("not all cases are covered"). Add an `else`, or branches for the new values:
+  `joBgr` and `joBgra` in `JpegOutput`, `jlBgr` and `jlBgra` in `JpegLayout`. An array
+  indexed by either needs two more entries.
 
 ### Reading and writing
 
