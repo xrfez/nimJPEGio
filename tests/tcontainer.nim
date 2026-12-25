@@ -1,8 +1,10 @@
 ## Guard test: contrib/devcontainer, the container for people who use this repository, keeps up with
 ## CI. It fails when the Dockerfile's Nim or nph differs from ci.yml's, when CI installs a system
 ## package the Dockerfile lacks (a line of ci.yml that ends in `# container: not needed` is left out:
-## a job the container does not do), or when a README no longer names what is there. CI's job
-## `container` proves that the image builds and that the suite passes in it.
+## a job the container does not do), when a README no longer names what is there, when the
+## Dockerfile lacks the Git line `RUN git config --system --add safe.directory '*'` before USER, or
+## when no job of ci.yml runs `docker build` on the folder. CI's job `container` proves that the
+## image builds and that the suite passes in it.
 ## The package scan assumes CI uses no folded `run:` blocks or redirections in its install
 ## commands, and no step names that look like `apt install` commands.
 ##
@@ -128,7 +130,8 @@ proc main() =
     dockerfile.find("\nRUN git config --system --add safe.directory '*'\n")
   let user = dockerfile.find("\nUSER ")
   doAssert gitConfig >= 0 and gitConfig < user,
-    "Dockerfile must set Git safe.directory before USER"
+    "Dockerfile must have the line `RUN git config --system --add safe.directory '*'` " &
+      "before USER"
 
   var nim, nph = ""
   for line in dockerfile.splitLines:
