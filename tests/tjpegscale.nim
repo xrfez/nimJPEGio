@@ -9,6 +9,8 @@
 ## destination bounds fails the full-size row checks. Each bound of the kinds that
 ## enlarge a row, of the plane's geometry and of the guarded rows left out, one at a
 ## time, fails the checks of enlarged rows.
+## The guard of a repeated row's MCU height (`mcuH` below 1 in `upsampleRow`) left out
+## fails the checks at heights 0 and -8: a division by zero, and row 0 written anyway.
 ## A default `maxSamples` of 2^26 or 2^29, a default `maxSourceBlocks` of 2^20 and
 ## each of the three limits for uploads left out fail the checks of claimed sizes.
 
@@ -117,10 +119,11 @@ block enlargedRowBounds:
       w = 12,
       y = 0,
       dstLen = 24,
+      mcuH = 2 * Side,
   ) =
     var dst = guarded(dstLen)
     doAssert upsampleRow(
-      c, plane, xmap, 2 * Side, w, y, kind, dst.toOpenArray(0, dstLen - 1)
+      c, plane, xmap, mcuH, w, y, kind, dst.toOpenArray(0, dstLen - 1)
     ) == accepted, name & (if accepted: " refused" else: " accepted")
     checkGuard(dst, if accepted: dstLen else: 0)
 
@@ -184,6 +187,10 @@ block enlargedRowBounds:
   )
 
   checkRow("short map of columns", KindRepeat, accepted = false, xmap = xmap[0 .. 10])
+  # An MCU below one pixel high has no row to repeat: 0 would divide by zero, and a
+  # negative height would still write row 0.
+  for mcuH in [0, -8]:
+    checkRow("MCU height " & $mcuH, KindRepeat, accepted = false, mcuH = mcuH)
   # A column outside the plane's row leaves its sample alone.
   var dst = guarded(4)
   doAssert upsampleRow(
