@@ -161,26 +161,25 @@ proc upsampleRow*(
 proc upsampleGuarded*(
     c: Comp,
     plane: openArray[byte],
-    done: openArray[bool],
+    blocks: openArray[BlockState],
     y: int,
     kind: int,
     dst: var openArray[byte],
 ): bool =
-  ## The triangle kinds for a picture with MCUs that did not decode: a
-  ## neighbouring sample that lies in a block that was not decoded is replaced
-  ## by the sample itself, as at the edge of the picture, so the garbage of an
-  ## empty plane never reaches a good MCU. Plain checked code: damaged pictures
-  ## are rare.
+  ## The triangle kinds for a picture with missing MCUs: a neighbouring sample
+  ## that lies in a missing block is replaced by the sample itself, as at the edge
+  ## of the picture, so the garbage of an empty plane never reaches an MCU that is
+  ## shown. Plain checked code: such pictures are rare.
   if not c.fits(plane.len) or y < 0 or
       dst.len < (if kind == KindH1V2: c.cw else: 2 * c.cw) or
-      done.len < c.gridW * c.resident.blocks:
+      blocks.len < c.gridW * c.resident.blocks:
     return false
   result = true
   let (near, far) = c.sourceRows(y, halved = kind != KindH2V1)
   # The transform side is a power of two. Compute the shift once per row.
   let shift = fastLog2(c.side)
   template ok(x, row: int): bool =
-    x >= 0 and x < c.cw and done[(row shr shift) * c.gridW + (x shr shift)]
+    x >= 0 and x < c.cw and blocks[(row shr shift) * c.gridW + (x shr shift)] != missing
 
   template at(x, row: int): int =
     int(plane[c.rowStart(row) + x])

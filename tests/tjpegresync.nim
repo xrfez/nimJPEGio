@@ -1,10 +1,10 @@
 ## A sequential picture with restart markers goes on after damage: every other interval
-## equals the sound decode, the lost ones hold the fill, and status and count are exact,
-## at every scale. Damaged and emptied intervals; markers with every other number, missing,
+## equals the sound decode, the lost ones hold the fill, one of bad codes shows what those
+## decode to, and status and count are exact, at every scale. Damaged and emptied intervals; markers with every other number, missing,
 ## twice and astray; other markers, cut data, and seeded random damage.
 ##
 ## `slots` in the checks names, for each interval of the picture, the interval of the sound
-## stream whose data belongs there, or `Lost`.
+## stream whose data belongs there, or `Lost`, or `Guessed`.
 ##
 ## Seen to fail, each with one part of the decoder broken: a number one or two ahead taken
 ## for the one due ("number + 1: 60 good MCUs, not 58"); an earlier marker not passed over
@@ -28,7 +28,8 @@ const
   Interval = 2 ## MCUs between restart markers
   Count = Mcus div Interval
     ## intervals, enough for the marker numbers to wrap three times
-  Lost = -1
+  Lost = -1 ## filled
+  Guessed = -2 ## bad codes only: mid-grey, and not counted
   Fill = 0x55'u8
   Bad = 6 ## the interval most cases damage
   Rst0 = 0xD0
@@ -124,15 +125,19 @@ func settled(slots: openArray[int], m: int): bool =
       result = result and slots[i] == i
 
 let fillRow = newSeqWith(16 * 3, Fill) ## one row of the largest lost MCU
+let greyRow = newSeqWith(16 * 3, 128'u8) ## one row of the largest guessed MCU
 
 proc checkMcu(pixels, sound: openArray[byte], m, source, side: int, note: string) =
-  ## MCU `m` holds MCU `source` of the sound picture, or the fill.
+  ## MCU `m` holds MCU `source` of the sound picture, the fill or a guess.
   let n = side * 3
   for y in 0 ..< side:
     let at = ((m div Cols * side + y) * Cols + m mod Cols) * n
     if source == Lost:
       doAssert equalMem(addr pixels[at], addr fillRow[0], n),
         note & ": lost MCU not filled"
+    elif source == Guessed:
+      doAssert equalMem(addr pixels[at], addr greyRow[0], n),
+        note & ": bad codes not shown"
     else:
       let was = ((source div Cols * side + y) * Cols + source mod Cols) * n
       doAssert equalMem(addr pixels[at], addr sound[was], n),
@@ -148,7 +153,7 @@ proc check(
     note: string,
 ) =
   ## Decodes `stream` at every scale and compares it MCU by MCU.
-  let good = Interval * slots.countIt(it != Lost)
+  let good = Interval * slots.countIt(it >= 0)
   for scale in JpegScale:
     for fancy in [false, true]:
       let where = $s.layout & " " & $scale & " fancy " & $fancy & ", " & note
@@ -161,8 +166,8 @@ proc check(
         let slot = slots[m div Interval]
         if slot == Lost or not fancy or s.layout != ycc420 or settled(slots, m):
           let source =
-            if slot == Lost:
-              Lost
+            if slot < 0:
+              slot
             else:
               slot * Interval + m mod Interval
           checkMcu(
@@ -173,12 +178,17 @@ proc damagedInterval(s: Source) =
   ## Any one interval without data, or with a code that no table has.
   check(s, join(s, s.parts, numbers()), inOrder(), jsOk, "sound")
   for i in 0 ..< Count:
-    for (data, what) in [(@[], "empty"), (cycle([0xFF'u8, 0], 20), "bad code")]:
+    # the bad codes are enough for every block of the interval
+    for (data, what, slot) in [
+      (@[], "empty", Lost), (cycle([0xFF'u8, 0], 60), "bad code", Guessed)
+    ]:
       var parts = s.parts
       parts[i] = data
+      var slots = inOrder()
+      slots[i] = slot
       # without data the last interval runs into the end of the image
       let status = if i == Count - 1 and what == "empty": jsTruncated else: jsDamaged
-      check(s, join(s, parts, numbers()), without(i), status, what & " " & $i)
+      check(s, join(s, parts, numbers()), slots, status, what & " " & $i)
   var parts = s.parts
   for i in [0, 3, 4, 17, Count - 1]:
     parts[i] = @[]
@@ -317,35 +327,46 @@ proc cutData(s: Source) =
   slots[2] = Lost
   check(s, join(s, parts, numbers())[0 .. ^3], slots, jsDamaged, "damaged and cut")
 
+proc filledMcus(pixels: openArray[byte], side: int): seq[int] =
+  ## The MCUs whose first row is the fill.
+  for m in 0 ..< Mcus:
+    let at = (m div Cols * side * Cols + m mod Cols) * side * 3
+    if equalMem(addr pixels[at], addr fillRow[0], side * 3):
+      result.add m
+
 proc withoutInterval(layout: Layout, rng: var Lcg) =
-  ## With no restart interval a stray marker ends the scan, whatever its number, and so
-  ## does a bad code, however good the data behind it: the good MCUs are the first ones.
+  ## With no restart interval a stray marker ends the scan, whatever its number. A bad
+  ## code does not: what is behind it is shown, not counted, and only the end of the data
+  ## leaves MCUs to fill, the last ones.
   let s = initSource(layout, interval = 0)
   doAssert s.parts.len == 1
+  let opts = options(jscFull, false)
+  let sound = s.sound[jscFull][false]
   let half = s.parts[0].len div 2
   var data = s.parts[0]
   if data[half - 1] == 0xFF:
     data[half - 1] = 0xFE
-  for wrong in [marker(Rst0), cycle([0xFF'u8, 0], 20)]:
+  for (wrong, ends) in [(marker(Rst0), true), (cycle([0xFF'u8, 0], 20), false)]:
     let stream = s.head & data[0 ..< half] & wrong & data[half .. ^1] & marker(0xD9)
-    let opts = options(jscFull, false)
-    let (r, pixels) = decode(stream, opts, s.sound[jscFull][false].len)
+    let (r, pixels) = decode(stream, opts, sound.len)
     doAssert r.status == jsDamaged and r.mcus > 0 and r.mcus < Mcus, $r.status
     # the MCU that the damage falls inside is the last that can hold other samples
-    for m in 0 ..< Mcus:
-      if m != r.mcus - 1:
-        let source = if m < r.mcus: m else: Lost
-        checkMcu(pixels, s.sound[jscFull][false], m, source, s.side, "no interval")
+    for m in 0 ..< r.mcus - 1:
+      checkMcu(pixels, sound, m, m, s.side, "no interval")
+    if ends:
+      for m in r.mcus ..< Mcus:
+        checkMcu(pixels, sound, m, Lost, s.side, "no interval")
+    else:
+      doAssert filledMcus(pixels, s.side) == @[], "bad code: MCUs filled"
   for _ in 0 ..< 200:
     data = s.parts[0]
     let at = half + rng.next() mod (half div 2)
     if data[at - 1] != 0xFF:
       data[at] = byte(rng.next() mod 255)
-    let opts = options(jscFull, false)
-    let (r, pixels) =
-      decode(s.head & data & marker(0xD9), opts, s.sound[jscFull][false].len)
-    for m in r.mcus ..< Mcus:
-      checkMcu(pixels, s.sound[jscFull][false], m, Lost, s.side, "no interval")
+    let (r, pixels) = decode(s.head & data & marker(0xD9), opts, sound.len)
+    let filled = filledMcus(pixels, s.side)
+    doAssert filled == toSeq(Mcus - filled.len ..< Mcus) and r.mcus <= Mcus - filled.len,
+      "no interval: filled " & $filled
 
 proc checkSound(s: Source, pixels: openArray[byte], interval: int, note: string) =
   for m in interval * Interval ..< (interval + 1) * Interval:

@@ -64,9 +64,11 @@ proc decodeJpeg(dec: var JpegDecoder; data: openArray[byte]; tables: JpegTables;
 
 Decodes the image stream `data`, using `tables` for any table the stream does not define itself, into `dst` as interleaved 8-bit samples in the layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written).
 
-A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan refused after earlier ones) is still written whole and is valid as a picture. `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of the others is `opts.fill`, and their alpha in RGBA or BGRA is `opts.fillAlpha`. After damage a scan goes on at its next restart marker, so the filled MCUs can lie anywhere. Without a restart interval the rest of the scan is lost. The scans behind a damaged one are read too, up to a header that is refused. The first fault gives the status.
+A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan refused after earlier ones) is still written whole and is valid as a picture. `result.mcus` of `result.mcusTotal` MCUs are good. Each of the others is a guess or is missing. The first fault gives the status.
 
-Nothing in the result lists the good MCUs. There is only the count and the fill, which good samples can equal. Good RGBA and BGRA pixels have alpha 255. Good means decoded without a fault. Damage that still makes valid codes gives wrong samples, and a damaged or missing restart marker can put good data in the wrong place: both count as good. In a sequential picture a good MCU never depends on data that was not decoded. Its components at full size are exact. So is its chroma, except samples whose upsampling filter would reach a block that was not decoded: those repeat the edge. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the damage or a cut falls inside keeps what earlier scans gave it, but later scans that refine it can give it wrong detail. `result.written` is 0 when no picture was started.
+A sequential scan goes on after a bad code, as libjpeg does. The MCUs from there to the next restart marker, or to the end of the scan, are guesses: they show what the data then decodes to, often the picture in wrong colours or out of place. An MCU that the data does not reach, or in which it ends, is missing: every colour sample of it is `opts.fill`, and its alpha in RGBA or BGRA is `opts.fillAlpha`. A progressive scan stops at a bad code, and MCUs whose DC it was to give are missing from there on. Both go on at the next restart marker, so missing MCUs can lie anywhere. The scans behind a damaged one are read too, up to a header that is refused.
+
+Nothing in the result tells the good MCUs from the guesses. There is only the count. Both have alpha 255 in RGBA and BGRA, and their samples can equal the fill. Good means decoded without a fault. Damage that still makes valid codes gives wrong samples, and a damaged or missing restart marker can put good data in the wrong place: both count as good. Data left over at the end of a scan or a restart interval is not reported. In a sequential picture the components of a good MCU at full size are exact. So is its chroma, except samples whose upsampling filter reaches another MCU: they take in the samples of a guess, and repeat the edge beside a missing one. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the damage or a cut falls inside keeps what earlier scans gave it, but later scans that refine it can give it wrong detail. `result.written` is 0 when no picture was started.
 
 The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. `dec` retains its workspace between calls and allocates when a decode needs more capacity, for example for a larger picture or for progressive coefficients even when the picture size is unchanged.
 
@@ -505,7 +507,8 @@ The default limit on progressive scans. A scan beyond it returns `jsBadScan`. Th
 ```nim fragment
 JpegStatus = enum
   jsOk,                     ## the operation succeeded
-  jsDamaged,                ## some of the scan data is invalid; `JpegResult.mcus` MCUs are good
+  jsDamaged, ## some of the scan data is invalid; `JpegResult.mcus` MCUs are good, and the
+              ## others are guesses or filled
   jsTruncated,              ## the stream ends too soon, for example inside a scan or segment
   jsNotJpeg,                ## the data does not start with an SOI marker
   jsBadMarker,              ## a marker, a segment length or an order of segments is invalid
@@ -660,8 +663,9 @@ JpegOptions {.requiresInit.} = object
                                   ## that many blocks regardless of `maxSamples`. For untrusted input,
                                   ## lower this and `maxScans` to limit entropy work, and use `peekJpeg`
                                   ## with the same options to check the reduced limits.
-  fill*: byte = 0            ## the value of every colour sample of an MCU that could not be decoded
-  fillAlpha*: byte = 0       ## the alpha of such an MCU in RGBA or BGRA (0: transparent)
+  fill*: byte = 0 ## the value of every colour sample of a missing MCU, one that was not decoded to
+                  ## its end; an MCU that a sequential scan decodes behind a bad code is shown
+  fillAlpha*: byte = 0       ## the alpha of a missing MCU in RGBA or BGRA (0: transparent); a guess has 255
   inverted*: JpegInverted = jiAuto ## whether four-component samples are stored inverted
   fancy*: bool = true ## triangle upsampling where it applies; false: replication. At `jscEighth`
                       ## subsampled chroma is replicated either way, as libjpeg does.
@@ -725,8 +729,9 @@ JpegResult = object
   status*: JpegStatus        ## the first fault, or no problem; `describe` words it
   info*: JpegInfo            ## valid once the frame header has been read
   written*: int              ## bytes of the buffer holding a picture (0: the buffer was not touched)
-  mcus*: int ## MCUs decoded without a fault, wherever they are in the picture. After damage
-             ## they need not be the first ones, and the result does not say which they are.
+  mcus*: int ## MCUs decoded without a fault, wherever they are in the picture. Those shown
+             ## behind a bad code do not count, up to the next restart marker. After damage the
+             ## good ones need not be the first, and the result does not say which they are.
   mcusTotal*: int            ## MCUs in the picture
 ```
 

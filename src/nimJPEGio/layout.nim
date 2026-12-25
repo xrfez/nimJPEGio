@@ -17,7 +17,7 @@ type
     stride*, rows*: int ## Padded samples.
 
   PlaneRows* = object ## Resident rows of one component.
-    samples*, blocks*: int ## Rows of samples and rows of block completion flags.
+    samples*, blocks*: int ## Rows of samples and rows of block states.
 
   FramePlan* = object ## Geometry and buffer sizes, valid when status is jsOk.
     status*: JpegStatus
@@ -37,7 +37,7 @@ func sampleCount*(rows: PlaneRows, stride: int): int64 {.inline.} =
   int64(rows.samples) * int64(stride)
 
 func flagCount*(rows: PlaneRows, gridW: int): int64 {.inline.} =
-  ## One completion flag per padded block in the band.
+  ## Block states in the band, padding included, of one byte each.
   int64(rows.blocks) * int64(gridW)
 
 func divisor*(scale: JpegScale): int {.inline.} =

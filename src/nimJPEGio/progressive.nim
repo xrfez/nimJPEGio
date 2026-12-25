@@ -171,19 +171,16 @@ proc decodeMcu(
   ## Decodes MCU `m` into the coefficient store. The first DC scan marks its blocks,
   ## but not those of an MCU that fails.
   let isDc = scan.ss == 0
-  let good =
+  let decoded =
     if isDc:
       decodeDcMcu(d, data, scan, m, r, pred)
     else:
       decodeAcMcu(d, data, scan, m, r, eobrun)
-  if r.cnt < r.fake:
-    result = if r.ended or r.code == 0xD9: jsTruncated else: jsDamaged
-  elif not good:
-    result = jsDamaged
-  else:
-    result = jsOk
-    if isDc and scan.ah == 0:
-      markMcu(d, scan.sel, m) # a block counts once its DC is known
+  if r.overrun or not decoded:
+    noteFault(r)
+  elif isDc and scan.ah == 0:
+    markMcu(d, scan.sel, m, good) # a block counts once its DC is known
+  result = r.fault # none before this MCU: the scan leaves an interval at its first fault
 
 proc decodeProgressiveScan(
     d: var JpegDecoder, data: openArray[byte], scan: ProgressiveScan
@@ -250,12 +247,12 @@ proc finishProgressive*(d: var JpegDecoder) =
   var coef: array[64, int32]
   for ci in 0 ..< d.ncomp:
     let c = d.comps[ci]
-    if d.pquantSet[ci] and c.gridW * c.gridH <= d.done[ci].len:
+    if d.pquantSet[ci] and c.gridW * c.gridH <= d.states[ci].len:
       for by in 0 ..< min(c.bh, c.gridH):
         for bx in 0 ..< min(c.bw, c.gridW):
           let index = by * c.gridW + bx
           let base = index * 64
-          if d.done[ci][index] and base + 64 <= d.coefs[ci].len:
+          if d.states[ci][index] != missing and base + 64 <= d.coefs[ci].len:
             let acZero =
               dequantBlock(d.coefs[ci].toOpenArray(base, base + 63), d.pquant[ci], coef)
             let offset = (by * c.stride + bx) * c.side

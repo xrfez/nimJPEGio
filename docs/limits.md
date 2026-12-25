@@ -84,11 +84,18 @@ reading any following DNL, DAC, DHP or EXP marker.
 ## Partial pictures
 
 A picture with status `jsDamaged` or `jsTruncated` and `written` above 0 is whole
-in size, but only `mcus` of its `mcusTotal` MCUs were decoded. The others hold
-`JpegOptions.fill`.
+in size, but only `mcus` of its `mcusTotal` MCUs are good. Each of the others is a guess
+or is missing, and `status` is the first fault.
 
-- After damage a scan goes on at its next restart marker, so the filled MCUs can lie
-  anywhere. Without a restart interval the rest of the scan is lost.
+- A sequential scan goes on after a bad code, as libjpeg does, and shows what it then
+  decodes: often the rest of the picture, in wrong colours or out of place. These MCUs
+  are guesses. They do not count in `mcus`.
+- An MCU that the data does not reach, or in which it ends, is missing. It holds
+  `JpegOptions.fill`.
+- A progressive scan stops at a bad code. The scans before it show the picture already;
+  if there are none, the MCUs from there on are missing.
+- Both go on at the next restart marker, and what is behind it is good again. So missing
+  MCUs can lie anywhere.
 - Restart markers are numbered 0 to 7 in turn. The number that is due means nothing was
   lost. One or two ahead of it, that many intervals were lost. One or two behind, the
   marker is passed over. Any other number counts as damaged, and the marker as the one
@@ -102,16 +109,21 @@ in size, but only `mcus` of its `mcusTotal` MCUs were decoded. The others hold
   progressive picture their DC is enough. Damage in the other scans costs detail and no
   MCU, but the scans that refine a lost block can give it wrong detail.
 
-Nothing in the result lists the good MCUs. There is only the count and the fill
-value, which good samples can equal. With `joRgba` or `joBgra` you can tell filled
-pixels by their alpha, as long as `fillAlpha` is not 255. It is 0 by default, and
-good pixels have 255.
+Nothing in the result tells the good MCUs from the guesses: there is only the count.
+With `joRgba` or `joBgra` you can tell filled pixels by their alpha, as long as
+`fillAlpha` is not 255. It is 0 by default, and all other pixels have 255, guesses too.
+Without alpha there is only the fill value, which decoded samples can equal.
 
 An MCU counts as good when it decoded without a fault. Damage that still makes
 valid codes gives wrong samples, and restart markers can put good data in the wrong
 place. Both count as good. One damaged number misplaces at most one interval, and the
 next markers put the rest right. Three missing markers in a row, a stray one, or several
 damaged numbers close together can move everything after them.
+
+Some damage passes unseen, with status `jsOk`. Bytes left over at the end of a scan or a
+restart interval are not reported: they can come from damage, but whole pictures from
+cameras and scanners have them too. A Huffman table with a DC symbol over 15 is a fault
+only where a block uses that symbol.
 
 ## Limits you can set
 

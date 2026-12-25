@@ -14,6 +14,8 @@ type BitReader* = object
   stop: bool
   ended*: bool
   code*: int ## the marker that stopped the reader
+  fault*: JpegStatus
+    ## the first fault noted since the reader started, at the scan or a restart marker
 
 # The bit reader runs without the compiler's overflow and bounds checks.
 # `refill` leaves at least 57 bits; a symbol takes at most 16 and a value at
@@ -66,6 +68,23 @@ proc refill*(r: var BitReader, data: openArray[byte]) =
       r.fake += 8
     r.bits = (r.bits shl 8) or uint64(b)
     r.cnt += 8
+
+func overrun*(r: BitReader): bool {.inline.} =
+  ## Whether bits from behind the end of the data were used.
+  r.cnt < r.fake
+
+proc noteFault*(r: var BitReader) =
+  ## Keeps what is wrong here as the reader's fault, unless it has one already.
+  if r.fault == jsOk:
+    r.fault = if r.overrun and (r.ended or r.code == 0xD9): jsTruncated else: jsDamaged
+
+proc skipBadCode*(r: var BitReader): int =
+  ## Passes over a bit pattern that no code has, as libjpeg does: it takes 17 bits, one
+  ## more than the longest code, and counts as symbol 0, which is returned. The caller
+  ## holds the 32 bits that `decodeHuff` had.
+  noteFault(r)
+  r.cnt -= 17
+  result = 0
 
 proc decodeHuff*(r: var BitReader, h: Huff, data: openArray[byte]): int {.inline.} =
   ## The next symbol, -1 for a bit pattern no code has.

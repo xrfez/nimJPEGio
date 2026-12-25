@@ -3,6 +3,11 @@
 import ./[layout, types]
 
 type
+  BlockState* = enum ## What a block or an MCU holds, the worse state first.
+    missing ## no samples: it is filled
+    guess ## samples decoded behind a fault: they are shown and do not count
+    good ## samples decoded without a fault
+
   Comp* = object ## Frame geometry and the resident row counts for one component.
     id*, h*, v*, tq*: int
     bw*, bh*: int ## source blocks in a non-interleaved scan
@@ -30,13 +35,14 @@ type
     comps: array[4, Comp]
     firstMcuRow, heldMcuRows: int ## band shared by all component stores
     planes: array[4, seq[byte]]
-    done: array[4, seq[bool]]
+    states: array[4, seq[BlockState]] ## of each component's blocks, padding included
     model: JpegColour
     peeking: bool
     inverted: bool
     rows: array[4, seq[byte]]
     xmaps: array[4, seq[int32]]
-    valid, rowValid: seq[bool]
+    mcuStates: seq[BlockState] ## the worst state in each MCU
+    rowValid: seq[bool] ## whether no MCU of the row is missing
     coefs: array[4, seq[int16]] ## progressive: quantised coefficients, zigzag order
     coefAl: array[4, array[64, int8]]
       ## progressive: point transform reached, -1 none yet
