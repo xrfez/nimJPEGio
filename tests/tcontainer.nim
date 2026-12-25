@@ -52,6 +52,30 @@ proc installed(text: string): seq[string] =
         elif manager and word == "install":
           install = true
 
+proc uncommented(line: string): string =
+  ## The line up to the `#` that starts a comment: one at the start or after a space.
+  var commentStart = line.len
+  for i, ch in line:
+    if ch == '#' and (i == 0 or line[i - 1] in Whitespace):
+      commentStart = i
+      break
+  line.substr(0, commentStart - 1)
+
+proc buildsFolder(text: string): bool =
+  ## True when a line of a workflow runs `docker build` on contrib/devcontainer outside a
+  ## comment. The folder may stand anywhere behind the command, with `./` in front or `/` behind.
+  const command = "docker build "
+  for line in text.splitLines:
+    let code = line.uncommented
+    let at = code.find(command)
+    if at >= 0:
+      for word in code.substr(at + command.len).splitWhitespace:
+        var folder = word.strip(leading = false, chars = {'/'})
+        folder.removePrefix("./")
+        if folder == "contrib/devcontainer":
+          return true
+  false
+
 block aptPackages:
   let cases = [
     ("sudo apt-get -y install libjpeg-dev", @["libjpeg-dev"]),
@@ -73,6 +97,25 @@ block aptPackages:
     let packages = command.installed
     if packages != expected:
       failures.add(command & " returned " & $packages & ", expected " & $expected)
+  doAssert failures.len == 0, "\n" & failures.join("\n")
+
+block dockerBuild:
+  let cases = [
+    ("      - run: docker build -t nimjpegio-dev contrib/devcontainer", true),
+    ("      - run: docker build ./contrib/devcontainer", true),
+    ("      - run: docker build contrib/devcontainer/", true),
+    ("      - run: docker build contrib/devcontainer -t nimjpegio-dev", true),
+    ("run: |\n  docker build -t nimjpegio-dev contrib/devcontainer\n  echo done", true),
+    ("      # - run: docker build -t nimjpegio-dev contrib/devcontainer", false),
+    ("      - run: docker build -t nimjpegio-dev contrib/devcontainer-old", false),
+    ("      - run: docker build -t nimjpegio-dev other/devcontainer", false),
+    ("      - run: ls contrib/devcontainer && docker build -t nimjpegio-dev .", false),
+  ]
+  var failures: seq[string]
+  for (workflow, expected) in cases:
+    let built = workflow.buildsFolder
+    if built != expected:
+      failures.add(workflow & " returned " & $built & ", expected " & $expected)
   doAssert failures.len == 0, "\n" & failures.join("\n")
 
 proc main() =
@@ -116,15 +159,7 @@ proc main() =
   doAssert "contrib/devcontainer/README.md" in page(root / "README.md"),
     "README.md does not link to contrib/devcontainer/README.md"
 
-  # The workflow puts the Docker build in a single-line run step.
-  var built = false
-  for line in ci.splitLines:
-    let step = line.split('#', maxsplit = 1)[0].strip
-    if (
-      step.startsWith("- run: docker build ") or step.startsWith("run: docker build ")
-    ) and step.endsWith(" contrib/devcontainer"):
-      built = true
-      break
-  doAssert built, "no job of ci.yml runs `docker build` on contrib/devcontainer"
+  doAssert ci.buildsFolder,
+    "no job of ci.yml runs `docker build` on contrib/devcontainer"
 
 main()
