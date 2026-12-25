@@ -445,9 +445,12 @@ proc decodeJpeg*(
   ## marker information at the first scan header, including density and EXIF
   ## orientation. The decoder writes the pixels in the stored orientation.
   ## Apply `orientPixels` to turn them for display.
+  ## `data` and `dst` may overlap. The result is the same, but the decode then needs
+  ## working memory for the whole picture. Otherwise a sequential picture whose first
+  ## scan holds every component needs it for one or two rows of MCUs only.
   ## `dec` retains its workspace between calls and allocates when a decode
-  ## needs more capacity, for example for a larger picture or for progressive
-  ## coefficients even when the picture size is unchanged.
+  ## needs more capacity, for example for a wider picture, for one of several scans or
+  ## for progressive coefficients, even when the picture size is unchanged.
   decodeImpl(dec, data, tables, dst, opts)
 
 proc decodeJpeg*(

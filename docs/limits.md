@@ -167,8 +167,15 @@ only where a block uses that symbol.
 | `maxSourceBlocks` | 2^22 | Padded source blocks at a reduced scale |
 | `maxScans` | 500 | Progressive scans |
 
-At full size, the component planes may use up to twice `maxSamples` bytes plus
-4 MiB. Reduced decodes allocate planes at the chosen scale with whole-MCU padding.
+A sequential picture whose first scan holds every component is decoded
+with one row of MCUs in memory, or two where `fancy` enlarges its chroma up and down. Beside
+the input and the pixels, a 4:2:0 picture 6000 pixels wide then takes less than 0.5 MiB,
+whatever its height. The limits count the whole picture all the same.
+
+Progressive pictures, sequential ones of several scans, and a decode whose input and output
+share memory hold the component planes of the whole picture. At full size these may use up
+to twice `maxSamples` bytes plus 4 MiB. Reduced decodes allocate planes at the chosen scale
+with whole-MCU padding.
 Progressive decodes also need 128 bytes per padded source block at every scale.
 At reduced scales that store is capped at four times `maxSamples` bytes plus 8 MiB.
 

@@ -123,8 +123,10 @@
 ## in debug and release builds; only `-d:danger` leaves it unchecked.
 ##
 ## The pixels take `outputSize(info, opts)` bytes, the padding of a `stride` included.
-## At full size, the component
-## planes may use up to twice `maxSamples` bytes plus 4 MiB. Reduced decodes size
+## A sequential picture whose first scan holds every component is decoded with one or two
+## rows of MCUs in memory. Every other picture, and one decoded over its own input, needs
+## the component planes of the whole picture. At full size these may use up to twice
+## `maxSamples` bytes plus 4 MiB. Reduced decodes size
 ## the component planes at the selected scale, with whole-MCU padding.
 ## Progressive decoding also needs 128 bytes per padded source block. At reduced
 ## scales that store is capped at four times `maxSamples` bytes plus 8 MiB.
