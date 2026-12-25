@@ -123,7 +123,8 @@ or is missing, and `status` is the first fault.
 
 - A sequential scan goes on after a bad code, as libjpeg does, and shows what it then
   decodes: often the rest of the picture, in wrong colours or out of place. These MCUs
-  are guesses. They do not count in `mcus`.
+  are guesses. They do not count in `mcus`. With `JpegOptions.fillGuesses` they are not
+  shown: each is treated as missing.
 - An MCU that the data does not reach, or in which it ends, is missing. It holds
   `JpegOptions.fill`.
 - A progressive scan stops at a bad code. The scans before it show the picture already;
@@ -143,10 +144,11 @@ or is missing, and `status` is the first fault.
   progressive picture their DC is enough. Damage in the other scans costs detail and no
   MCU, but the scans that refine a lost block can give it wrong detail.
 
-Nothing in the result tells the good MCUs from the guesses: there is only the count.
-With `joRgba` or `joBgra` you can tell filled pixels by their alpha, as long as
-`fillAlpha` is not 255. It is 0 by default, and all other pixels have 255, guesses too.
-Without alpha there is only the fill value, which decoded samples can equal.
+Set `fillGuesses` if a guess must never be shown as part of the picture; `status` and
+`mcus` are the same with and without it. With `joRgba` or `joBgra` you can then tell the
+good MCUs by their alpha: they have 255 and all others `fillAlpha`, 0 by default.
+Without `fillGuesses`, guesses have alpha 255 too, and only the count tells that there are
+some. Without alpha there is only the fill value, which decoded samples can equal.
 
 An MCU counts as good when it decoded without a fault. Damage that still makes
 valid codes gives wrong samples, and restart markers can put good data in the wrong

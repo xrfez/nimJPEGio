@@ -19,8 +19,15 @@
 ## data ends taken for a guess ("cut: picture differs"); the decode not ending with the last
 ## block ("read on behind a whole picture").
 ## Run it also with `-d:jpegChecked` and `-d:danger`.
+##
+## With `fillGuesses` the picture is the one of a stream that ends each interval before its
+## first fault, so that the guesses are missing there. Seen to fail: the setting ignored,
+## `leftOut` not filled and not looked for by `judgeMcuRow` ("guesses not left out"), and
+## `leftOut` taken by the chroma filter (the same in 4:2:0 with smooth enlarging).
+## A count or status that follows the setting fails too ("jsDamaged 20"), and so does a
+## guess marked `missing` or a scan skipped for it ("read on behind a whole picture").
 
-import std/[assertions, importutils, sequtils]
+import std/[assertions, importutils, os, sequtils]
 import nimJPEGio
 import nimJPEGio/[decoderstate, huffcode]
 import nimJPEGio/decoder {.all.}
@@ -222,16 +229,22 @@ proc initUnits(
     result.add unit
 
 func body(
-    s: Source, units: openArray[Unit], mended: bool, tail: Bits = @[]
+    s: Source,
+    units: openArray[Unit],
+    mended: bool,
+    tail: Bits = @[],
+    drop: seq[bool] = @[],
 ): seq[byte] =
-  ## The entropy-coded data of `units`, with the bits `tail` behind the last.
+  ## The entropy-coded data of `units`, with the bits `tail` behind the last. A unit that
+  ## `drop` names is left out; the restart markers stay.
   var bits: Bits = @[]
   for u, unit in units:
     if s.interval > 0 and u > 0 and u mod s.interval == 0:
       result.add packed(bits) & marker(0xD0 + ((u div s.interval - 1) and 7))
       bits.setLen(0)
-    for b in unit:
-      bits.add(if mended or b.wrong.len == 0: b.plain else: b.wrong)
+    if u >= drop.len or not drop[u]:
+      for b in unit:
+        bits.add(if mended or b.wrong.len == 0: b.plain else: b.wrong)
   bits.add tail
   result.add packed(bits)
 
@@ -286,15 +299,24 @@ proc nothingMissing(s: Source, data: seq[byte], note: string) =
     note & ": a row counts as missing"
   doAssert not whole.eoi, note & ": read on behind a whole picture"
 
-func goodMcus(s: Source, scan: int, faults: openArray[int]): int =
-  ## The MCUs without a block between a fault and the next marker.
-  var good = newSeqWith(Mcus, true)
+func lostUnits(s: Source, scan: int, faults: openArray[int]): seq[bool] =
+  ## The units of a scan from a fault to the next marker.
+  result = newSeq[bool](s.units(scan))
   for at in faults:
     var u = at
     while u < s.units(scan) and (u == at or s.interval == 0 or u mod s.interval != 0):
-      good[s.pictureMcu(scan, u)] = false
+      result[u] = true
       inc u
-  good.count(true)
+
+func goodMap(s: Source, scan: int, faults: openArray[int]): seq[bool] =
+  ## Which MCUs of the picture have no lost unit.
+  result = newSeqWith(Mcus, true)
+  for u, lost in s.lostUnits(scan, faults):
+    if lost:
+      result[s.pictureMcu(scan, u)] = false
+
+func goodMcus(s: Source, scan: int, faults: openArray[int]): int =
+  s.goodMap(scan, faults).count(true)
 
 proc goesOn(s: Source, rng: var Lcg) =
   ## Each fault in each scan: in the first unit, in the middle, in the last, and several.
@@ -356,13 +378,139 @@ proc dataEnds(s: Source, rng: var Lcg) =
       doAssert r.status == jsDamaged and r.mcus == stop,
         note & ", ends in the code: " & $r.status & " " & $r.mcus
 
+proc byRows(data: openArray[byte], opts: JpegOptions, size: int): seq[byte] =
+  ## The picture read in batches of three rows.
+  var rows: JpegRows
+  let started = startRows(rows, data, opts)
+  doAssert started.status == jsOk, $started.status
+  let row =
+    outputSize(started.info, opts) div
+    ((started.info.height + (1 shl ord(opts.scale)) - 1) shr ord(opts.scale))
+  var batch = newSeq[byte](3 * row)
+  while true:
+    let r = nextRows(rows, data, batch)
+    if r.written == 0:
+      break
+    result.add batch[0 ..< r.written]
+  doAssert result.len == size
+
+proc checkPixels(
+    s: Source, good: seq[bool], shown, left: seq[byte], opts: JpegOptions, note: string
+) =
+  ## The MCUs that are not good hold the fill, and the good ones away from them have the
+  ## pixels they have with the guesses shown.
+  let chans =
+    case opts.output
+    of joRgba, joBgra:
+      4
+    of joStored:
+      (if s.layout == grey: 1 else: 3)
+    else:
+      3
+  let cut = 1 shl ord(opts.scale)
+  let mcu = 8 * s.lumaBlocks div cut
+  let (w, h) = (Cols * mcu, Rows * mcu)
+  doAssert left.len == w * h * chans, note
+  for y in 0 ..< h:
+    for x in 0 ..< w:
+      let at = (y * w + x) * chans
+      let pixel = left[at ..< at + chans]
+      let (mx, my) = (x div mcu, y div mcu)
+      var far = true
+      for ny in max(my - 1, 0) .. min(my + 1, Rows - 1):
+        for nx in max(mx - 1, 0) .. min(mx + 1, Cols - 1):
+          far = far and good[ny * Cols + nx]
+      if not good[my * Cols + mx]:
+        for j, v in pixel:
+          let want = if j == 3: opts.fillAlpha else: opts.fill
+          doAssert v == want, note & ": not filled at " & $x & "," & $y
+      else:
+        doAssert chans < 4 or pixel[3] == 255, note & ": good MCU not opaque"
+        if far:
+          doAssert pixel == shown[at ..< at + chans], note & ": good MCU differs"
+
+proc checkLeftOut(s: Source, faulty, cut: seq[byte], good: seq[bool], note: string) =
+  ## With `fillGuesses`, `faulty` gives the picture of `cut`, at once and by rows.
+  let (tabs, rest) = splitTables(faulty)
+  var tables: JpegTables
+  doAssert readJpegTables(tabs, tables) == jsOk
+  for scale in JpegScale:
+    for fancy in [false, true]:
+      for output in [joRgb, joRgba, joBgra, joStored]:
+        var opts = JpegOptions(output: output, scale: scale, fancy: fancy, fill: Fill)
+        let where = note & ", " & $scale & " " & $output & " fancy " & $fancy
+        let size = outputSize(peekJpeg(faulty).info, opts)
+        let (shownResult, shown) = decode(faulty, opts, size)
+        let (_, want) = decode(cut, opts, size)
+        opts.fillGuesses = true
+        let (r, left) = decode(faulty, opts, size)
+        doAssert r.status == shownResult.status and r.mcus == shownResult.mcus,
+          where & ": " & $r.status & " " & $r.mcus
+        doAssert left == want, where & ": guesses not left out"
+        s.checkPixels(good, shown, left, opts, where)
+        doAssert byRows(faulty, opts, size) == want, where & ": by rows differs"
+        let (_, shared) = decode(rest, opts, size, tables, useTables = true)
+        doAssert shared == want, where & ": with shared tables differs"
+        doAssert decodeJpeg(faulty, opts).pixels == want, where & ": JpegPicture"
+  var whole: JpegDecoder
+  let opts = JpegOptions(fill: Fill, fillGuesses: true)
+  var pixels = newSeq[byte](outputSize(peekJpeg(faulty).info, opts))
+  discard decodeImpl(whole, faulty, JpegTables(), pixels, opts, wholeStore = true)
+  doAssert pixels == decode(cut, opts, pixels.len)[1], note & ": whole store differs"
+  doAssert not whole.eoi, note & ": read on behind a whole picture"
+  let path = getTempDir() / "tjpegbadcode.jpg"
+  writeFile(path, faulty)
+  doAssert readJpeg(path, opts).pixels == pixels, note & ": readJpeg differs"
+  removeFile(path)
+
+proc leavesOut(s: Source, rng: var Lcg) =
+  for scan in 0 ..< s.scans.len:
+    for faults in [@[9], @[2, 4, 15]]:
+      var wrong, short: seq[seq[byte]] = @[]
+      for i in 0 ..< s.scans.len:
+        let here =
+          if i == scan:
+            faults
+          else:
+            @[]
+        let units = initUnits(s, i, here, acCode, rng)
+        wrong.add s.body(units, mended = false)
+        short.add s.body(units, mended = true, drop = s.lostUnits(i, here))
+      let note =
+        $s.layout & " interval " & $s.interval & ", left out at " & $faults & " of scan " &
+        $scan
+      s.checkLeftOut(s.stream(wrong), s.stream(short), s.goodMap(scan, faults), note)
+
+proc sameEitherWay() =
+  ## A file without damage and a progressive one, sound or damaged, have no guesses.
+  var streams: seq[seq[byte]] = @[]
+  for name in ["grey_1x1_q75", "ycc420_17x33_q75", "progressive_420_7x5"]:
+    streams.add fixture(name)
+  let progressive = fixture("progressive_420_7x5")
+  streams.add progressive[0 ..< progressive.len - 20]
+  for at in countdown(progressive.len - 3, progressive.len - 30, 3):
+    streams.add patched(progressive, at, 0xFE)
+  var damaged = 0
+  for i, data in streams:
+    if peekJpeg(data).status == jsOk:
+      var opts = JpegOptions(output: joRgba, fill: Fill, fillAlpha: FillAlpha)
+      let (shown, want) = decodeFull(data, opts)
+      opts.fillGuesses = true
+      let (r, got) = decodeFull(data, opts)
+      doAssert r.status == shown.status and r.mcus == shown.mcus and got == want,
+        "stream " & $i & " differs with fillGuesses"
+      damaged += ord(r.status != jsOk)
+  doAssert damaged > 0, "no damaged progressive stream"
+
 proc main*() =
+  sameEitherWay()
   var rng = Lcg(s: 25)
   for layout in Layout:
     for interval in [0, Interval]:
       let s = initSource(layout, interval)
       goesOn(s, rng)
       dataEnds(s, rng)
+      leavesOut(s, rng)
 
 when isMainModule:
   main()

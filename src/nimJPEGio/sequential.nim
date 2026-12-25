@@ -56,8 +56,9 @@ proc decodeMcu(
   ## Decodes MCU `m` of `row`, which the store holds, into the component planes and marks
   ## its blocks. If the data ends inside it, the blocks stay missing, as they were, though
   ## the planes may hold samples of them. Behind a bad code everything up to the next
-  ## restart marker is a guess. The reader has the fault. `coef` is all zeros before and
-  ## after.
+  ## restart marker is a guess, marked `leftOut` if `opts.fillGuesses` asks for that. The
+  ## result is `guess` then too, so the scan is read the same way. The reader has the
+  ## fault. `coef` is all zeros before and after.
   for si in 0 ..< scan.sel.ns:
     let ci = scan.sel.sc[si]
     let at = mcuBlocks(d, scan.sel, row, si, m)
@@ -84,7 +85,8 @@ proc decodeMcu(
     result = missing
   else:
     result = if r.fault == jsOk: good else: guess
-    markMcu(d, scan.sel, row, m, result) # only once the whole MCU decoded
+    let state = if result == guess and d.opts.fillGuesses: leftOut else: result
+    markMcu(d, scan.sel, row, m, state) # only once the whole MCU decoded
 
 proc startScan*(d: var JpegDecoder, scan: SequentialScan): ScanCursor =
   ## Marks the accepted scan's components as sent and stands before its first MCU.

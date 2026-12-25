@@ -5,6 +5,7 @@ import ./[layout, types]
 type
   BlockState* = enum ## What a block or an MCU holds, the worse state first.
     missing ## no samples: it is filled
+    leftOut ## a guess that `fillGuesses` leaves out: filled like `missing`
     guess ## samples decoded behind a fault: they are shown and do not count
     good ## samples decoded without a fault
 

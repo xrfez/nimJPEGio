@@ -451,8 +451,10 @@ proc decodeJpeg*(
   ## from there on. Both go on at the next restart marker, so missing MCUs can lie
   ## anywhere. The scans behind a damaged one are read too, up to a header that is refused.
   ##
-  ## Nothing in the result tells the good MCUs from the guesses. There is only the
-  ## count. Both have alpha 255 in RGBA and BGRA, and their samples can equal the fill.
+  ## With `opts.fillGuesses` a guess is filled like a missing MCU, so in RGBA and BGRA
+  ## an alpha other than 255 in `opts.fillAlpha` tells the good MCUs from the rest.
+  ## Without it nothing in the result tells the good MCUs from the guesses: there is only
+  ## the count, and both have alpha 255. Samples of either can equal the fill.
   ## Good means decoded without a fault. Damage that still makes valid codes gives
   ## wrong samples, and a damaged or missing restart marker can put good data in
   ## the wrong place: both count as good. Data left over at the end of a scan or a

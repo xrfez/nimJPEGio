@@ -12,6 +12,12 @@
   `else` no longer compiles. Add an `else`, or a branch for the new value. An array indexed
   by it needs one more entry.
 
+### Reading and writing
+
+- `JpegOptions.fillGuesses`, off by default, leaves out the guesses that a damaged
+  sequential scan would show: those MCUs hold `fill` and `fillAlpha`. `status` and `mcus`
+  do not change. See [partial pictures](docs/limits.md#partial-pictures).
+
 ## 0.6.0 (2026-12-25)
 
 ### Change your code

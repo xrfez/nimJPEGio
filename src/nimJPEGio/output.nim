@@ -164,7 +164,7 @@ proc judgeMcuRow*(d: var JpegDecoder, mcuRow: int): int =
     var valid = true
     for i in mcus:
       case d.mcuStates[i]
-      of missing:
+      of missing, leftOut:
         valid = false
       of guess:
         discard
@@ -273,7 +273,7 @@ proc fillMissingMcus(
 ) =
   let alpha = opts.output in {joRgba, joBgra}
   for mx, state in mcus:
-    if state == missing:
+    if state < guess:
       let x0 = mx * mcuW
       let x1 = min(w, x0 + mcuW)
       if x0 < x1 and offset + x1 * chans <= dst.len:
