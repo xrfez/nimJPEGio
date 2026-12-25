@@ -10,6 +10,8 @@
 ## Ending each prefix at size instead of size - 1 failed with an IndexDefect.
 ## Seen to fail: the draw of `JpegOutput` put back to the first five values (`joBgr` and
 ## `joBgra` never decoded to pixels), by the output check at the end.
+## That check covers the draw in this file, not `optionsOf` in tests/utils/jpegprobe.nim,
+## which the libFuzzer target uses.
 
 import nimJPEGio
 
@@ -20,7 +22,7 @@ static:
   doAssert not compiles(default(JpegDecoder).planes)
   doAssert not compiles(default(JpegTables).quant)
 
-import std/[algorithm, assertions, os]
+import std/[algorithm, assertions, os, sequtils]
 import utils/[jpegprobe, jpegwrite]
 
 const
@@ -146,6 +148,16 @@ proc mutate(r: var Lcg, pool: seq[seq[byte]], src: seq[byte]): seq[byte] =
     for _ in 0 .. r.next 2:
       result[r.next(min(n, 200))] = byte(r.next 256)
 
+proc drawStream(
+    r: var Lcg, pool, fourComps: seq[seq[byte]], output: JpegOutput
+): seq[byte] =
+  ## A stream of the pool, often damaged. Only four components decode to `joCmyk`, and
+  ## few streams have them: half of its draws take one, the rest keep refusals covered.
+  if output == joCmyk and r.next(2) == 0:
+    result = mutate(r, pool, fourComps[r.next fourComps.len])
+  else:
+    result = mutate(r, pool, pool[r.next pool.len])
+
 proc splitTables(d: openArray[byte]): (seq[byte], seq[byte], bool) =
   ## A stream as its tables and the rest (false when it is not made of whole segments).
   var tabs = @[byte 0xFF, 0xD8]
@@ -170,6 +182,7 @@ proc main*() =
   var r = Lcg(s: uint64(Seed) * 0x9E3779B97F4A7C15'u64)
   let pool = poolOf(r)
   doAssert pool.len > 150
+  let fourComps = pool.filterIt(peekJpeg(it).info.components == 4)
   exercise([])
   for name in [
     "grey_1x1_q75", "ycc420_17x33_q75", "progressive_420_7x5", "cmyk_17x9_q50"
@@ -183,10 +196,11 @@ proc main*() =
   var good, partial, refused, ofTwo = 0
   var outputs: set[JpegOutput]
   for i in 0 ..< Count:
-    let data = mutate(r, pool, pool[r.next pool.len])
+    let output = JpegOutput(r.next(ord(high(JpegOutput)) + 1))
+    let data = drawStream(r, pool, fourComps, output)
     exercise(data)
     let opts = JpegOptions(
-      output: JpegOutput(r.next(ord(high(JpegOutput)) + 1)),
+      output: output,
       colour: JpegColour(
         if r.next(8) == 0:
           r.next(6)
