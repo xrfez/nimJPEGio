@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Write rows stored bottom-up, as in most Windows bitmaps, with
+  `JpegEncodeOptions.bottomUp`. It works with every layout and `stride`. The calls that
+  take a `JpegPicture` ignore it, as they do `stride`.
+
 ## 0.5.0 (2026-12-25)
 
 ### Change your code

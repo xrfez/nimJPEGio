@@ -18,7 +18,8 @@
 ## Growing dst before reading its pixel view can leave the output unchanged and needs
 ## AddressSanitizer to detect the stale read.
 ## Seen to fail: the draw of `JpegLayout` put back to the first five values (`jlBgra` never
-## encoded), by the layout check at the end.
+## encoded), by the layout check at the end; `bottomUp` never drawn, by the row order
+## check; and rows read from the top whatever `bottomUp` says, by the packed rows.
 
 import std/[assertions, random]
 import utils/encodeprobe
@@ -35,7 +36,7 @@ proc main*() =
     seen: array[JpegStatus, int]
     colours: set[JpegColour]
     layouts: set[JpegLayout]
-    scanModes: set[bool]
+    scanModes, rowOrders: set[bool]
   discard probe([])
   for i in 0 ..< Count:
     var data = newSeq[byte](r.rand(MaxInput))
@@ -47,12 +48,14 @@ proc main*() =
       colours.incl outcome.colour
       layouts.incl outcome.layout
       scanModes.incl outcome.progressive
+      rowOrders.incl outcome.bottomUp
   doAssert seen[jsOk] > Count div 3, "too few successes: " & $seen[jsOk]
   for status in [jsBadSize, jsTooLarge, jsBufferSize, jsBadColour]:
     doAssert seen[status] > Count div 100, "too few of " & $status
   doAssert {jcRgb, jcCmyk, jcYcck} <= colours,
     "missing stored RGB, CMYK or YCCK coverage"
   doAssert scanModes == {false, true}, "missing baseline or progressive coverage"
+  doAssert rowOrders == {false, true}, "missing top-down or bottom-up rows"
   for layout in JpegLayout:
     doAssert layout in layouts, "no successful encode with " & $layout
 

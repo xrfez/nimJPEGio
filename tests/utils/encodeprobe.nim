@@ -112,6 +112,7 @@ proc options(input: var Input, width: int): JpegEncodeOptions =
     subsampling: subsampling,
     huffman: JpegHuffman(huffman mod 2),
     progressive: (huffman and 2) != 0,
+    bottomUp: (huffman and 4) != 0,
     restartInterval: input.number(),
     sharedTables: input.next() mod 2 == 1,
     inverted: JpegInverted(input.next() mod 3),
@@ -272,13 +273,14 @@ proc checkFrame(info: JpegInfo, c: Case, model: JpegColour, shared: bool) =
   doAssert info.inverted == (four and adobe), "unexpected inversion flag"
 
 func packedRows(c: Case): seq[byte] =
-  ## The picture's rows laid end to end, the gaps of a wider stride left out.
+  ## The picture's rows laid end to end from the top, the gaps of a wider stride
+  ## left out.
   let
     row = rowBytes(c.width, c.opts.layout)
     step = if c.opts.stride == 0: row else: c.opts.stride
   result = newSeq[byte](row * c.height)
   for y in 0 ..< c.height:
-    let start = y * step
+    let start = (if c.opts.bottomUp: c.height - 1 - y else: y) * step
     result[y * row ..< (y + 1) * row] = c.pixels.toOpenArray(start, start + row - 1)
 
 proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]): JpegColour =
@@ -347,10 +349,11 @@ proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]): Jpeg
     "jhOptimised is longer than jhStandard"
   var tight = c
   tight.opts.stride = 0
+  tight.opts.bottomUp = false
   tight.pixels = packedRows(c)
   let packed = encode(enc, tight, tight.opts)
   doAssert packed.status == jsOk, "packed rows refused: " & $packed.status
-  doAssert packed.appended(c.before) == output, "stride is not honoured"
+  doAssert packed.appended(c.before) == output, "stride or row order is not honoured"
 
 proc checkTables(c: Case) =
   var written = Written(dst: c.before)
@@ -364,11 +367,14 @@ proc checkTables(c: Case) =
 
 proc probe*(
     data: openArray[byte]
-): tuple[status: JpegStatus, layout: JpegLayout, colour: JpegColour, progressive: bool] {.
-    raises: []
-.} =
-  ## Check the calls in `data` and return the encode status, the input layout and
-  ## the stored model.
+): tuple[
+  status: JpegStatus,
+  layout: JpegLayout,
+  colour: JpegColour,
+  progressive, bottomUp: bool,
+] {.raises: [].} =
+  ## Check the calls in `data` and return the encode status, the input layout, the
+  ## stored model, the scan mode and the row order.
   var input = Input(data: @data)
   # The reused encoder first does another encode from the same input, so that
   # it carries state and a finding still replays from its file.
@@ -394,6 +400,7 @@ proc probe*(
     result.colour = checkPictures(enc, c, output)
     result.layout = c.opts.layout
     result.progressive = c.opts.progressive
+    result.bottomUp = c.opts.bottomUp
   else:
     doAssert reused.status in expected,
       "refused with " & $reused.status & ", faults " & $expected

@@ -66,3 +66,7 @@ type
       ## or `addComment`, or copy them with `copySegments`. Malformed segments,
       ## JFIF and Adobe are refused.
       ## `sharedTables` requires an empty sequence.
+    bottomUp*: bool = false
+      ## The first row in the buffer is the bottom row of the picture, as in most
+      ## Windows bitmaps. Works with every layout and `stride`. The calls that
+      ## take a `JpegPicture` ignore it, as its rows run from the top down

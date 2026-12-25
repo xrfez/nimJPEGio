@@ -1,9 +1,9 @@
 ## Checks `encodeJpeg` and `writeJpeg` of a `JpegPicture` against the calls for
 ## a buffer of pixels, and by reading what they write.
 ## Seen to fail with each of these alone: the refusal of two to four stored
-## components, the check of channels against `output`, `stride` not reset, the
-## layout check's status overwritten by the encoder's, no flip for inverted
-## samples, and a file written after a refusal.
+## components, the check of channels against `output`, `stride` not reset,
+## `bottomUp` not reset, the layout check's status overwritten by the encoder's, no
+## flip for inverted samples, and a file written after a refusal.
 ## The ink checks failed when the source marker supplied the pixel convention,
 ## the `joCmyk` check was removed, the encoder flipped unconditionally, or
 ## `upright` dropped the convention.
@@ -45,8 +45,10 @@ proc checkLongCall(picture: JpegPicture, dir, label: string) =
       doAssert encodeJpeg(
         picture.inkPixels, picture.width, picture.height, expected, opts
       ) == jsOk, label
-      # A layout and a stride that contradict the picture are not looked at.
-      let short = JpegEncodeOptions(quality: quality, layout: jlCmyk, stride: 100_000)
+      # A layout, stride and row order that contradict the picture are not looked at.
+      let short = JpegEncodeOptions(
+        quality: quality, layout: jlCmyk, stride: 100_000, bottomUp: true
+      )
       doAssert encodeJpeg(picture, got, short) == jsOk, label
       doAssert writeJpeg(path, picture, short) == jsOk, label
     doAssert got == expected, label & " differs from the long call"

@@ -242,7 +242,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegpicwrite.nim` checks writing a `JpegPicture` against the calls for a buffer,
   by reading it again, and what is refused.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
-  chroma rounding and untouched outputs on short buffers.
+  chroma rounding and untouched outputs on short buffers. It also checks that rows stored
+  bottom-up give the file of the same rows turned by hand.
 - `tests/tjpegcolour.nim` checks the kernel that turns YCbCr rows into RGB against the JFIF
   equations, for every Y, Cb and Cr in an optimised build and for a subset in a debug build.
 - `tests/tjpegfdct.nim` checks the twelve weights, the forward DCT against cosine sums,
@@ -276,7 +277,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegencfuzz.nim` runs generated writer calls through the probe in
   `tests/utils/encodeprobe.nim`, which the libFuzzer target `tests/fuzz/fencode.nim` shares:
   refusals and their statuses, round trips, encoder reuse, pixels viewing the output,
-  Huffman choices and shared tables.
+  Huffman choices, shared tables and rows stored bottom-up.
 - `tests/tpages.nim` checks page links, index reachability, README length, status coverage and
   the generated API reference. It compiles and runs the Markdown examples.
 - `tools/apidoc.nim` generates the [API reference](api.md) from public doc comments.

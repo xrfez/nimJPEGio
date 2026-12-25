@@ -9,8 +9,13 @@
 ## In the RGB to YCbCr conversion, changed each weight and each rounding constant
 ## by one, swapped a difference, converted one sample too few and one too many, read
 ## alpha as blue, and left out the complement of CMY and the conversion of YCCK.
+## For rows stored bottom-up, ignored the option (in every call, in the one with a
+## caller's tables and in `writeJpeg` alone), turned the rows from `height` instead of
+## `height - 1`, turned them inside each MCU row only, began padded rows one byte late,
+## and allowed a buffer one byte short, with a stride and without.
 
-import std/[algorithm, assertions, random]
+import std/[algorithm, assertions, os, random, tempfiles]
+import nimJPEGio
 import nimJPEGio/[input, downsampling]
 
 const Guard = 173'u8
@@ -231,3 +236,121 @@ block invalid:
     h2v1(src, a, bad)
     h2v2(src, src, a, bad)
     doAssert a == intact, "invalid filter count"
+
+type Rows = object ## One picture, its rows stored both ways.
+  width, height, stride: int
+  topDown: seq[byte] ## tightly packed
+  bottomUp: seq[byte] ## `stride` apart, the last row in memory without its padding
+
+func channels(layout: JpegLayout): int =
+  case layout
+  of jlGrey: 1
+  of jlRgb, jlBgr: 3
+  of jlRgba, jlCmyk, jlBgra: 4
+
+proc storedRows(
+    width, height, padding: int, layout: JpegLayout, sentinel: byte, seed: int
+): Rows =
+  ## Random pixels, with `sentinel` in the bytes between the rows.
+  var rng = initRand(seed)
+  let rowBytes = width * layout.channels
+  result = Rows(width: width, height: height, stride: rowBytes + padding)
+  result.topDown = newSeq[byte](rowBytes * height)
+  for sample in result.topDown.mitems:
+    sample = byte(rng.rand(255))
+  result.bottomUp = newSeq[byte](result.stride * (height - 1) + rowBytes)
+  result.bottomUp.fill(sentinel)
+  for y in 0 ..< height:
+    let start = (height - 1 - y) * result.stride
+    for x in 0 ..< rowBytes:
+      result.bottomUp[start + x] = result.topDown[y * rowBytes + x]
+
+proc callerTables(opts: JpegEncodeOptions): JpegTables =
+  var stream: seq[byte] = @[]
+  doAssert writeJpegTables(opts, stream) == jsOk
+  doAssert readJpegTables(stream, result) == jsOk
+
+proc checkCalls(rows: Rows, plain, turned: JpegEncodeOptions, label: string) =
+  ## Every call that encodes a buffer to memory gives the file of the turned rows.
+  let tables = callerTables(plain)
+  var
+    enc: JpegEncoder
+    expected, got, reused, tile, turnedTile: seq[byte] = @[]
+  doAssert encodeJpeg(rows.topDown, rows.width, rows.height, expected, plain) == jsOk,
+    label
+  doAssert encodeJpeg(rows.bottomUp, rows.width, rows.height, got, turned) == jsOk,
+    label
+  doAssert got == expected, label & " differs from the rows turned by hand"
+  doAssert encodeJpeg(enc, rows.bottomUp, rows.width, rows.height, reused, turned) ==
+    jsOk, label
+  doAssert reused == expected, label & " with an encoder"
+  doAssert encodeJpeg(enc, rows.topDown, rows.width, rows.height, tables, tile, plain) ==
+    jsOk, label
+  doAssert encodeJpeg(
+    enc, rows.bottomUp, rows.width, rows.height, tables, turnedTile, turned
+  ) == jsOk, label
+  doAssert turnedTile == tile, label & " with a caller's tables"
+
+proc checkShort(rows: Rows, opts: JpegEncodeOptions, label: string) =
+  ## One byte less than the rows need is refused and `dst` stays as it was.
+  let tables = callerTables(opts)
+  var
+    enc: JpegEncoder
+    dst = @[Guard]
+  template short(): untyped =
+    rows.bottomUp.toOpenArray(0, rows.bottomUp.high - 1)
+
+  doAssert encodeJpeg(short, rows.width, rows.height, dst, opts) == jsBufferSize,
+    label & " one byte short"
+  doAssert encodeJpeg(enc, short, rows.width, rows.height, tables, dst, opts) ==
+    jsBufferSize, label & " one byte short with a caller's tables"
+  doAssert dst == @[Guard], label & " changed dst"
+
+func models(layout: JpegLayout): seq[JpegColour] =
+  case layout
+  of jlGrey:
+    @[jcGrey]
+  of jlCmyk:
+    @[jcCmyk, jcYcck]
+  else:
+    @[jcYCbCr, jcRgb]
+
+block bottomUpRows:
+  # Sides below, at and beyond one MCU, none but 16 a multiple of it.
+  for layout in JpegLayout:
+    for (width, height) in [(1, 1), (5, 3), (17, 16), (19, 35)]:
+      # Without a stride, with the exact one and padded with either sentinel.
+      for (padding, sentinel) in [(-1, 0'u8), (0, 0'u8), (5, 0'u8), (5, 255'u8)]:
+        let rows = storedRows(width, height, max(padding, 0), layout, sentinel, 91)
+        for colour in layout.models:
+          for subsampling in JpegSubsampling:
+            for progressive in [false, true]:
+              let plain = JpegEncodeOptions(
+                layout: layout,
+                colour: colour,
+                subsampling: subsampling,
+                progressive: progressive,
+              )
+              var turned = plain
+              turned.stride = if padding < 0: 0 else: rows.stride
+              turned.bottomUp = true
+              let label =
+                "bottom-up " & $layout & " " & $colour & " " & $subsampling & " " &
+                $width & "x" & $height & " padding " & $padding & " progressive " &
+                $progressive
+              checkCalls(rows, plain, turned, label)
+              checkShort(rows, turned, label)
+
+block bottomUpFile:
+  let
+    dir = createTempDir("tjpegrows", "")
+    path = dir / "rows.jpg"
+    rows = storedRows(19, 21, 3, jlBgr, Guard, 92)
+    plain = JpegEncodeOptions(layout: jlBgr)
+    turned = JpegEncodeOptions(layout: jlBgr, stride: rows.stride, bottomUp: true)
+  defer:
+    removeDir(dir)
+  var expected: seq[byte] = @[]
+  doAssert encodeJpeg(rows.topDown, rows.width, rows.height, expected, plain) == jsOk
+  doAssert writeJpeg(path, rows.bottomUp, rows.width, rows.height, turned) == jsOk
+  doAssert readFile(path) == cast[string](expected), "bottom-up file"
