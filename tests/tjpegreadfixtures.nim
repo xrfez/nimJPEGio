@@ -51,14 +51,173 @@ block optionDefaults:
   opts.output = joStored
   doAssert Stored == opts, "stored output keeps the other defaults"
 
+proc tablesAccumulate() =
+  # DQT and DHT in two streams read in turn into one object
+  let d = fixture("ycc444_17x33_q75")
+  var dqt = @[0xFF'u8, 0xD8]
+  var dht = @[0xFF'u8, 0xD8]
+  var last = 2
+  for (m, s, e) in segments(d):
+    if m == 0xDB:
+      dqt.add d[s ..< e]
+    elif m == 0xC4:
+      dht.add d[s ..< e]
+    last = e
+  dqt.add [0xFF'u8, 0xD9]
+  dht.add [0xFF'u8, 0xD9]
+  var t = JpegTables()
+  doAssert readJpegTables(dqt, t) == jsOk and readJpegTables(dht, t) == jsOk
+  let img = splitTables(d)[1]
+  let a = decode(img, Stored, 17 * 33 * 3, t, true)
+  let b = decode(d, Stored, 17 * 33 * 3)
+  doAssert a[0].ok and a[1] == b[1]
+  # This sequential fixture can use the standard Huffman tables with just DQT.
+  var half = JpegTables()
+  doAssert readJpegTables(dqt, half) == jsOk
+  doAssert decode(img, Stored, 17 * 33 * 3, half, true) == b
+
+proc tablesRefusals() =
+  var t = JpegTables()
+  doAssert readJpegTables([], t) == jsNotJpeg
+  doAssert readJpegTables([0xFF'u8, 0xD8], t) == jsOk
+  doAssert readJpegTables([0xFF'u8, 0xD8, 0xFF, 0xD9], t) == jsOk
+  # a frame header is not a tables stream
+  let d = fixture("grey_7x5_q75")
+  doAssert readJpegTables(d, t) == jsBadMarker
+  # over-subscribed: three codes of length 1
+  let over = [
+    0xFF'u8, 0xD8, 0xFF, 0xC4, 0, 22, 0x00, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 1, 2, 3, 0xFF, 0xD9,
+  ]
+  doAssert readJpegTables(over, t) == jsBadTable
+  # a sixteen-bit DQT with a precision of 2, and one with a table id of 4
+  var badq = @[0xFF'u8, 0xD8, 0xFF, 0xDB, 0, 67, 0x20]
+  for i in 0 ..< 64:
+    badq.add 1
+  badq.add [0xFF'u8, 0xD9]
+  doAssert readJpegTables(badq, t) == jsBadTable
+  badq[6] = 0x04
+  doAssert readJpegTables(badq, t) == jsBadTable
+  # cut inside a segment
+  let (tabs, _) = splitTables(fixture("ycc420_64x48_q75"))
+  for n in 0 ..< tabs.len - 2:
+    var u = JpegTables()
+    let s = readJpegTables(tabs.toOpenArray(0, n - 1), u)
+    doAssert s in {jsNotJpeg, jsTruncated, jsOk, jsBadMarker}, $n & " " & $s
+
+proc colourRule() =
+  # no JFIF: ids 1 2 3 are YCbCr, the letters R G B are RGB
+  let base = fixture("ycc444_7x5_q75")
+  let noJfif = dropSegment(base, 0xE0)
+  doAssert peekJpeg(noJfif).info.colour == jcYCbCr and not peekJpeg(noJfif).info.jfif
+  var letters = @noJfif
+  let sof = sofAt(letters)
+  letters[sof + 10] = byte('R')
+  letters[sof + 13] = byte('G')
+  letters[sof + 16] = byte('B')
+  doAssert peekJpeg(letters).info.colour == jcRgb
+  # Adobe transform 0 / 1 / 2 on three and four components
+  let rgbf = fixture("rgb_33x17_q90")
+  var ad = -1
+  for (m, s, e) in segments(rgbf):
+    if m == 0xEE:
+      ad = s + 4 + 11
+  doAssert ad > 0 and rgbf[ad] == 0
+  doAssert peekJpeg(rgbf).info.colour == jcRgb and peekJpeg(rgbf).info.adobe
+  doAssert peekJpeg(patched(rgbf, ad, 1)).info.colour == jcYCbCr
+  doAssert peekJpeg(patched(rgbf, ad, 1)).info.adobeTransform == 1
+  let cm = fixture("cmyk_17x9_q50")
+  var ad4 = -1
+  for (m, s, e) in segments(cm):
+    if m == 0xEE:
+      ad4 = s + 4 + 11
+  doAssert peekJpeg(cm).info.colour == jcCmyk and peekJpeg(cm).info.inverted
+  doAssert peekJpeg(patched(cm, ad4, 2)).info.colour == jcYcck
+  # four components without Adobe: CMYK, not inverted
+  let bare = dropSegment(cm, 0xEE)
+  doAssert peekJpeg(bare).info.colour == jcCmyk and not peekJpeg(bare).info.inverted
+  # inversion: the same stream with and without the Adobe segment converts differently,
+  # exactly by the flip
+  let (_, withAd) = decodeFull(cm, JpegOptions(output: joRgb))
+  let (_, noAd) = decodeFull(bare, JpegOptions(output: joRgb))
+  let (_, st) = decodeFull(cm, JpegOptions(output: joStored))
+  for i in 0 ..< 17 * 9:
+    let r0 = (int(st[4 * i]) * int(st[4 * i + 3]) + 127) div 255
+    doAssert abs(int(withAd[3 * i]) - r0) <= 1
+    let r1 = ((255 - int(st[4 * i])) * (255 - int(st[4 * i + 3])) + 127) div 255
+    doAssert abs(int(noAd[3 * i]) - r1) <= 1
+  # a stated colour model beats the rule: an RGB stream read as YCbCr converts
+  let (_, asRgb) = decodeFull(rgbf, JpegOptions(output: joRgb))
+  let (_, asYcc) = decodeFull(rgbf, JpegOptions(output: joRgb, colour: jcYCbCr))
+  let (_, stored) = decodeFull(rgbf, JpegOptions(output: joStored))
+  doAssert asRgb == stored and asYcc != stored
+
+type FixtureTally = object
+  total, exact, worstRgb, progressiveCount: int
+
+proc oneFixture(f: Fix, data: seq[byte], tally: var FixtureTally) =
+  # the components as stored (YCCK as CMYK)
+  let o = if f.colour == "ycck": joCmyk else: joStored
+  let (r, buf) = decodeFull(data, JpegOptions(output: o))
+  doAssert r.ok and r.mcus == r.mcusTotal and r.mcus > 0, f.name & ": " & $r.status
+  doAssert r.written == f.w * f.h * f.comps
+  let exp = readBytes(Dir / f.name & ".stored")
+  let d = maxDiff(buf, exp)
+  doAssert d <= 1, f.name & ": stored differs by " & $d
+  if isProgressive(f.name):
+    doAssert d == 0, f.name & ": progressive differs by " & $d
+    inc tally.progressiveCount
+  inc tally.total
+  if d == 0:
+    inc tally.exact
+  # replication gives the same picture only without subsampling; it must still decode
+  let r2 = decodeFull(data, JpegOptions(output: o, fancy: false))[0]
+  doAssert r2.ok, f.name
+  if f.hasRgb:
+    let (r3, rgb) = decodeFull(data, JpegOptions(output: joRgb))
+    doAssert r3.ok, f.name
+    let e3 = readBytes(Dir / f.name & ".rgb")
+    let d3 = maxDiff(rgb, e3)
+    tally.worstRgb = max(tally.worstRgb, d3)
+    doAssert d3 <= 1, f.name & ": rgb differs by " & $d3
+    # RGBA is the same with alpha 255
+    let (r4, rgba) = decodeFull(data, JpegOptions(output: joRgba))
+    doAssert r4.ok and rgba.len == f.w * f.h * 4
+    for i in 0 ..< f.w * f.h:
+      doAssert rgba[4 * i] == rgb[3 * i] and rgba[4 * i + 1] == rgb[3 * i + 1] and
+        rgba[4 * i + 2] == rgb[3 * i + 2] and rgba[4 * i + 3] == 255, f.name
+  # grey: the luma of YCbCr streams, the sample of grey ones
+  if f.colour == "grey" or f.colour == "ycbcr":
+    let (r5, g) = decodeFull(data, JpegOptions(output: joGrey))
+    doAssert r5.ok and g.len == f.w * f.h
+    for i in 0 ..< g.len:
+      doAssert g[i] == buf[i * f.comps], f.name
+  if f.colour == "grey":
+    let (r6, rgb) = decodeFull(data, JpegOptions(output: joRgb))
+    doAssert r6.ok
+    for i in 0 ..< f.w * f.h:
+      doAssert rgb[3 * i] == buf[i] and rgb[3 * i + 1] == buf[i] and
+        rgb[3 * i + 2] == buf[i]
+  # a tables-only stream and an image stream without tables
+  let (tabs, img) = splitTables(data)
+  var t = JpegTables()
+  doAssert readJpegTables(tabs, t) == jsOk, f.name
+  let whole = decode(data, JpegOptions(output: o), buf.len)
+  let split = decode(img, JpegOptions(output: o), buf.len, t, true)
+  doAssert split[0].ok and split[1] == whole[1], f.name & ": tables API differs"
+  let bare = decode(img, JpegOptions(output: o), buf.len)
+  doAssert bare[0].status == jsMissingTable and bare[0].written == 0, f.name
+  # the image's own tables override the shared ones
+  var other = JpegTables()
+  doAssert readJpegTables(splitTables(fixture("grey_64x48_q30"))[0], other) == jsOk
+  let ovr = decode(data, JpegOptions(output: o), buf.len, other, true)
+  doAssert ovr[0].ok and ovr[1] == whole[1], f.name & ": override"
+
 proc main*() =
   ## Checks every fixture against the stored libjpeg samples, then tables and colour.
   # ---------------------------------------------------------------- the fixtures
 
-  var exact = 0
-  var total = 0
-  var worstRgb = 0
-  var progressiveCount = 0
+  var tally: FixtureTally
 
   for f in fixtures():
     let data = fixture(f.name)
@@ -74,173 +233,23 @@ proc main*() =
       f.name.startsWith("enc_prog_four")
     ), f.name
     doAssert pk.info.progressive == isProgressive(f.name)
-    block one_fixture:
-      # the components as stored (YCCK as CMYK)
-      let o = if f.colour == "ycck": joCmyk else: joStored
-      let (r, buf) = decodeFull(data, JpegOptions(output: o))
-      doAssert r.ok and r.mcus == r.mcusTotal and r.mcus > 0, f.name & ": " & $r.status
-      doAssert r.written == f.w * f.h * f.comps
-      let exp = readBytes(Dir / f.name & ".stored")
-      let d = maxDiff(buf, exp)
-      doAssert d <= 1, f.name & ": stored differs by " & $d
-      if isProgressive(f.name):
-        doAssert d == 0, f.name & ": progressive differs by " & $d
-        inc progressiveCount
-      inc total
-      if d == 0:
-        inc exact
-      # replication gives the same picture only without subsampling; it must still decode
-      let r2 = decodeFull(data, JpegOptions(output: o, fancy: false))[0]
-      doAssert r2.ok, f.name
-      if f.hasRgb:
-        let (r3, rgb) = decodeFull(data, JpegOptions(output: joRgb))
-        doAssert r3.ok, f.name
-        let e3 = readBytes(Dir / f.name & ".rgb")
-        let d3 = maxDiff(rgb, e3)
-        worstRgb = max(worstRgb, d3)
-        doAssert d3 <= 1, f.name & ": rgb differs by " & $d3
-        # RGBA is the same with alpha 255
-        let (r4, rgba) = decodeFull(data, JpegOptions(output: joRgba))
-        doAssert r4.ok and rgba.len == f.w * f.h * 4
-        for i in 0 ..< f.w * f.h:
-          doAssert rgba[4 * i] == rgb[3 * i] and rgba[4 * i + 1] == rgb[3 * i + 1] and
-            rgba[4 * i + 2] == rgb[3 * i + 2] and rgba[4 * i + 3] == 255, f.name
-      # grey: the luma of YCbCr streams, the sample of grey ones
-      if f.colour == "grey" or f.colour == "ycbcr":
-        let (r5, g) = decodeFull(data, JpegOptions(output: joGrey))
-        doAssert r5.ok and g.len == f.w * f.h
-        for i in 0 ..< g.len:
-          doAssert g[i] == buf[i * f.comps], f.name
-      if f.colour == "grey":
-        let (r6, rgb) = decodeFull(data, JpegOptions(output: joRgb))
-        doAssert r6.ok
-        for i in 0 ..< f.w * f.h:
-          doAssert rgb[3 * i] == buf[i] and rgb[3 * i + 1] == buf[i] and
-            rgb[3 * i + 2] == buf[i]
-      # a tables-only stream and an image stream without tables
-      let (tabs, img) = splitTables(data)
-      var t = JpegTables()
-      doAssert readJpegTables(tabs, t) == jsOk, f.name
-      let whole = decode(data, JpegOptions(output: o), buf.len)
-      let split = decode(img, JpegOptions(output: o), buf.len, t, true)
-      doAssert split[0].ok and split[1] == whole[1], f.name & ": tables API differs"
-      let bare = decode(img, JpegOptions(output: o), buf.len)
-      doAssert bare[0].status == jsMissingTable and bare[0].written == 0, f.name
-      # the image's own tables override the shared ones
-      var other = JpegTables()
-      doAssert readJpegTables(splitTables(fixture("grey_64x48_q30"))[0], other) == jsOk
-      let ovr = decode(data, JpegOptions(output: o), buf.len, other, true)
-      doAssert ovr[0].ok and ovr[1] == whole[1], f.name & ": override"
+    oneFixture(f, data, tally)
 
   echo "fixtures decoded: ",
-    total, ", identical to libjpeg: ", exact, ", worst RGB difference: ", worstRgb
-  echo "progressive fixtures: ", progressiveCount
-  doAssert total >= 40 and progressiveCount >= 50
+    tally.total, ", identical to libjpeg: ", tally.exact, ", worst RGB difference: ",
+    tally.worstRgb
+  echo "progressive fixtures: ", tally.progressiveCount
+  doAssert tally.total >= 40 and tally.progressiveCount >= 50
 
   # ---------------------------------------------------------------- tables streams
 
-  block tables_accumulate:
-    # DQT and DHT in two streams read in turn into one object
-    let d = fixture("ycc444_17x33_q75")
-    var dqt = @[0xFF'u8, 0xD8]
-    var dht = @[0xFF'u8, 0xD8]
-    var last = 2
-    for (m, s, e) in segments(d):
-      if m == 0xDB:
-        dqt.add d[s ..< e]
-      elif m == 0xC4:
-        dht.add d[s ..< e]
-      last = e
-    dqt.add [0xFF'u8, 0xD9]
-    dht.add [0xFF'u8, 0xD9]
-    var t = JpegTables()
-    doAssert readJpegTables(dqt, t) == jsOk and readJpegTables(dht, t) == jsOk
-    let img = splitTables(d)[1]
-    let a = decode(img, Stored, 17 * 33 * 3, t, true)
-    let b = decode(d, Stored, 17 * 33 * 3)
-    doAssert a[0].ok and a[1] == b[1]
-    # This sequential fixture can use the standard Huffman tables with just DQT.
-    var half = JpegTables()
-    doAssert readJpegTables(dqt, half) == jsOk
-    doAssert decode(img, Stored, 17 * 33 * 3, half, true) == b
+  tablesAccumulate()
 
-  block tables_refusals:
-    var t = JpegTables()
-    doAssert readJpegTables([], t) == jsNotJpeg
-    doAssert readJpegTables([0xFF'u8, 0xD8], t) == jsOk
-    doAssert readJpegTables([0xFF'u8, 0xD8, 0xFF, 0xD9], t) == jsOk
-    # a frame header is not a tables stream
-    let d = fixture("grey_7x5_q75")
-    doAssert readJpegTables(d, t) == jsBadMarker
-    # over-subscribed: three codes of length 1
-    let over = [
-      0xFF'u8, 0xD8, 0xFF, 0xC4, 0, 22, 0x00, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 1, 2, 3, 0xFF, 0xD9,
-    ]
-    doAssert readJpegTables(over, t) == jsBadTable
-    # a sixteen-bit DQT with a precision of 2, and one with a table id of 4
-    var badq = @[0xFF'u8, 0xD8, 0xFF, 0xDB, 0, 67, 0x20]
-    for i in 0 ..< 64:
-      badq.add 1
-    badq.add [0xFF'u8, 0xD9]
-    doAssert readJpegTables(badq, t) == jsBadTable
-    badq[6] = 0x04
-    doAssert readJpegTables(badq, t) == jsBadTable
-    # cut inside a segment
-    let (tabs, _) = splitTables(fixture("ycc420_64x48_q75"))
-    for n in 0 ..< tabs.len - 2:
-      var u = JpegTables()
-      let s = readJpegTables(tabs.toOpenArray(0, n - 1), u)
-      doAssert s in {jsNotJpeg, jsTruncated, jsOk, jsBadMarker}, $n & " " & $s
+  tablesRefusals()
 
   # ---------------------------------------------------------------- the default colour rule
 
-  block colour_rule:
-    # no JFIF: ids 1 2 3 are YCbCr, the letters R G B are RGB
-    let base = fixture("ycc444_7x5_q75")
-    let noJfif = dropSegment(base, 0xE0)
-    doAssert peekJpeg(noJfif).info.colour == jcYCbCr and not peekJpeg(noJfif).info.jfif
-    var letters = @noJfif
-    let sof = sofAt(letters)
-    letters[sof + 10] = byte('R')
-    letters[sof + 13] = byte('G')
-    letters[sof + 16] = byte('B')
-    doAssert peekJpeg(letters).info.colour == jcRgb
-    # Adobe transform 0 / 1 / 2 on three and four components
-    let rgbf = fixture("rgb_33x17_q90")
-    var ad = -1
-    for (m, s, e) in segments(rgbf):
-      if m == 0xEE:
-        ad = s + 4 + 11
-    doAssert ad > 0 and rgbf[ad] == 0
-    doAssert peekJpeg(rgbf).info.colour == jcRgb and peekJpeg(rgbf).info.adobe
-    doAssert peekJpeg(patched(rgbf, ad, 1)).info.colour == jcYCbCr
-    doAssert peekJpeg(patched(rgbf, ad, 1)).info.adobeTransform == 1
-    let cm = fixture("cmyk_17x9_q50")
-    var ad4 = -1
-    for (m, s, e) in segments(cm):
-      if m == 0xEE:
-        ad4 = s + 4 + 11
-    doAssert peekJpeg(cm).info.colour == jcCmyk and peekJpeg(cm).info.inverted
-    doAssert peekJpeg(patched(cm, ad4, 2)).info.colour == jcYcck
-    # four components without Adobe: CMYK, not inverted
-    let bare = dropSegment(cm, 0xEE)
-    doAssert peekJpeg(bare).info.colour == jcCmyk and not peekJpeg(bare).info.inverted
-    # inversion: the same stream with and without the Adobe segment converts differently,
-    # exactly by the flip
-    let (_, withAd) = decodeFull(cm, JpegOptions(output: joRgb))
-    let (_, noAd) = decodeFull(bare, JpegOptions(output: joRgb))
-    let (_, st) = decodeFull(cm, JpegOptions(output: joStored))
-    for i in 0 ..< 17 * 9:
-      let r0 = (int(st[4 * i]) * int(st[4 * i + 3]) + 127) div 255
-      doAssert abs(int(withAd[3 * i]) - r0) <= 1
-      let r1 = ((255 - int(st[4 * i])) * (255 - int(st[4 * i + 3])) + 127) div 255
-      doAssert abs(int(noAd[3 * i]) - r1) <= 1
-    # a stated colour model beats the rule: an RGB stream read as YCbCr converts
-    let (_, asRgb) = decodeFull(rgbf, JpegOptions(output: joRgb))
-    let (_, asYcc) = decodeFull(rgbf, JpegOptions(output: joRgb, colour: jcYCbCr))
-    let (_, stored) = decodeFull(rgbf, JpegOptions(output: joStored))
-    doAssert asRgb == stored and asYcc != stored
+  colourRule()
 
   echo "tjpegreadfixtures: ok"
 
