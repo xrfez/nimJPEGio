@@ -194,7 +194,8 @@ proc upsampleGuarded*(
   let shift = fastLog2(c.side)
 
   # Where the samples of a row start in the plane, and the states of its blocks in theirs.
-  func starts(row: int): tuple[samples, states: int] =
+  # A template: a nested routine would capture `c`, and allocate for it in every call.
+  template starts(row: int): tuple[samples, states: int] =
     (c.rowStart(row), c.resident.blocks.slot(row shr shift) * c.gridW)
 
   let near = starts(rows.near)

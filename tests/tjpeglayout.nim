@@ -1,7 +1,8 @@
 ## Checks scaled geometry, full-size decoder parity and the limits before allocation.
 ## The assertions catch changed scale divisors, axis rounding, block grids, chroma
 ## promotion, dense-store sizing, and removal of the geometry and budget checks.
-## Sizing every resident band as one MCU row fails the two-row capacity check.
+## Sizing every resident band as one MCU row fails the two-row capacity check. So does a
+## decoder that keeps one row too many or too few of a sequential picture of one scan.
 ## Removing the workspace capacity check makes the i386 compile-time assertion fail.
 
 import std/[assertions, importutils, os, osproc]
@@ -33,7 +34,8 @@ block scaleAxes:
     doAssert scaledAxis(-1, scale) == 0, "negative axis"
     doAssert scaledAxis(low(int), scale) == 0, "minimum axis"
 
-proc checkFullSize(name: string) =
+proc checkFullSize(name: string, held: int) =
+  ## Decodes fixture `name`, of which the decoder has to hold `held` MCU rows.
   let opts = JpegOptions(output: joStored, maxSourceBlocks: 0)
   let file = readFile(Fixtures / name & ".jpg")
   var data = newSeq[byte](file.len)
@@ -53,8 +55,9 @@ proc checkFullSize(name: string) =
     "fixture output: " & name
   doAssert (plan.mcusX, plan.mcusY) == (decoder.mcusX, decoder.mcusY),
     "fixture MCU grid: " & name
-  doAssert decoder.mcuStates.len == plan.mcusX * plan.mcusY and
-    decoder.rowValid.len == plan.mcusY, "fixture MCU validity sizes: " & name
+  doAssert decoder.mcuRows.count == held, "fixture MCU rows held: " & name
+  doAssert decoder.mcuStates.len == plan.mcusX * held and decoder.rowValid.len == held,
+    "fixture MCU validity sizes: " & name
   for i in 0 ..< decoded.info.components:
     let
       p = plan.planes[i]
@@ -64,26 +67,44 @@ proc checkFullSize(name: string) =
     doAssert (p.stride, p.rows, p.side) == (c.stride, c.gridH * c.side, 8),
       "fixture padding: " & name
     doAssert (p.gridW, p.gridH) == (c.gridW, c.gridH), "fixture block grid: " & name
-    doAssert (c.resident.samples.count, c.resident.blocks.count) == (p.rows, p.gridH),
-      "fixture resident rows: " & name
-    let blocks = p.gridW * p.gridH
-    doAssert decoder.states[i].len == blocks and
-      decoder.planes[i].len == p.stride * p.rows, "fixture buffer sizes: " & name
+    let blockRows = held * decoded.info.vSamp[i]
+    doAssert (c.resident.samples.count, c.resident.blocks.count) ==
+      (blockRows * p.side, blockRows), "fixture resident rows: " & name
+    doAssert decoder.states[i].len == p.gridW * blockRows and
+      decoder.planes[i].len == p.stride * blockRows * p.side,
+      "fixture buffer sizes: " & name
     let coefficients =
       if decoded.info.progressive:
-        64 * blocks
+        64 * p.gridW * p.gridH
       else:
         0
     doAssert decoder.coefs[i].len == coefficients, "fixture coefficient store: " & name
 
 block fullSizeFixtures:
-  for name in [
-    "ycc444_1x1_q75", "ycc422_7x5_q75", "enc_420_inter_35x19",
-    "enc_prog_default_420_35x19", "enc_h4_sampling_41x9", "enc_v4_sampling_9x41",
-    "enc_odd_sampling_40x27", "grey_7x5_q75", "enc_grey_h2v2_20x20",
-    "enc_four_comp_24x16",
+  # Two rows where a component is enlarged down with the triangle filter, else one; all of
+  # them for a progressive picture or one of several scans.
+  for (name, held) in [
+    ("ycc444_1x1_q75", 1),
+    ("ycc444_17x33_q75", 1),
+    ("ycc422_7x5_q75", 1),
+    ("ycc422_64x48_q75", 1),
+    ("ycc420_1x19_q96", 1), # chroma of one column is repeated
+    ("ycc420_7x5_q75", 1), # the picture has no second row
+    ("ycc420_64x48_q75", 2),
+    ("enc_420_inter_35x19", 2),
+    ("enc_420_nonint_35x19", 2),
+    ("enc_two_scans_33x20", 3),
+    ("enc_prog_default_420_35x19", 2),
+    ("progressive_64x48", 3),
+    ("enc_h4_sampling_41x9", 1),
+    ("enc_v4_sampling_9x41", 2),
+    ("enc_odd_sampling_40x27", 2),
+    ("grey_7x5_q75", 1),
+    ("grey_64x48_q75", 1),
+    ("enc_grey_h2v2_20x20", 1),
+    ("enc_four_comp_24x16", 1),
   ]:
-    checkFullSize(name)
+    checkFullSize(name, held)
 
 func rounded(n, d: int64): int64 =
   (n + d - 1) div d

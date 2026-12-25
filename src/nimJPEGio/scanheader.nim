@@ -69,6 +69,14 @@ proc mcuCount*(d: JpegDecoder, sel: ScanSelectors): int =
   else:
     d.comps[sel.sc[0]].bw * d.comps[sel.sc[0]].bh
 
+func mcusPerRow*(d: JpegDecoder, sel: ScanSelectors): int =
+  ## How many of the scan's MCUs one MCU row of the picture has. In a scan of one component
+  ## the last row can have fewer: the scan ends inside it.
+  if sel.ns > 1:
+    d.mcusX
+  else:
+    d.comps[sel.sc[0]].bw * d.comps[sel.sc[0]].v
+
 proc scanRow*(d: JpegDecoder, sel: ScanSelectors, m: int): ScanRow =
   ## The row of the scan's MCUs in which MCU `m` lies.
   let across =

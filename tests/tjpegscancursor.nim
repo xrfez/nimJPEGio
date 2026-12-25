@@ -20,12 +20,13 @@
 
 import std/[importutils, sequtils]
 import nimJPEGio
-import nimJPEGio/[bitreader, decoderstate, markers, scanheader]
+import nimJPEGio/[bitreader, decoderstate, markers, output, scanheader]
 import nimJPEGio/decoder {.all.}
 import nimJPEGio/sequential {.all.}
-import utils/jpegread
+import utils/[jpegread, samplings]
 
 privateAccess(JpegDecoder)
+privateAccess(PictureRows)
 privateAccess(ScanCursor)
 privateAccess(SequentialScan)
 
@@ -45,14 +46,6 @@ const
     "enc_nonint_rst_32x24", "enc_420_nonint_35x19", "enc_420_inter_35x19",
     "enc_grey_h2v2_20x20",
   ] ## with and without restart markers, one scan or one for each component
-
-func rowMcus(d: JpegDecoder, sel: ScanSelectors): int =
-  ## The scan's MCUs in one MCU row of the picture.
-  let c = d.comps[sel.sc[0]]
-  if sel.ns > 1:
-    d.mcusX
-  else:
-    c.bw * c.v
 
 func limits(pieces: Pieces, total, interval, row: int, rng: var Lcg): seq[int] =
   ## The limits to ask for, one after the other; the last ends the scan.
@@ -91,7 +84,7 @@ proc runInPieces(
     let total = cursor.total
     let startPos = d.pos
     var ended = false
-    for limit in limits(pieces, total, cursor.interval, d.rowMcus(scan.sel), rng):
+    for limit in limits(pieces, total, cursor.interval, d.mcusPerRow(scan.sel), rng):
       let where = note & ", limit " & $limit
       let before = cursor
       ended = decodeUntil(d, data, cursor, limit)
@@ -149,11 +142,17 @@ proc checkPieces(
       if first == jsOk:
         first = next
   let size = outputSize(peekJpeg(data).info, opts)
-  let (expected, picture) = decode(data, opts, size)
+  let (expected, pixels) = decode(data, opts, size)
   var got = newSeq[byte](size)
-  let res = finishDecode(parted, got, first)
-  doAssert res == expected, note & ", " & $pieces & ": result " & $res.status
-  doAssert got == picture, note & ", " & $pieces & ": picture differs"
+  let plan = planRows(parted)
+  prepareRows(parted, plan)
+  var picture = PictureRows(plan: plan, status: first)
+  writePicture(parted, data, picture, got)
+  let status = finalStatus(parted, picture)
+  doAssert status == expected.status, note & ", " & $pieces & ": result " & $status
+  doAssert picture.mcus == expected.mcus,
+    note & ", " & $pieces & ": " & $picture.mcus & " good MCUs"
+  doAssert got == pixels, note & ", " & $pieces & ": picture differs"
 
 proc check(data: openArray[byte], status: JpegStatus, note: string) =
   ## Every way to cut the scans, at every scale.
@@ -179,17 +178,6 @@ func withBadCode(data: seq[byte], span: Scan): seq[byte] =
   for _ in 1 .. 8:
     result.add [0xFF'u8, 0]
   result.add data[at .. ^1]
-
-func joined(
-    head: seq[byte], parts: openArray[seq[byte]], codes: openArray[int]
-): seq[byte] =
-  ## A stream of these intervals, `codes[i]` being the marker before part `i + 1`.
-  result = head
-  for i, part in parts:
-    if i > 0:
-      result.add marker(codes[i - 1])
-    result.add part
-  result.add marker(0xD9)
 
 proc emptied(data: seq[byte]) =
   ## Each interval of a stream of one scan without its data, one at a time.

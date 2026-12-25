@@ -1,8 +1,8 @@
 ## A picture read through a store of a few MCU rows is the picture read with all of them:
 ## the same bytes, good MCUs and first fault. The test drives the store itself, band by
 ## band: it takes a row, decodes it with the scan cursor, judges it and writes the picture
-## rows that are ready. Stores of 1, 2, 3 and all MCU rows, every sampling of the list
-## below at every scale, smooth and plain, odd sizes and one MCU row alone; sound, with a
+## rows that are ready. Stores of 1, 2, 3 and all MCU rows, every sampling of the list in
+## utils/samplings.nim at every scale, smooth and plain, odd sizes and one MCU row alone; sound, with a
 ## bad code, cut, and with a jump over four MCU rows.
 ##
 ## A slot is filled with other samples, and its MCUs are called good, before each use, so
@@ -21,118 +21,22 @@
 
 import std/[assertions, importutils, sequtils]
 import nimJPEGio
-import nimJPEGio/[decoderstate, huffcode, layout, markers, scanheader]
-import nimJPEGio/[scanwriter, segments, tables, upsampling]
+import nimJPEGio/[decoderstate, layout, markers, scanheader, upsampling]
 import nimJPEGio/decoder {.all.}
 import nimJPEGio/output {.all.}
 import nimJPEGio/progressive {.all.}
 import nimJPEGio/sequential {.all.}
-import utils/jpegread
+import utils/[jpegread, samplings]
 
 privateAccess(JpegDecoder)
 privateAccess(RowPlan)
 privateAccess(ScanCursor)
 privateAccess(SequentialScan)
 
-type Sampling = seq[tuple[h, v: int]] ## of each component
-
 const
   Seed = 20261226'u64
   Stale = 0xA5'u8 ## what a slot holds before its row is decoded
   Untouched = 0x5A'u8 ## what the output holds before a row is written
-  Samplings = {
-    "4:4:4": @[(1, 1), (1, 1), (1, 1)],
-    "4:2:2": @[(2, 1), (1, 1), (1, 1)],
-    "4:2:0": @[(2, 2), (1, 1), (1, 1)],
-    "4:4:0": @[(1, 2), (1, 1), (1, 1)],
-    "4:1:1": @[(4, 1), (1, 1), (1, 1)],
-    "four rows": @[(1, 4), (1, 1), (1, 2)],
-    "each its own half": @[(2, 2), (2, 1), (1, 2)],
-    "thirds across": @[(3, 2), (2, 1), (1, 1)],
-    "thirds down": @[(2, 3), (1, 2), (1, 1)],
-    "grey": @[(1, 1)],
-    "grey 2x2": @[(2, 2)],
-    "two": @[(2, 2), (1, 1)],
-    "two, first low": @[(1, 1), (2, 2)],
-    "four": @[(1, 1), (1, 1), (1, 1), (1, 1)],
-    "four, 4:2:0": @[(2, 2), (1, 1), (1, 1), (2, 2)],
-  }
-
-# ------------------------------------------------------------------ streams
-
-func maxima(s: Sampling): tuple[h, v: int] =
-  for c in s:
-    result = (max(result.h, c.h), max(result.v, c.v))
-
-proc blocks(n: int, rng: var Lcg): seq[QuantizedBlock] =
-  ## Blocks of noise: a mean and three of the lowest frequencies.
-  result = newSeq[QuantizedBlock](n)
-  for b in result.mitems:
-    b[0] = int16(rng.next() mod 101 - 50)
-    for k in 1 .. 3:
-      b[k] = int16(rng.next() mod 21 - 10)
-
-proc stream(s: Sampling, width, height, interval: int, rng: var Lcg): seq[byte] =
-  ## A sequential picture of one scan, with the standard luma tables for every component.
-  var codes: ScanCodes
-  doAssert buildCodes(AnnexKLumaDc, codes[hcDc][0])
-  doAssert buildCodes(AnnexKLumaAc, codes[hcAc][0])
-  let (hMax, vMax) = s.maxima
-  let mcus = ((width - 1) div (8 * hMax) + 1) * ((height - 1) div (8 * vMax) + 1)
-  var frame = FrameComponents(count: s.len)
-  var comps: seq[ScanComponent] = @[]
-  for i, c in s:
-    frame.entries[i].id = byte(i + 1)
-    frame.entries[i].hSamp = byte(c.h)
-    frame.entries[i].vSamp = byte(c.v)
-    comps.add ScanComponent(
-      hSamp: c.h, vSamp: c.v, blocks: blocks(mcus * c.h * c.v, rng)
-    )
-  var steps: array[64, byte]
-  for step in steps.mitems:
-    step = 16
-  result = @[]
-  result.writeSoi()
-  result.writeDqt(0, steps)
-  result.writeSof0(uint16(width), uint16(height), frame)
-  result.writeDht(hcDc, 0, AnnexKLumaDc)
-  result.writeDht(hcAc, 0, AnnexKLumaAc)
-  result.writeDri(uint16(interval))
-  result.writeSos(frame)
-  doAssert writeScan(result, comps, width, height, uint16(interval), codes)
-  result.writeEoi()
-
-func withBadCode(data: seq[byte]): seq[byte] =
-  ## 64 one bits in the middle of the scan. No table has a code of 16 ones.
-  var at = (data.scanSpans[0].hdrEnd + data.len) div 2
-  while data[at - 1] == 0xFF:
-    inc at # not inside a marker or a stuffed byte
-  result = data[0 ..< at]
-  for _ in 1 .. 8:
-    result.add [0xFF'u8, 0]
-  result.add data[at .. ^1]
-
-func cut(data: seq[byte]): seq[byte] =
-  ## The stream up to the middle of its scan.
-  data[0 ..< (data.scanSpans[0].hdrEnd + data.len) div 2]
-
-proc withoutIntervals(data: seq[byte], first, last: int): seq[byte] =
-  ## The stream without these restart intervals and the markers that end them.
-  let start = data.scanSpans[0].hdrEnd
-  let parts = splitData(data.toOpenArray(start, data.high))
-  result = data[0 ..< start]
-  for i, part in parts:
-    if i notin first .. last:
-      result.add part
-      if i < parts.high:
-        # the marker before the next interval that is there
-        let next =
-          if i + 1 == first:
-            last + 1
-          else:
-            i + 1
-        result.add marker(0xD0 + ((next - 1) and 7))
-  result.add marker(0xD9)
 
 # ------------------------------------------------------------------ the store
 
@@ -160,27 +64,20 @@ proc spoil(d: var JpegDecoder, row: int) =
   for mx in 0 ..< d.mcusX:
     d.mcuStates[slot * d.mcusX + mx] = good
 
-func rowMcus(d: JpegDecoder, sel: ScanSelectors): int =
-  ## The scan's MCUs in one MCU row of the picture.
-  let c = d.comps[sel.sc[0]]
-  if sel.ns > 1:
-    d.mcusX
-  else:
-    c.bw * c.v
-
 proc readByRows(
     data: openArray[byte], opts: JpegOptions, held, size: int, note: string
 ): tuple[status: JpegStatus, mcus: int, pixels: seq[byte]] =
   ## Reads the picture through a store of `held` MCU rows.
   var d = start(data, opts)
+  let plan = planRows(d)
   allocatePicture(d, held)
-  let plan = prepareRows(d)
+  prepareRows(d, plan)
   for row in 0 ..< held:
     d.spoil(row)
   var scan: SequentialScan
   doAssert parseSequentialScan(d, data, scan) == jsOk
   var cursor = startScan(d, scan)
-  let across = d.rowMcus(scan.sel)
+  let across = d.mcusPerRow(scan.sel)
   result.pixels = newSeqWith(size, Untouched)
   var written = 0
   for row in 0 ..< d.mcusY:
@@ -206,8 +103,7 @@ proc check(data: openArray[byte], opts: JpegOptions, status: JpegStatus, note: s
   let (whole, pixels) = decode(data, opts, size)
   doAssert whole.status == status, note & ": " & $whole.status
   var d = start(data, opts)
-  allocatePicture(d, d.mcusY)
-  let least = if d.needsTwo(prepareRows(d)): 2 else: 1
+  let least = if d.needsTwo(planRows(d)): 2 else: 1
   for held in deduplicate([1, 2, 3, d.mcusY]):
     if held in least .. d.mcusY:
       let where = note & ", " & $held & " of " & $d.mcusY & " rows held"
@@ -286,7 +182,8 @@ proc decodeStops() =
   doAssert runScan(whole, data) == jsOk
   var d = start(data, opts)
   allocatePicture(d, 2)
-  let plan = prepareRows(d)
+  let plan = planRows(d)
+  prepareRows(d, plan)
   var scan: SequentialScan
   doAssert parseSequentialScan(d, data, scan) == jsOk
   var cursor = startScan(d, scan)

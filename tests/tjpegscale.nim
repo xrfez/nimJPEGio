@@ -15,6 +15,7 @@
 import std/[algorithm, assertions, importutils, os, sequtils, strutils]
 import nimJPEGio
 import nimJPEGio/[decoderstate, layout, upsampling]
+import nimJPEGio/decoder {.all.}
 import utils/jpegwrite
 
 privateAccess(JpegDecoder)
@@ -609,19 +610,19 @@ block scanWork:
     "scan cap counts passes over source blocks"
   checkGuard(buf, limited.written)
 
-func intactNeighbours(dec: JpegDecoder, x, y: int): bool =
+func intactNeighbours(whole: JpegDecoder, x, y: int): bool =
   ## Whether the MCUs around that of pixel `x`, `y` are good, so that the chroma filter
-  ## reads what it reads in the intact picture.
-  let mx = x div dec.mcuW
-  let my = y div dec.mcuH
-  let left = max(0, (x - 1) div dec.mcuW)
-  let right = min(dec.mcusX - 1, (x + 1) div dec.mcuW)
-  let top = max(0, (y - 1) div dec.mcuH)
-  let bottom = min(dec.mcusY - 1, (y + 1) div dec.mcuH)
+  ## reads what it reads in the intact picture. `whole` holds the states of all rows.
+  let mx = x div whole.mcuW
+  let my = y div whole.mcuH
+  let left = max(0, (x - 1) div whole.mcuW)
+  let right = min(whole.mcusX - 1, (x + 1) div whole.mcuW)
+  let top = max(0, (y - 1) div whole.mcuH)
+  let bottom = min(whole.mcusY - 1, (y + 1) div whole.mcuH)
   result = true
   for ny in top .. bottom:
     for nx in left .. right:
-      if (nx != mx or ny != my) and dec.mcuStates[ny * dec.mcusX + nx] != good:
+      if (nx != mx or ny != my) and whole.mcuStates[ny * whole.mcusX + nx] != good:
         return false
 
 proc checkPartial(
@@ -643,6 +644,11 @@ proc checkPartial(
   doAssert r == fresh.res and buf[0 ..< size] == fresh.pixels,
     "partial picture depended on previous decoder contents"
   checkGuard(buf, size)
+  # `dec` may hold only the last rows. The states of all are those of a whole store.
+  var whole: JpegDecoder
+  var kept = newSeq[byte](size)
+  let reference = decodeImpl(whole, data, JpegTables(), kept, opts, wholeStore = true)
+  doAssert reference == r and kept == fresh.pixels, "a whole store reads otherwise"
   if opts.scale == jscEighth:
     var plain = opts
     plain.fancy = false
@@ -653,11 +659,11 @@ proc checkPartial(
   else:
     doAssert r.written == size, "partial scaled byte count"
     for y in 0 ..< h:
-      let my = y div dec.mcuH
+      let my = y div whole.mcuH
       for x in 0 ..< w:
-        let mx = x div dec.mcuW
+        let mx = x div whole.mcuW
         let i = (y * w + x) * 4
-        let state = dec.mcuStates[my * dec.mcusX + mx]
+        let state = whole.mcuStates[my * whole.mcusX + mx]
         if state == missing:
           doAssert buf[i .. i + 3] == @[opts.fill, opts.fill, opts.fill, opts.fillAlpha],
             "missing MCU fill rectangle"
@@ -666,7 +672,7 @@ proc checkPartial(
           # A truncated progressive scan may leave valid blocks at lower precision.
           if dcOnly or (
             state == good and not info.progressive and
-            (not opts.fancy or intactNeighbours(dec, x, y))
+            (not opts.fancy or intactNeighbours(whole, x, y))
           ):
             doAssert buf[i .. i + 3] == intact.pixels[i .. i + 3], "good MCU changed"
   result = r.status
