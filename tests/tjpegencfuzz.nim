@@ -17,6 +17,8 @@
 ## Forcing the generated options to baseline left progressive coverage empty.
 ## Growing dst before reading its pixel view can leave the output unchanged and needs
 ## AddressSanitizer to detect the stale read.
+## Seen to fail: the draw of `JpegLayout` put back to the first five values (`jlBgra` never
+## encoded), by the layout check at the end.
 
 import std/[assertions, random]
 import utils/encodeprobe
@@ -32,6 +34,7 @@ proc main*() =
   var
     seen: array[JpegStatus, int]
     colours: set[JpegColour]
+    layouts: set[JpegLayout]
     scanModes: set[bool]
   discard probe([])
   for i in 0 ..< Count:
@@ -42,6 +45,7 @@ proc main*() =
     inc seen[outcome.status]
     if outcome.status == jsOk:
       colours.incl outcome.colour
+      layouts.incl outcome.layout
       scanModes.incl outcome.progressive
   doAssert seen[jsOk] > Count div 3, "too few successes: " & $seen[jsOk]
   for status in [jsBadSize, jsTooLarge, jsBufferSize, jsBadColour]:
@@ -49,6 +53,8 @@ proc main*() =
   doAssert {jcRgb, jcCmyk, jcYcck} <= colours,
     "missing stored RGB, CMYK or YCCK coverage"
   doAssert scanModes == {false, true}, "missing baseline or progressive coverage"
+  for layout in JpegLayout:
+    doAssert layout in layouts, "no successful encode with " & $layout
 
 when isMainModule:
   main()

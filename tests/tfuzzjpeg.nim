@@ -8,6 +8,8 @@
 ## Checking JpegDecoder in place of Huff failed at compile time.
 ## Without two components in the pool: "no picture of two components".
 ## Ending each prefix at size instead of size - 1 failed with an IndexDefect.
+## Seen to fail: the draw of `JpegOutput` put back to the first five values (`joBgr` and
+## `joBgra` never decoded to pixels), by the output check at the end.
 
 import nimJPEGio
 
@@ -179,6 +181,7 @@ proc main*() =
     exercise(stream)
   var dec: JpegDecoder
   var good, partial, refused, ofTwo = 0
+  var outputs: set[JpegOutput]
   for i in 0 ..< Count:
     let data = mutate(r, pool, pool[r.next pool.len])
     exercise(data)
@@ -221,7 +224,8 @@ proc main*() =
         r.next(1024)
       else:
         0
-    case probe(dec, stream, opts, tables, shortBy)
+    let (status, written) = probe(dec, stream, opts, tables, shortBy)
+    case status
     of jsOk:
       inc good
       if peekJpeg(stream).info.components == 2:
@@ -230,9 +234,13 @@ proc main*() =
       inc partial
     else:
       inc refused
+    if written > 0:
+      outputs.incl opts.output
   doAssert good > Count div 10 and partial > Count div 20 and refused > Count div 20,
     "mix: " & $good & " ok, " & $partial & " partial, " & $refused & " refused"
   doAssert ofTwo > 0, "no picture of two components"
+  for output in JpegOutput:
+    doAssert output in outputs, "no decode wrote pixels as " & $output
 
 when isMainModule:
   main()

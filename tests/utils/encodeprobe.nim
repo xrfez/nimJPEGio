@@ -364,8 +364,11 @@ proc checkTables(c: Case) =
 
 proc probe*(
     data: openArray[byte]
-): tuple[status: JpegStatus, colour: JpegColour, progressive: bool] {.raises: [].} =
-  ## Check the calls in `data` and return the encode status and stored model.
+): tuple[status: JpegStatus, layout: JpegLayout, colour: JpegColour, progressive: bool] {.
+    raises: []
+.} =
+  ## Check the calls in `data` and return the encode status, the input layout and
+  ## the stored model.
   var input = Input(data: @data)
   # The reused encoder first does another encode from the same input, so that
   # it carries state and a finding still replays from its file.
@@ -389,6 +392,7 @@ proc probe*(
     doAssert view.appended(c.before & c.pixels) == output,
       "a view of dst changes the output"
     result.colour = checkPictures(enc, c, output)
+    result.layout = c.opts.layout
     result.progressive = c.opts.progressive
   else:
     doAssert reused.status in expected,
