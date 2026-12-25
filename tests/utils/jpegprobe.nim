@@ -114,7 +114,7 @@ func optionsOf(hash: uint32): JpegOptions =
   ## Options drawn from the input's hash, so that a finding replays from its file.
   ## The limits are mostly generous, else few inputs would reach the scans.
   JpegOptions(
-    output: JpegOutput((hash shr 2) mod 5),
+    output: JpegOutput((hash shr 2) mod uint32(ord(high(JpegOutput)) + 1)),
     fancy: (hash and (1'u32 shl 8)) == 0,
     maxSamples: [1 shl 10, 1 shl 16, 1 shl 20, 1 shl 20][(hash shr 9) and 3],
     maxSourceBlocks:
