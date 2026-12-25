@@ -14,6 +14,7 @@
 ## Removing `enctables` from Writers reports it as unlisted.
 ## Removing `metacopy` from Readers reports it as unlisted.
 ## Removing `atomicfile` from Readers reports it as unlisted.
+## Removing `rowreader` from Readers reports it as unlisted.
 
 import std/[assertions, os, strutils]
 
@@ -22,7 +23,7 @@ const
   Readers = [
     "atomicfile", "bitreader", "blocks", "colour", "decoder", "decoderstate", "exif",
     "files", "idct", "layout", "markers", "metacopy", "metadata", "output", "picture",
-    "progressive", "reducedidct", "scanheader", "sequential", "upsampling",
+    "progressive", "reducedidct", "rowreader", "scanheader", "sequential", "upsampling",
   ]
   #!fmt: off
   Writers = [

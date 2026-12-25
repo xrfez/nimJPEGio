@@ -42,9 +42,7 @@ const
 
 proc start(data: openArray[byte], opts: JpegOptions): JpegDecoder =
   ## A decoder that stands before the first scan, without a store.
-  reset(result, JpegTables(), opts)
-  result.pos = 2
-  doAssert admitPicture(result, data, high(int)) == jsOk
+  doAssert admitPicture(result, data, JpegTables(), opts) == jsOk
 
 func slotBytes(d: JpegDecoder, i, row: int): Slice[int] =
   ## Where the samples of MCU row `row` of component `i` have to lie: slots are counted
@@ -88,7 +86,7 @@ proc readByRows(
     result.mcus += judgeMcuRow(d, row)
     let ready = d.readyRows(plan, row + 1)
     doAssert ready >= min((row + 1) * d.mcuH - 1, d.outH), note & ": rows held back"
-    emitRows(d, plan, written, ready, result.pixels)
+    emitRows(d, plan, written ..< ready, 0 ..< d.outH, result.pixels)
     written = ready
   doAssert written == d.outH, note & ": " & $written & " rows ready at the end"
   doAssert cursor.m >= cursor.total, note & ": the scan has not ended"
@@ -202,7 +200,7 @@ proc decodeStops() =
       doAssert d.mcuStates == states
       takeMcuRow(d, row)
   var dst = newSeqWith(outputSize(d.info, opts), Untouched)
-  emitRows(d, plan, 0, d.outH, dst)
+  emitRows(d, plan, 0 ..< d.outH, 0 ..< d.outH, dst)
   let kept = 3 * d.mcuH * d.outW * 3
   doAssert dst[0 ..< kept].allIt(it == Untouched), "a row that is not held was written"
   let (_, pixels) = decode(data, opts, dst.len)

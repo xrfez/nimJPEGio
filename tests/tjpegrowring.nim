@@ -248,11 +248,9 @@ proc rowByRow() =
   let opts = JpegOptions()
   let (expected, pixels) = decode(data, opts, 16 * Across * 16 * Rows * 3)
   var dec: JpegDecoder
-  reset(dec, JpegTables(), opts)
-  dec.pos = 2
-  var picture = PictureRows(status: admitPicture(dec, data, pixels.len))
+  var picture = PictureRows(status: admitPicture(dec, data, JpegTables(), opts))
   startPicture(dec, data, false, picture)
-  doAssert dec.started and picture.ring
+  doAssert picture.status == jsOk and picture.ring
   var got = newSeqWith(pixels.len, Blank)
   var written = 0
   for row in 0 ..< Rows:
@@ -263,7 +261,7 @@ proc rowByRow() =
     else: 16 * row + 15), where
     doAssert picture.mcus == Across * (if row == 0: 1 else: row), where & ": counted"
     doAssert picture.anyMissing == (row > 0), where & ": missing"
-    emitRows(dec, picture.plan, written, picture.ready, got)
+    emitRows(dec, picture.plan, written ..< picture.ready, 0 ..< dec.outH, got)
     written = picture.ready
     let size = written * 16 * Across * 3
     doAssert got[0 ..< size] == pixels[0 ..< size], where & ": differs"

@@ -11,7 +11,7 @@ privateAccess(JpegTables)
 
 type
   SequentialScan* = object ## An accepted scan header.
-    sel*: ScanSelectors
+    sel*: ScanSelectors ## its components, for how many of its MCUs lie in a row
     qt: array[4, array[64, uint16]]
 
   ScanCursor* = object
@@ -88,7 +88,6 @@ proc decodeMcu(
 
 proc startScan*(d: var JpegDecoder, scan: SequentialScan): ScanCursor =
   ## Marks the accepted scan's components as sent and stands before its first MCU.
-  d.started = true
   for i in 0 ..< scan.sel.ns:
     d.comps[scan.sel.sc[i]].scanned = true
   let total = mcuCount(d, scan.sel)

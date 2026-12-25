@@ -107,9 +107,7 @@ proc runInPieces(
 
 proc start(data: openArray[byte], opts: JpegOptions): JpegDecoder =
   ## A decoder that stands before the first scan.
-  reset(result, JpegTables(), opts)
-  result.pos = 2
-  doAssert admitPicture(result, data, high(int)) == jsOk
+  doAssert admitPicture(result, data, JpegTables(), opts) == jsOk
   allocatePicture(result, result.mcusY)
 
 proc checkPieces(
@@ -147,7 +145,7 @@ proc checkPieces(
   let plan = planRows(parted)
   prepareRows(parted, plan)
   var picture = PictureRows(plan: plan, status: first)
-  writePicture(parted, data, picture, got)
+  writeRows(parted, data, picture, parted.outH, got)
   let status = finalStatus(parted, picture)
   doAssert status == expected.status, note & ", " & $pieces & ": result " & $status
   doAssert picture.mcus == expected.mcus,

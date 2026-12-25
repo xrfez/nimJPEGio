@@ -27,7 +27,7 @@ type
     opts: JpegOptions = JpegOptions()
     pos: int
     sosA, sosB: int
-    hasFrame, eoi, sawEoi, started: bool
+    hasFrame, eoi, sawEoi: bool
     ri: int
     ncomp, mcusX, mcusY: int
     outW, outH: int ## picture size in output pixels

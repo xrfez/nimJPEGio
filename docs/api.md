@@ -70,7 +70,7 @@ A sequential scan goes on after a bad code, as libjpeg does. The MCUs from there
 
 Nothing in the result tells the good MCUs from the guesses. There is only the count. Both have alpha 255 in RGBA and BGRA, and their samples can equal the fill. Good means decoded without a fault. Damage that still makes valid codes gives wrong samples, and a damaged or missing restart marker can put good data in the wrong place: both count as good. Data left over at the end of a scan or a restart interval is not reported. In a sequential picture the components of a good MCU at full size are exact. So is its chroma, except samples whose upsampling filter reaches another MCU: they take in the samples of a guess, and repeat the edge beside a missing one. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the damage or a cut falls inside keeps what earlier scans gave it, but later scans that refine it can give it wrong detail. `result.written` is 0 when no picture was started.
 
-The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. `data` and `dst` may overlap. The result is the same, but the decode then needs working memory for the whole picture. Otherwise a sequential picture whose first scan holds every component needs it for one or two rows of MCUs only. `dec` retains its workspace between calls and allocates when a decode needs more capacity, for example for a wider picture, for one of several scans or for progressive coefficients, even when the picture size is unchanged.
+The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. `data` and `dst` may overlap. The result is the same, but the decode then needs working memory for the whole picture. That they share memory is seen by its address alone: do not pass two mappings of the same pages of a file. Otherwise a sequential picture whose first scan holds every component needs working memory for one or two rows of MCUs only. For a picture whose pixels do not fit in memory, use `startRows` and `nextRows`. `dec` retains its workspace between calls and allocates when a decode needs more capacity, for example for a wider picture, for one of several scans or for progressive coefficients, even when the picture size is unchanged.
 
 Raises nothing.
 
@@ -438,6 +438,63 @@ Peeks at the bytes held in a string, not at a path; see the `openArray[byte]` ov
 
 Raises nothing.
 
+## nimJPEGio/rowreader
+
+### `JpegRows`
+
+```nim fragment
+JpegRows = object
+```
+
+A picture that is read a few rows at a time, with `startRows` and `nextRows`. Declare it with `var rows: JpegRows` and use it for one picture after the other. It keeps its working memory between them, and no address of the input. To stop early, start the next picture or drop the object. Use one per thread.
+
+### `startRows`
+
+```nim fragment
+proc startRows(rows: var JpegRows; data: openArray[byte]; tables: JpegTables;
+               opts: JpegOptions = JpegOptions()): JpegResult
+```
+
+Starts to read the image stream `data` by rows, using `tables` for any table the stream does not define itself. A picture that `rows` was reading before is given up.
+
+Reads the headers up to the first scan and takes the working memory, but decodes no samples. With `jsOk` the rows will come: call `nextRows` until it writes nothing. The result has `info`, `mcusTotal`, and 0 for `written` and `mcus`. Every other status is a refusal, as `decodeJpeg` gives it, and `nextRows` then has no picture to read.
+
+The limits in `opts` count the whole picture, however few rows are read at a time. `maxSamples` refuses more than 89 megapixels in RGB until you raise it. A sequential picture whose first scan holds every component takes working memory for one or two rows of MCUs. A progressive picture, and one of several scans, takes it for the whole picture, though not for its pixels.
+
+Raises nothing.
+
+### `startRows`
+
+```nim fragment
+proc startRows(rows: var JpegRows; data: openArray[byte];
+               opts: JpegOptions = JpegOptions()): JpegResult
+```
+
+Starts to read a whole JPEG file or stream that carries its own tables; see the overload with `tables`.
+
+Raises nothing.
+
+### `nextRows`
+
+```nim fragment
+proc nextRows(rows: var JpegRows; data: openArray[byte];
+              dst: var openArray[byte]): JpegResult
+```
+
+Writes the next rows of the picture to `dst`, as many whole ones as fit, from the start of `dst`. The rows of all calls together are those that `decodeJpeg` writes, from the top of the picture down. `data` is the same bytes that `startRows` got. They may have moved to another address in between.
+
+`written` counts the bytes of the pixels in this call. 0 with any status but `jsBufferSize` and `jsRowState` is the end of the picture, and so is every further call. Damage does not end the rows: go by `written`, not by `ok`. `status` has the first fault from the call on that finds it, and at the end what `decodeJpeg` gives. `mcus` counts the good MCUs found so far. Some can lie in rows still to come.
+
+`opts.stride` is the distance between the rows in `dst`. The last row needs no padding behind it. With `opts.bottomUp` the rows of each call stand in reverse order: the uppermost row of the picture among them comes last. The bytes between and behind the rows are never written.
+
+Two statuses speak of the call and not of the picture. Nothing is then written or lost, and the next call can go on:
+
+- `jsBufferSize`: `dst` is too short for one row, and rows are left.
+
+- `jsRowState`: `startRows` was not called or refused the picture, `data` has another length than it had there, or `dst` shares memory with `data`. Other bytes of the same length are not noticed. They give wrong samples, and no access out of bounds.
+
+Raises nothing.
+
 ## nimJPEGio/segmentbuild
 
 ### `addSegment`
@@ -556,7 +613,9 @@ JpegStatus = enum
   jsBadColour,              ## the stated colour model or output does not fit the components
   jsBadSize,                ## invalid picture dimensions, stride, channel count or orientation
   jsAbsent,                 ## the stream does not hold what was asked for
-  jsBadMetadata              ## the pieces of the metadata are missing, repeated or not valid
+  jsBadMetadata,            ## the pieces of the metadata are missing, repeated or not valid
+  jsRowState ## `nextRows` was called without a picture from `startRows`, with `data` of another
+             ## length, or with a buffer that shares memory with `data`
 ```
 
 Outcome of a JPEG or metadata operation.
@@ -761,8 +820,8 @@ What the headers say about the picture. Damage within metadata payloads leaves d
 JpegResult = object
   status*: JpegStatus        ## the first fault, or no problem; `describe` words it
   info*: JpegInfo            ## valid once the frame header has been read
-  written*: int ## bytes of the picture in the buffer (0: the buffer was not touched). The bytes
-                ## that `JpegOptions.stride` leaves between the rows are not in it
+  written*: int ## bytes of the picture that this call put in the buffer (0: the buffer was not
+                ## touched). The bytes that `JpegOptions.stride` leaves between the rows are not in it
   mcus*: int ## MCUs decoded without a fault, wherever they are in the picture. Those shown
              ## behind a bad code do not count, up to the next restart marker. After damage the
              ## good ones need not be the first, and the result does not say which they are.

@@ -1,4 +1,4 @@
-## JPEG header peeking and decoding into interleaved rows.
+## JPEG header peeking, the way down a picture row by row, and decoding all of it in a call.
 
 import std/importutils
 from std/algorithm import fill
@@ -12,20 +12,22 @@ import
 
 privateAccess(JpegDecoder)
 
-type PictureRows = object
+type PictureRows* = object
   ## How far a picture has come, from its first scan header on. Its MCU rows are judged from
   ## the top, one after the other, and picture rows become ready with them.
-  plan: RowPlan
+  plan*: RowPlan
   ring: bool
     ## the store holds one or two MCU rows, and each row is decoded when its turn comes;
     ## otherwise it holds all of them, and every scan is decoded before the first is judged
+  scansDue: bool ## without a ring: the scans are still to be decoded
   cursor: ScanCursor ## with a ring: where its one scan stands
   across: int ## with a ring: the scan's MCUs in one MCU row
   judged: int ## MCU rows judged
   ready: int ## picture rows, from the top, that can be written
+  written*: int ## picture rows, from the top, that were written
   mcus: int ## good MCUs in the rows judged
   anyMissing: bool ## whether one of those rows misses an MCU
-  status: JpegStatus ## the first fault so far, or why no picture was started
+  status*: JpegStatus ## the first fault so far, or why no picture was started
 
 # ------------------------------------------------------------------ small helpers
 
@@ -159,21 +161,6 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
     else:
       result.status = s
 
-proc admitPicture(d: var JpegDecoder, data: openArray[byte], dstLen: int): JpegStatus =
-  ## Starts just after SOI and returns `jsOk` at the first scan only if the frame,
-  ## output and destination fit their limits.
-  result = walk(d, data)
-  if result == jsOk:
-    if d.eoi:
-      result = if d.hasFrame: jsNoScan else: jsNoFrame
-    else:
-      d.model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
-      result = checkOutput(d)
-      if result == jsOk:
-        let needed = outputSize(d.info, d.opts)
-        if needed == 0 or dstLen < needed: # 0: more than any buffer holds
-          result = jsBufferSize
-
 proc holdMcuRows(d: var JpegDecoder, band: RowBand) =
   ## Says which MCU rows the planes and states hold, for the picture and each component.
   d.mcuRows = band
@@ -197,10 +184,9 @@ proc takeMcuRow(d: var JpegDecoder, row: int) =
       d.states[i].toOpenArray(start + sent, start + c.gridW - 1).fill(good)
 
 proc allocatePicture(d: var JpegDecoder, held: int) =
-  ## Sizes planes and states for `held` MCU rows of the admitted picture, takes the first
-  ## ones and resets the progressive scan state. Relies on `held in 1 .. d.mcusY`. A
-  ## progressive picture and one of several scans need all rows at once, and so does
-  ## `allDone`.
+  ## Sizes planes and states for `held` MCU rows of the admitted picture and takes the first
+  ## ones. Relies on `held in 1 .. d.mcusY`. A progressive picture and one of several scans
+  ## need all rows at once, and so does `allDone`.
   d.inverted =
     case d.opts.inverted
     of jiAuto: d.info.inverted
@@ -220,10 +206,6 @@ proc allocatePicture(d: var JpegDecoder, held: int) =
       d.coefs[i].setLen(n)
       if n > 0:
         zeroMem(addr d.coefs[i][0], n * sizeof(int16))
-      for k in 0 ..< 64:
-        d.coefAl[i][k] = -1
-      d.pquantSet[i] = false
-    d.scans = 0
 
 proc reset(d: var JpegDecoder, tables: JpegTables, opts: JpegOptions) =
   ## A decoder ready for a new stream, keeping its memory.
@@ -236,7 +218,6 @@ proc reset(d: var JpegDecoder, tables: JpegTables, opts: JpegOptions) =
   d.hasFrame = false
   d.eoi = false
   d.sawEoi = false
-  d.started = false
   d.ri = 0
   d.ncomp = 0
   d.outW = 0
@@ -250,6 +231,30 @@ proc reset(d: var JpegDecoder, tables: JpegTables, opts: JpegOptions) =
   d.model = jcGrey
   d.peeking = false
   d.inverted = false
+  # What the scans of a progressive picture have sent. The first is checked against it.
+  d.scans = 0
+  for i in 0 .. 3:
+    d.pquantSet[i] = false
+    for k in 0 ..< 64:
+      d.coefAl[i][k] = -1
+
+proc admitPicture*(
+    d: var JpegDecoder, data: openArray[byte], tables: JpegTables, opts: JpegOptions
+): JpegStatus =
+  ## Resets the decoder and reads the headers. Returns `jsOk` at the first scan, only if
+  ## the frame and the output fit their limits. The size of a buffer is not looked at.
+  reset(d, tables, opts)
+  if hasSoi(data):
+    d.pos = 2
+    result = walk(d, data)
+    if result == jsOk:
+      if d.eoi:
+        result = if d.hasFrame: jsNoScan else: jsNoFrame
+      else:
+        d.model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
+        result = checkOutput(d)
+  else:
+    result = jsNotJpeg
 
 proc decodeScans(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
   ## Starts at the first scan, with a store of all rows, and keeps the first fault
@@ -291,19 +296,23 @@ func finalStatus(d: JpegDecoder, picture: PictureRows): JpegStatus =
   if result == jsOk and picture.mcus != d.mcusX * d.mcusY:
     result = jsDamaged
 
-proc startPicture(
+proc startPicture*(
     d: var JpegDecoder,
     data: openArray[byte],
     wholeStore: bool,
     picture: var PictureRows,
 ) =
   ## Stands at the first scan of the admitted picture. Chooses its store by the header of
-  ## that scan, and sizes it. A sequential scan that holds every component is then decoded
-  ## row by row, unless `wholeStore` asks for all rows at once. Of every other picture all
-  ## scans are decoded here. `d.started` says afterwards whether there is a picture, and
-  ## `picture.status` why not.
+  ## that scan, and sizes it. A sequential scan that holds every component gets a ring,
+  ## unless `wholeStore` asks for all rows at once. No scan is decoded yet.
+  ## `picture.status` is `jsOk` if there is a picture, and otherwise why its first scan was
+  ## refused.
   var scan: SequentialScan
-  if not d.info.progressive:
+  if d.info.progressive:
+    picture.status = checkProgressiveScan(d, data)
+  else:
+    # What is parsed here serves the ring alone. For a store of all rows the header is
+    # only checked: `decodeScans` parses it again, like that of every later scan.
     picture.status = parseSequentialScan(d, data, scan)
     picture.ring = scan.sel.ns == d.ncomp and not wholeStore
   if picture.status == jsOk:
@@ -321,17 +330,21 @@ proc startPicture(
       picture.cursor = startScan(d, scan)
       picture.across = mcusPerRow(d, scan.sel)
     else:
-      picture.status = decodeScans(d, data)
-      if d.started and d.info.progressive:
-        finishProgressive(d)
-        d.info.incomplete = not progressiveComplete(d)
+      picture.scansDue = true
 
 proc readyMcuRow(d: var JpegDecoder, data: openArray[byte], picture: var PictureRows) =
-  ## Judges the next MCU row of a started picture, in a ring after decoding it, and moves
-  ## `picture.ready` on. The rows that were ready before have to be written by then: in a
-  ## ring the new row takes the place of the oldest. `data` is the same in every call.
+  ## Judges the next MCU row of a started picture and moves `picture.ready` on. In a ring
+  ## the row is decoded first; without one, every scan before the first row. The rows that
+  ## were ready before have to be written by then: in a ring the new row takes the place of
+  ## the oldest. `data` is the same in every call.
   let row = picture.judged
-  if picture.ring:
+  if picture.scansDue:
+    picture.scansDue = false
+    picture.status = decodeScans(d, data)
+    if d.info.progressive:
+      finishProgressive(d)
+      d.info.incomplete = not progressiveComplete(d)
+  elif picture.ring:
     takeMcuRow(d, row)
     # Behind damage the scan can go on further down. The row, or its first part, is then
     # left as it was taken: missing.
@@ -342,20 +355,35 @@ proc readyMcuRow(d: var JpegDecoder, data: openArray[byte], picture: var Picture
   inc picture.judged
   picture.ready = d.readyRows(picture.plan, picture.judged)
 
-proc writePicture(
+proc writeRows*(
     d: var JpegDecoder,
     data: openArray[byte],
     picture: var PictureRows,
+    count: int,
     dst: var openArray[byte],
 ) =
-  ## Writes all rows of a started picture, whatever faults the scan still has.
-  var written = 0
-  while picture.judged < d.mcusY:
-    readyMcuRow(d, data, picture)
-    emitRows(d, picture.plan, written, picture.ready, dst)
-    written = picture.ready
+  ## Writes the next `count` rows of a started picture to `dst`, whatever faults its scans
+  ## have. Relies on so many being left, and on `dst` having room for them. `data` is the
+  ## same in every call and shares no memory with `dst`, unless all rows are held and
+  ## written at once.
+  let batch = picture.written ..< picture.written + count
+  while picture.written <= batch.b:
+    if picture.written == picture.ready:
+      readyMcuRow(d, data, picture)
+    let stop = min(picture.ready, batch.b + 1)
+    emitRows(d, picture.plan, picture.written ..< stop, batch, dst)
+    picture.written = stop
 
-func overlap(a, b: openArray[byte]): bool =
+func outcome*(d: JpegDecoder, picture: PictureRows): JpegResult =
+  ## The result of a picture as far as its rows are judged, or of a refused one, with
+  ## `written` 0.
+  result = JpegResult(status: picture.status, info: d.info, mcus: picture.mcus)
+  if d.hasFrame:
+    result.mcusTotal = d.mcusX * d.mcusY
+    if picture.judged == d.mcusY:
+      result.status = finalStatus(d, picture)
+
+func overlap*(a, b: openArray[byte]): bool =
   ## Whether the two share a byte of memory.
   if a.len == 0 or b.len == 0:
     result = false
@@ -378,25 +406,20 @@ proc decodeImpl(
 ): JpegResult =
   ## `wholeStore` keeps every row where a ring would do, with the same result. The tests
   ## compare the two.
-  reset(d, tables, opts)
-  if hasSoi(data):
-    d.pos = 2
-    var picture = PictureRows(status: admitPicture(d, data, dst.len))
-    if picture.status == jsOk:
+  var picture = PictureRows(status: admitPicture(d, data, tables, opts))
+  if picture.status == jsOk:
+    let needed = outputSize(d.info, opts)
+    if needed == 0 or dst.len < needed: # 0: more than any buffer holds
+      picture.status = jsBufferSize
+    else:
       # A ring writes rows while the scan is still read, so it may not write over the scan.
       startPicture(d, data, wholeStore or overlap(data, dst), picture)
-    if d.started:
-      writePicture(d, data, picture, dst)
-      result.status = finalStatus(d, picture)
-      result.mcus = picture.mcus
-      result.written = pictureBytes(d)
-    else:
-      result.status = picture.status
-    result.info = d.info
-    if d.hasFrame:
-      result.mcusTotal = d.mcusX * d.mcusY
-  else:
-    result.status = jsNotJpeg
+  var written = 0
+  if picture.status == jsOk:
+    writeRows(d, data, picture, d.outH, dst)
+    written = pictureBytes(d)
+  result = outcome(d, picture)
+  result.written = written
 
 proc decodeJpeg*(
     dec: var JpegDecoder,
@@ -446,8 +469,11 @@ proc decodeJpeg*(
   ## orientation. The decoder writes the pixels in the stored orientation.
   ## Apply `orientPixels` to turn them for display.
   ## `data` and `dst` may overlap. The result is the same, but the decode then needs
-  ## working memory for the whole picture. Otherwise a sequential picture whose first
-  ## scan holds every component needs it for one or two rows of MCUs only.
+  ## working memory for the whole picture. That they share memory is seen by its address
+  ## alone: do not pass two mappings of the same pages of a file. Otherwise a sequential
+  ## picture whose first scan holds every component needs working memory for one or two
+  ## rows of MCUs only.
+  ## For a picture whose pixels do not fit in memory, use `startRows` and `nextRows`.
   ## `dec` retains its workspace between calls and allocates when a decode
   ## needs more capacity, for example for a wider picture, for one of several scans or
   ## for progressive coefficients, even when the picture size is unchanged.

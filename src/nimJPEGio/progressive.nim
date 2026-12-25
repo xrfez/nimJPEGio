@@ -72,7 +72,6 @@ proc beginProgressiveScan(d: var JpegDecoder, scan: ProgressiveScan) =
     for k in scan.ss .. scan.se:
       d.coefAl[ci][k] = int8(scan.al)
   inc d.scans
-  d.started = true
 
 proc decodeAcBand(
     r: var BitReader,
@@ -217,6 +216,11 @@ proc decodeProgressiveScan(
       pred = [0'i64, 0, 0, 0]
       eobrun = 0
   d.pos = min(r.pos, data.len)
+
+proc checkProgressiveScan*(d: JpegDecoder, data: openArray[byte]): JpegStatus =
+  ## Whether `runProgScan` accepts the scan header at `d.sosA`..`d.sosB`. Needs no store.
+  var scan: ProgressiveScan
+  result = parseProgressiveScan(d, data, scan)
 
 proc runProgScan*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
   ## Parses the scan header at `d.sosA`..`d.sosB`, checks it against the rules of a

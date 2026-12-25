@@ -14,6 +14,9 @@
 ## which the libFuzzer target uses.
 ## The draw of `stride` or `bottomUp` left out: "few pictures with a stride", "few pictures
 ## from the bottom". A stride or an order that `emit` ignores: "a wrong row".
+## One picture in three is read a few rows at a time too. The draw of it left out: "few
+## pictures by rows". Rows ready but past the buffer
+## taken for written: an IndexDefect.
 
 import nimJPEGio
 
@@ -21,8 +24,10 @@ static:
   doAssert not declared(Huff)
   doAssert not declared(BitReader)
   doAssert not declared(runScan)
+  doAssert not declared(PictureRows)
   doAssert not compiles(default(JpegDecoder).planes)
   doAssert not compiles(default(JpegTables).quant)
+  doAssert not compiles(default(JpegRows).picture)
 
 import std/[algorithm, assertions, os, sequtils]
 import utils/[jpegprobe, jpegwrite]
@@ -195,7 +200,8 @@ proc main*() =
   for stream in pool:
     exercise(stream)
   var dec: JpegDecoder
-  var good, partial, refused, ofTwo = 0
+  var rows: JpegRows
+  var good, partial, refused, ofTwo, byRows = 0
   var outputs: set[JpegOutput]
   var padded, turned = 0
   for i in 0 ..< Count:
@@ -244,6 +250,8 @@ proc main*() =
       else:
         0
     let (status, written) = probe(dec, stream, opts, tables, shortBy)
+    if r.next(3) == 0 and probeRows(rows, stream, opts, tables, r.next(1 shl 20)) > 0:
+      inc byRows
     case status
     of jsOk:
       inc good
@@ -261,6 +269,7 @@ proc main*() =
     "mix: " & $good & " ok, " & $partial & " partial, " & $refused & " refused"
   doAssert padded > Count div 10, "few pictures with a stride: " & $padded
   doAssert turned > Count div 10, "few pictures from the bottom: " & $turned
+  doAssert byRows > Count div 10, "few pictures by rows: " & $byRows
   doAssert ofTwo > 0, "no picture of two components"
   for output in JpegOutput:
     doAssert output in outputs, "no decode wrote pixels as " & $output

@@ -8,7 +8,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 
 - `src/nimJPEGio.nim` holds the public module documentation and re-exports the API.
   Imports `decoder`, `decoderstate`, `encodeoptions`, `encoder`, `files`, `markers`,
-  `metacopy`, `metadata`, `orient`, `segmentbuild`, `segmentwalk`, `types`, and `writefile`.
+  `metacopy`, `metadata`, `orient`, `picture`, `rowreader`, `segmentbuild`, `segmentwalk`,
+  `types`, and `writefile`.
 - `types` defines the shared tables, colour, status and metadata types, as well as
   the decode options and results. It provides the status helpers `describe` and `ok`.
   Construct decode settings with `JpegOptions()` to initialize their defaults.
@@ -22,6 +23,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   down the picture (see "From the scan to the rows"), and provides the output size and pixel
   density helpers. Imports `decoderstate`, `layout`, `markers`, `output`, `progressive`,
   `scanheader`, `segmentwalk`, `sequential`, and `types`.
+- `rowreader` provides `JpegRows`, `startRows` and `nextRows`, which read a picture a few rows
+  at a time. It checks the calls and leaves the rest to the driver in `decoder`. Imports
+  `decoder`, `decoderstate`, `output`, and `types`.
 - `layout` computes scaled plane geometry, resident buffer sizes and reduced-decode
   limits without allocating. Its `RowBand` says which rows of the picture a store holds and
   in which slot each lies (see "Rows and slots"). Imports `types`.
@@ -184,13 +188,21 @@ it only when that row has been judged.
 - `mcusY` for every other picture, because a later scan returns to the first row, and for a
   call whose input and output overlap, because the ring writes rows while the scan is read.
 
-`PictureRows` says how far a picture has come. `startPicture` chooses and sizes the store.
-With all rows held it also decodes every scan. `readyMcuRow` takes the next MCU row, decodes
-the scan up to its end, judges it, and says which picture rows are ready. `emitRows` writes
-them. They have to be written before the next call, which gives the oldest slot to the next
-row. After damage the scan can go on whole rows further down: the rows between are taken and
+`PictureRows` says how far a picture has come. `admitPicture` reads the headers up to the
+first scan. `startPicture` checks the header of that scan, and chooses and sizes the store. It
+decodes nothing, so a picture that starts has rows, whatever its scans hold. `readyMcuRow`
+takes the next MCU row, decodes the scan up to its end, judges it, and says which picture rows
+are ready. With all rows held it decodes every scan before the first row instead. `emitRows`
+writes the rows. They have to be written before the next `readyMcuRow`, which gives the
+oldest slot to the next row. After damage the scan can go on whole rows further down: the rows between are taken and
 judged like the others, and stay missing. `finalStatus` gives the verdict once every row is
 judged. Good MCUs are counted when their row is judged, since its flags do not outlast it.
+
+`writeRows` goes on with a picture by any number of rows and readies MCU rows only as they
+are needed. `decodeJpeg` asks it for all rows at once, `nextRows` for those that fit into the
+caller's buffer. Rows are placed by their number in that batch, so `bottomUp` turns each batch
+on its own. `JpegRows` keeps the decoder, the `PictureRows` and the length of the data, and
+no address: every call gets the data anew.
 
 `decodeImpl` can be told to hold all rows. The tests compare the two stores that way.
 
@@ -246,8 +258,14 @@ beside them. `-d:jpegChecked` turns the checks back on.
   bytes and the result of a store of all rows, for every sequential fixture and many
   samplings, sound, cut and damaged. It also checks overlapping input and output, which
   pictures use the ring, what memory a decode takes, and the driver row by row.
+- `tests/tjpegnextrows.nim` checks that `startRows` and `nextRows` give the rows, status and
+  counts of one `decodeJpeg` call for every fixture, scale and output, in batches of many
+  sizes, sound, cut and damaged. It also checks the calls that are refused, each followed by
+  one that goes on, data that moves, and what the object holds in memory.
+- `tests/utils/rowread.nim` reads a picture by rows and checks every call. The fuzz probe uses
+  it too.
 - `tests/utils/samplings.nim` makes the sequential streams of many samplings, sound and
-  damaged, that the two tests above share.
+  damaged, that the three tests above share.
 - `tests/tjpegprogresync.nim` checks the same as `tjpegresync` for progressive scans, and that the scans
   behind a damaged one are used in both kinds of picture.
 - `tests/tjpegreadprogressive.nim` checks progressive scans.
@@ -324,7 +342,7 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tfuzzjpeg.nim` checks that decoder internals stay private. It runs generated
   and damaged streams and every prefix of four fixtures through the probe in
   `tests/utils/jpegprobe.nim`. The probe checks segment ranges, metadata agreement
-  and rows with a stride or from the bottom against a packed decode.
+  and rows with a stride or from the bottom against a packed decode, and reads by rows.
   The libFuzzer target `tests/fuzz/fjpeg.nim` also uses the probe.
 - `tests/tjpegencfuzz.nim` runs generated writer calls through the probe in
   `tests/utils/encodeprobe.nim`, which the libFuzzer target `tests/fuzz/fencode.nim` shares:

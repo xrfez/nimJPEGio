@@ -106,6 +106,7 @@ a power loss.
 | `jsBadSize` | Dimensions, stride, channel count or orientation are invalid for the operation. | Check the arguments to `encodeJpeg` or `orientPixels`, or the sizes of a `JpegPicture` you filled. When decoding, set `JpegOptions.stride` to at least the bytes of a row, or to 0. |
 | `jsAbsent` | The requested metadata is absent. | Use a default if the metadata is optional. |
 | `jsBadMetadata` | Metadata is invalid, incomplete, repeated or incompatible with the selected write options. | Validate the segments and density, or omit the metadata if it is optional. |
+| `jsRowState` | `nextRows` was called before `startRows` or after it refused the picture, with `data` of another length, or with a buffer that shares memory with `data`. Nothing was written or lost. | Check the status of `startRows`. Pass the same `data` to every call and a buffer of its own. A picture that was started can go on with the next call. |
 
 The decoder does not return `jsAbsent` or `jsBadMetadata`. An
 exhaustive `case` on `JpegStatus` still needs branches for them.
