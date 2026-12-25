@@ -3,11 +3,13 @@
 ##   nim c --path:src --cc:clang --panics:on -d:jpegChecked -d:noSignalHandler \
 ##     -d:useMalloc --noMain:on -g --passC:-fsanitize=fuzzer,address,undefined \
 ##     --passL:-fsanitize=fuzzer,address,undefined -o:$W/fjpeg tests/fuzz/fjpeg.nim
-##   nim c --path:src -d:fuzzSeeds -o:$W/seeds tests/fuzz/fjpeg.nim
+##   nim c --path:src -d=fuzzSeeds -o:$W/seeds tests/fuzz/fjpeg.nim
 ##   $W/seeds $W/corpus
 ##   $W/fjpeg -max_len=65536 -runs=1000 $W/corpus
 ##
-## Use -d:fuzzStandalone to replay files given on the command line.
+## Use -d=fuzzStandalone to replay files given on the command line.
+## The other builds write `-d=`: tests/tfuzztargets.nim takes every `-d:` here for its one check,
+## which is to see the libFuzzer target.
 
 when defined(fuzzSeeds):
   import std/os

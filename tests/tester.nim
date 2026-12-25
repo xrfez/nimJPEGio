@@ -13,7 +13,8 @@
 ## option or its own mark leaves out is printed as SKIP with the reason.
 ##
 ## Options:
-##   --jobs:N          parallel files (default: half the cores)
+##   --jobs:N          parallel files (default: half the cores), also given to the tests as
+##                     NIM_TEST_JOBS: one that starts compilers or programs of its own keeps to it
 ##   --timeout:S       seconds before a file counts as hung (default 300; 0: no limit)
 ##   --flags:'...'     extra compiler flags for every file (e.g. sanitizers; never -r), also
 ##                     given to the tests as NIM_TEST_FLAGS (read it with parseCmdLine);
@@ -392,6 +393,7 @@ proc main() =
   # Tests that build something themselves build it the same way. Quoted again word by word:
   # parseCmdLine does not know a quote inside a word (--path:"a b").
   putEnv("NIM_TEST_FLAGS", flags.splitFlags.quoteShellCommand)
+  putEnv("NIM_TEST_JOBS", $jobs)
 
   let
     dir = currentSourcePath().parentDir
