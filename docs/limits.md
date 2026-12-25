@@ -27,7 +27,7 @@
 
 ## Editing metadata
 
-`stripMetadata` and `replaceMetadata` work on JPEG bytes in memory. They
+`stripMetadata` and `replaceMetadata` work on files and on bytes in memory. They
 check marker framing through the first EOI, including frame and scan header
 lengths. A cut marker or segment returns `jsTruncated`. Success covers
 framing only. Decoding can still fail on tables, selectors, scan order or
@@ -36,15 +36,40 @@ entropy data.
 Both calls discard everything after the first end-of-image marker (EOI).
 A stream that ends cleanly after a scan can omit EOI. Neither call adds it.
 Fill before removed final segments goes too when no marker follows.
-Without EOI, unmarked bytes after the picture are indistinguishable from
-scan data and stay in the copy. To guarantee removal of a trailer, reject
-images without EOI or decode the pixels and write a new JPEG.
+Without EOI, unmarked bytes stay in the copy while the stream is still in a
+scan, where they are indistinguishable from scan data. After a metadata segment
+has ended the scan they give `jsBadMarker`. To guarantee removal of a trailer,
+reject images without EOI or decode the pixels and write a new JPEG.
 
-The calls work independently of decode limits, with buffers for the edited JPEG
+The calls for bytes work independently of decode limits, with buffers for the edited JPEG
 and preserved metadata. The appended JPEG is at most the size of the input plus
 the supplied or generated replacement segments. `jsTooLarge` means that
 appending the result would exceed the destination's representable length. A
 failure leaves the destination unchanged.
+
+### Editing files
+
+The calls for files hold the source and the result in memory. Each may have at
+most `maxBytes` bytes, 256 MiB by default, else the call returns `jsTooLarge`.
+Every file failure raises `IOError` with the path.
+
+The result is written to a new file in the target's folder and renamed over the
+target, so that folder must be writable. After a refusal or an error the target is
+as it was, or still absent. A process killed while writing can leave a file named
+`.jpeg-*.tmp` there. The calls do not flush to disk, so they promise nothing about
+a power loss.
+
+- An existing target keeps its permissions. On Linux and macOS a read-only target
+  is replaced, on Windows it raises `IOError`. A new file gets the usual ones.
+- The result is a new file: its owner, group, times, access control lists and
+  extended attributes are not copied from the old target. A photo shared through
+  its group may lose that sharing.
+- The target must be a regular file or absent. Anything else at that path, such as
+  a pipe, is replaced by the new file; a directory raises `IOError`.
+- When the target is a symbolic link, the file it points to is replaced and the
+  link stays. Other hard links to the target keep the old contents.
+- On Windows a target that another program holds open can raise `IOError`. It then
+  stays as it was.
 
 ## What a status means
 

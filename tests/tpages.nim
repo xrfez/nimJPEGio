@@ -11,6 +11,8 @@
 ## with 150 newline-terminated lines passes after removing one final line ending.
 ## Marking the metadata example as a fragment fails the upright.jpg example check.
 ## Removing its density swap still fails the JFIF density check on the new page.
+## The folder example fails its check when it matches `.jpg` in lower case only or
+## copies the photos as they are.
 
 import std/[assertions, os, osproc, sets, strutils, tables]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
@@ -131,6 +133,29 @@ proc checkCopiedPicture(dir: string) =
   doAssert profile == @(expected.toOpenArrayByte(0, expected.high)),
     "upright.jpg ICC profile bytes"
 
+proc fillPhotos(root, dir: string) =
+  ## The folder that the metadata page's first example cleans.
+  let camera = root / "tests/data/meta/camera.jpg"
+  createDir(dir)
+  copyFile(camera, dir / "beach.jpg")
+  copyFile(camera, dir / "GARDEN.JPG")
+  writeFile(dir / "cut.jpeg", readFile(camera)[0 ..< 100])
+  writeFile(dir / "notes.txt", "no picture")
+
+proc checkCleanedPhotos(dir: string) =
+  var cleaned: seq[string] = @[]
+  for path in walkDirRec(dir / "shared", relative = true):
+    cleaned.add path
+  doAssert cleaned.toHashSet == ["beach.jpg", "GARDEN.JPG"].toHashSet,
+    "the folder example wrote " & $cleaned
+  let original = readFile(dir / "photos" / "beach.jpg")
+  var expected: seq[byte] = @[]
+  doAssert stripMetadata(original.toOpenArrayByte(0, original.high), expected) == jsOk
+  for name in cleaned:
+    let photo = readFile(dir / "shared" / name)
+    doAssert photo.len < original.len and
+      expected == @(photo.toOpenArrayByte(0, photo.high)), name & " was not cleaned"
+
 proc checkStatuses(page: string) =
   var statuses: set[JpegStatus]
   for place, line in page.places:
@@ -214,6 +239,8 @@ proc main*() =
     copyFile(root / "tests/data/jpeg/grey_7x5_q75.jpg", run / "picture.jpg")
     copyFile(root / "tests/data/meta/camera.icc", run / "profile.icc")
     copyFile(root / "tests/data/meta/camera.jpg", run / "camera.jpg")
+    if page == metadataPage:
+      fillPhotos(root, run / "photos")
     let file = scratch / "page" & $i & ".nim"
     writeFile(file, program)
     let (output, code) = execCmdEx(
@@ -227,6 +254,7 @@ proc main*() =
       "the examples of " & page.relativePath(root) & " fail:\n" & output
     if page == metadataPage:
       checkCopiedPicture(run)
+      checkCleanedPhotos(run)
   doAssert examples(root / "README.md").len > 0, "README.md has no example"
 
 when isMainModule:

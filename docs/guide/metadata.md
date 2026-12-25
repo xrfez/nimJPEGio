@@ -1,33 +1,52 @@
 # Read, strip and replace JPEG metadata
 
-## Take out what is private
+## Clean a folder of photos
 
-Use `stripMetadata` with a fresh byte sequence before sharing a JPEG. It drops
-GPS tags, camera details, previews, XMP, comments and other optional metadata.
-It also drops metadata between scans and everything after the first
-end-of-image marker (EOI).
-The coded picture is copied byte for byte. The output keeps JFIF density, Adobe
-colour markers, a complete ICC profile and only the EXIF orientation needed
-to display the image as before. Damaged ICC chunk sets are dropped.
+Use `stripMetadata` before sharing a JPEG. It drops GPS tags, camera details,
+previews, XMP, comments and other optional metadata, also between scans, and
+everything after the first end-of-image marker (EOI). The coded picture is
+copied byte for byte. The output keeps JFIF density, Adobe colour markers, a
+complete ICC profile and only the EXIF orientation needed to display the
+image as before. Damaged ICC chunk sets are dropped.
 
-Both `stripMetadata` and `replaceMetadata` can return `jsOk` without EOI.
-Without that marker, unmarked bytes after the picture look like coded scan
-data and stay in the copy. If you must be sure the trailer is gone, reject
-photos without EOI or decode the pixels and write a new JPEG.
+This program writes a clean copy of every `.jpg` and `.jpeg` photo in `photos` to
+`shared` and names those it leaves out. Other files in `photos` are passed over.
 
 ```nim
+import std/[os, strutils]
 import nimJPEGio
 
-let photo = readFile("camera.jpg")
-var shared: seq[byte]
-let status = stripMetadata(photo.toOpenArrayByte(0, photo.high), shared)
-if not status.ok: quit describe(status)
-writeFile("share.jpg", shared)
+createDir("shared")
+for _, photo in walkDir("photos"):
+  if photo.splitFile.ext.toLowerAscii in [".jpg", ".jpeg"]:
+    try:
+      let status = stripMetadata(photo, "shared" / photo.extractFilename)
+      if not status.ok:
+        echo "Left out ", photo, ": ", describe(status)
+    except IOError as e:
+      echo "Left out ", photo, ": ", e.msg
 ```
+
+A JPEG that is refused gives a status. A file that cannot be read or written
+raises `IOError` with its path. Either way the target stays as it was, so
+start with an empty `shared` folder: an older copy there is not removed.
+
+To clean a photo where it is, give its path twice:
+`stripMetadata(photo, photo)`. The result is written to a new file beside the
+target and renamed over it, so the target is always the old file or the whole
+new one. See [what the file calls keep](../limits.md#editing-files) for
+permissions, links and size limits.
 
 Inspect the photo itself before sharing it. Faces, signs and other visible
 details are still there. Retained headers, profile contents and coding choices
 can also identify a source.
+
+### Photos without an end marker
+
+Both `stripMetadata` and `replaceMetadata` can return `jsOk` without EOI.
+Unmarked bytes then stay in the copy while the stream is still in a scan,
+because they look like coded scan data. If you must be sure the trailer is
+gone, reject photos without EOI or decode the pixels and write a new JPEG.
 
 ## Replace a profile without re-encoding
 
@@ -50,22 +69,35 @@ the display orientation in a minimal EXIF block.
 ```nim
 import nimJPEGio
 
-let photo = readFile("camera.jpg")
-let profile = readFile("profile.icc")
-let header = peekJpeg(photo)
+let header = peekJpeg(readFile("camera.jpg"))
 if not header.ok: quit describe(header.status)
-var segments, profiled: seq[byte]
+let profile = readFile("profile.icc")
+var segments: seq[byte]
 var status = setOrientation(segments, max(1, header.info.orientation))
 if not status.ok: quit describe(status)
 status = addIccProfile(segments, profile.toOpenArrayByte(0, profile.high))
 if not status.ok: quit describe(status)
-status = replaceMetadata(photo.toOpenArrayByte(0, photo.high), profiled, segments)
+status = replaceMetadata("camera.jpg", "profiled.jpg", segments)
 if not status.ok: quit describe(status)
-writeFile("profiled.jpg", profiled)
 ```
 
-Both calls append to the output sequence. Check the status before saving it.
 See [the framing rules](../limits.md#editing-metadata) for what success means.
+
+## Edit a JPEG in memory
+
+Both calls also take the bytes of a JPEG and append the result to a byte
+sequence. A refusal leaves the sequence unchanged, so check the status before
+using it.
+
+```nim
+import nimJPEGio
+
+let photo = readFile("camera.jpg")
+var shared: seq[byte]
+let status = stripMetadata(photo.toOpenArrayByte(0, photo.high), shared)
+if not status.ok: quit describe(status)
+echo photo.len - shared.len, " bytes of metadata removed"
+```
 
 ## Read resolution and profiles
 

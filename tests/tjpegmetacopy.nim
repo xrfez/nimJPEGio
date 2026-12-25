@@ -5,7 +5,8 @@
 ## bytes appended. Copying directly into an aliased destination fails under ASan.
 ## Keeping fill before a final deleted comment without EOI made a second strip
 ## fail with jsTruncated. Treating the gap after a comment as scan data left fill
-## behind when several final segments were removed.
+## behind when several final segments were removed. An off-by-one in the
+## planned size makes the copy-size assertion fail.
 
 import std/[assertions, os, random, strutils]
 import nimJPEGio
@@ -112,6 +113,7 @@ block pictures:
       edited = changed(data, comment, name)
     checkLastComment(data, name)
     sameSamples(data, edited, name)
+    doAssert edited.len == data.len + comment.len, name & " planned size differs"
     doAssert edited == expected, name & " coded bytes or insertion position changed"
     doAssert stripped(data, name) == data,
       name & " stripping an untagged picture changed it"
