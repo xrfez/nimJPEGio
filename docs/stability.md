@@ -26,10 +26,10 @@ unexported implementation details can change without notice.
 
 The rule for threads is in [Threads and data ownership](architecture.md#threads-and-data-ownership).
 
-Within 1.x, a call keeps the parameters it has today and the exceptions it may
-raise (its `raises` list). The order and `ord` of enum values, and the text
+Within 1.x, a call keeps the parameters it has in 1.0.0 and the exceptions it
+may raise (its `raises` list). The order and `ord` of enum values, and the text
 that `$` gives for them, may also change, so do not store either. A file that
-is refused today may become a picture in a later release. Samples of CMYK
+is refused in 1.0.0 may become a picture in a later release. Samples of CMYK
 turned into RGB or grey may change too, because libjpeg-turbo gives no
 reference for them.
 
