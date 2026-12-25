@@ -1,6 +1,6 @@
 # Package
 
-version       = "0.4.0"
+version       = "0.5.0"
 author        = "xrfez"
 description   = "Pure Nim JPEG (JPG) decode and encode: baseline, progressive, CMYK, YCCK, thumbnails, EXIF and ICC"
 license       = "MIT"
