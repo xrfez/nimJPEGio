@@ -17,9 +17,14 @@ Keep it: a later 1.x release may add a value. Construct options by field name,
 for example `JpegOptions(output: joStored)`, so omitted fields get their
 declared defaults.
 
-The pixels recovered from a damaged JPEG, the bytes produced by the writer,
-the wording of `describe`, performance, and unexported implementation details
-can change without notice. Use `ok` or the status value to check a result.
+The pixels recovered from a damaged JPEG can change without notice. The status
+such a file gets, for example `jsDamaged` or `jsTruncated`, may change too. A
+sound JPEG keeps `jsOk`. Use `ok` or the status value to check a result.
+
+The bytes produced by the writer, the wording of `describe`, performance, and
+unexported implementation details can change without notice.
+
+The rule for threads is in [Threads and data ownership](architecture.md#threads-and-data-ownership).
 
 Within 1.x, a call keeps the parameters it has today and the exceptions it may
 raise (its `raises` list). The order and `ord` of enum values, and the text
