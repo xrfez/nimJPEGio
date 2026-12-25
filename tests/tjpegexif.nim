@@ -365,8 +365,8 @@ block fixtures:
       24,
     ), "orientation 3 preserves pixels"
   var dec: JpegDecoder
-  doAssert probe(dec, camera, Stored) == jsOk
-  doAssert probe(dec, motorola, Stored) == jsOk
+  doAssert probe(dec, camera, Stored).status == jsOk
+  doAssert probe(dec, motorola, Stored).status == jsOk
   let dpi = pixelsPerInch(peekJpeg(motorola).info)
   doAssert dpi.unit == juInch and abs(dpi.x - 299.9994) < 1e-9 and dpi.y == dpi.x
 

@@ -75,9 +75,10 @@ proc probe*(
     opts: JpegOptions,
     tables = JpegTables(),
     shortBy = 0,
-): JpegStatus {.raises: [].} =
+): tuple[status: JpegStatus, written: int] {.raises: [].} =
   ## Check one decode with the reused `dec` against the peek, a fresh decoder
-  ## and, at a reduced scale, the full-size decode.
+  ## and, at a reduced scale, the full-size decode. Returns the status and the
+  ## number of samples written.
   checkSegments(data)
   checkIccProfile(data)
   let (header, needed) = peekSize(data, opts)
@@ -102,7 +103,7 @@ proc probe*(
         peeked.icc == read.icc and peeked.xmp == read.xmp, "metadata differs from peek"
   if opts.scale != jscFull and shortBy == 0:
     checkAgainstFull(decoded, data, tables, opts)
-  result = decoded.status
+  result = (decoded.status, decoded.written)
 
 func hashOf(data: openArray[byte]): uint32 =
   ## FNV-1a.
