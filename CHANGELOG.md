@@ -12,9 +12,9 @@
 
 - Read a picture a few rows at a time, for pixels that do not fit in memory: `startRows`
   reads the headers, and each `nextRows` writes as many whole rows as fit into your buffer.
-  The rows, status and counts are those of `decodeJpeg`. A 4:2:0 picture of 6000 x 4000
-  pixels becomes a PPM file with 5.9 MiB of memory in place of 78, measured as below. See
-  [read a picture larger than memory](docs/guide/large-pictures.md).
+  The rows, status and counts are those of `decodeJpeg`. A large sequential picture becomes a
+  PPM file with a small fraction of the memory that `readJpeg` takes; a progressive file
+  saves less. See [read a picture larger than memory](docs/guide/large-pictures.md).
 - Write rows stored bottom-up, as in most Windows bitmaps, with
   `JpegEncodeOptions.bottomUp`. It works with every layout and `stride`. The calls that
   take a `JpegPicture` ignore it, as they do `stride`.
@@ -26,11 +26,9 @@
 - Decoding takes far less memory beside the pixels: one or two rows of MCUs in place of the
   whole picture, for a sequential picture whose first scan holds every component. The pixels
   and results are the same. Progressive pictures, those of several scans, and a decode whose
-  input and output share memory need what they needed before. Measured on Linux as the peak
-  resident memory (`VmHWM`) of a `-d:release` program that decodes a synthetic 4:2:0 picture
-  of 6000 x 4000 pixels, a gradient with noise at quality 85, into its own RGB buffer: from
-  111 MiB to 76 MiB, of which the file and the pixels are 75. The decode itself adds 0.4 MiB
-  in place of 35.
+  input and output share memory need what they needed before. A `decodeJpeg` of a sequential
+  24-megapixel picture into your own buffer takes less memory than 0.5.0: 72.8 MiB in place
+  of 107.4, in the [measured memory](docs/guide/large-pictures.md#measured-memory).
 
 ## 0.5.0 (2026-12-25)
 

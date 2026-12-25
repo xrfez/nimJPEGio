@@ -72,18 +72,24 @@ Lower `maxSamples` for progressive files if that is too much. A smaller
 
 ## Measured memory
 
-The example converts a synthetic 4:2:0 picture of 6000 x 4000 pixels, a gradient with noise
-at quality 85, with 5.9 MiB of memory, of which the file is 2.9 and the strip 1.1. A program
-that writes the same PPM from `readJpeg` takes 78 MiB. When the same picture is stored as a
-progressive JPEG, the example takes 109 MiB and `readJpeg` 181. These are peaks of the
-resident memory (`VmHWM`) of `-d:release` programs on Linux.
+| Program | 0.5.0 | This version |
+| --- | --- | --- |
+| `readJpeg`, then write a PPM | 112.0 MiB | 77.8 MiB |
+| The example above, by rows | not there | 5.3 MiB |
+| `decodeJpeg` into a buffer of one's own | 107.4 MiB | 72.8 MiB |
+| `readJpeg`, then write a PPM, progressive file | 180.8 MiB | 180.8 MiB |
+| The example above, by rows, progressive file | not there | 108.6 MiB |
+
+Each figure is the peak resident memory (`VmHWM`) of a `-d:release` program on Linux, the
+smallest of three runs in fresh processes, on a synthetic 4:2:0 picture of 6000 x 4000
+pixels, a gradient with noise at quality 85, whose file is 2.3 MiB, sequential or progressive.
 
 ## Rows for a surface or a bitmap
 
 `stride` sets the distance between the rows within your buffer, as for
 [`decodeJpeg`](reading.md#read-into-a-surface). It is set in the options that `startRows`
-gets, before the first call, so take the width from `peekJpeg` first and size the rows
-from it. `outputChannels(info, opts.output)` gives the bytes of a pixel, 3 for `joBgr`;
+gets, before the first call, so call `peekJpeg` first and size the rows from
+`outputWidth(info, opts.scale)`. `outputChannels(info, opts.output)` gives the bytes of a pixel, 3 for `joBgr`;
 the example above writes `* 3` for that. With `bottomUp` the rows of one call lie in
 reverse order: the first of them in the picture comes last. For a file whose rows start at
 the bottom, such as most BMP files, write the parts from the end of the file to its
