@@ -18,6 +18,9 @@
 - Read JPEGs of two components, which PDF files hold: `joStored` gives both samples of a
   pixel and `joGrey` the first component. `orientPixels` and `upright` turn pictures of
   two channels, and `stripMetadata` and `replaceMetadata` accept such files.
+- Progressive pictures decode with fewer instructions: 3.9% fewer in a plain `-d:release`
+  build and 12% fewer with `-march=x86-64-v3` (4:2:0, gcc 12.2, counted with `nim count`).
+  The samples are the same.
 - Read BGR and BGRA with `joBgr` and `joBgra`, and write them with `jlBgr` and
   `jlBgra`. An exhaustive `case` over `JpegOutput` or `JpegLayout` without
   `else` needs the new values.
