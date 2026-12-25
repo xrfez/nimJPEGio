@@ -1,0 +1,46 @@
+# Stability
+
+## From 1.0.0
+
+Within 1.x, the public names exported by `import nimJPEGio`, their defaults,
+and the meanings of existing fields stay the same. For example,
+`JpegPicture.output` describes the layout of its pixel buffer, and decoding
+leaves EXIF orientation for the caller to apply with `upright` if desired.
+
+Where libjpeg-turbo provides a matching reference, decoding a sound JPEG with
+the same options gives the same sample bytes across 1.x releases. This includes
+decodes at 1/2, 1/4 and 1/8 scale with matching libjpeg-turbo settings.
+
+A 1.x release may add enum values and option fields. Include an `else` branch
+in a `case` over a library enum. Nim may say that this `else` is unreachable.
+Keep it: a later 1.x release may add a value. Construct options by field name,
+for example `JpegOptions(output: joStored)`, so omitted fields get their
+declared defaults.
+
+The pixels recovered from a damaged JPEG, the bytes produced by the writer,
+the wording of `describe`, performance, and unexported implementation details
+can change without notice. Use `ok` or the status value to check a result.
+
+Within 1.x, a call keeps the parameters it has today and the exceptions it may
+raise (its `raises` list). The order and `ord` of enum values, and the text
+that `$` gives for them, may also change, so do not store either. A file that
+is refused today may become a picture in a later release. Samples of CMYK
+turned into RGB or grey may change too, because libjpeg-turbo gives no
+reference for them.
+
+## Before 1.0.0
+
+A 0.x minor release may break existing code. The [changelog](../CHANGELOG.md)
+describes breaking changes and how to update your code. The package is planned
+to enter Nimble's package list with 1.0.0. Use the repository URL for 0.x releases.
+
+To pin an exact release, add a requirement like this to your `.nimble` file.
+
+```nim fragment
+requires "https://github.com/xrfez/nimJPEGio == 0.4.0"
+```
+
+## Tested builds
+
+The package requires Nim 2.4.2 or newer. CI tests Nim 2.4.2 with ORC on Linux,
+Windows, and macOS. See the [CI configuration](../.github/workflows/ci.yml).

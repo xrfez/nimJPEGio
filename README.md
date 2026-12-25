@@ -61,8 +61,10 @@ nimJPEGio does not read or write JPEG 2000, JPEG XL, JPEG-LS, or lossless or ari
 ## Documentation and tests
 
 Start at the [documentation index](docs/index.md) for examples you can copy and run.
+See [stability](docs/stability.md) for compatibility across releases and version pinning.
 
 From a checkout, run `nim test` for the suite, `nim docs` for HTML API documentation, or
 `nim test --flags:-d:jpegChecked` to keep the compiler's bounds and overflow checks in the inner loops.
+Use `nim asan NAME --flags:-d:jpegChecked` to add those checks to an AddressSanitizer test run.
 
 Use the [devcontainer](contrib/devcontainer/README.md) for a checkout with Nim and build tools in Docker.
