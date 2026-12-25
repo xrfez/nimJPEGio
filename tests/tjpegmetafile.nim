@@ -12,8 +12,9 @@
 ## - refusals: ignoring the limit for the input, the result or the segments, limits
 ##   off by one, ignoring a missing SOI, a cut or invalid segments, writing despite
 ##   a refusal, leaving a temporary file.
-## - errors: a message without the path, or with a line break or the temporary
-##   file's name, creating the missing folder, ignoring a failed rename, either
+## - errors: a message without the path, or with a line break, a carriage return
+##   (Windows: cutting at the line feed only) or the temporary file's name,
+##   creating the missing folder, ignoring a failed rename, either
 ##   NUL check removed, writing in place in a folder that takes no new file,
 ##   touching the target when the source cannot be read.
 ## - system calls: not trying again after EEXIST, opening without O_EXCL or
@@ -312,8 +313,9 @@ for strip in [true, false]:
           discard edit(src, target, strip, comment)
         except IOError as e:
           error = e.msg
-        doAssert error.len > 0 and '\n' notin error and target in error and
-          ".jpeg-" notin error, "write error is not one line naming the path: " & error
+        doAssert error.len > 0 and '\n' notin error and '\r' notin error and
+          target in error and ".jpeg-" notin error,
+          "write error is not one line naming the path: " & error
       when defined(linux):
         # Opens, then fails to read: the message of the read itself names no path.
         const unreadable = "/proc/self/mem"
