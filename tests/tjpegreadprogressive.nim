@@ -95,7 +95,7 @@ proc main*() =
           checkDequant(store, steps, "lone AC at " & $k)
         store[k] = 0
 
-  when defined(jpegChecked):
+  when defined(jpegChecked) and compileOption("assertions"):
     block dequantised_length:
       var
         steps: array[64, uint16]
