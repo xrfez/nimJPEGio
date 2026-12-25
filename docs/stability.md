@@ -12,12 +12,21 @@ the same options gives the same sample bytes across 1.x releases. This includes
 decodes at 1/2, 1/4 and 1/8 scale with matching libjpeg-turbo settings.
 
 A 1.x release may add enum values and option fields. Include an `else` branch
-in a `case` over a library enum. Construct options by field name, for example
-`JpegOptions(output: joStored)`, so omitted fields get their declared defaults.
+in a `case` over a library enum. Nim may say that this `else` is unreachable.
+Keep it: a later 1.x release may add a value. Construct options by field name,
+for example `JpegOptions(output: joStored)`, so omitted fields get their
+declared defaults.
 
 The pixels recovered from a damaged JPEG, the bytes produced by the writer,
 the wording of `describe`, performance, and unexported implementation details
 can change without notice. Use `ok` or the status value to check a result.
+
+Within 1.x, a call keeps the parameters it has today and the exceptions it may
+raise (its `raises` list). The order and `ord` of enum values, and the text
+that `$` gives for them, may also change, so do not store either. A file that
+is refused today may become a picture in a later release. Samples of CMYK
+turned into RGB or grey may change too, because libjpeg-turbo gives no
+reference for them.
 
 ## Before 1.0.0
 
