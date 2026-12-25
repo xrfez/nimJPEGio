@@ -17,14 +17,19 @@ Keep it: a later 1.x release may add a value. Construct options by field name,
 for example `JpegOptions(output: joStored)`, so omitted fields get their
 declared defaults.
 
-The pixels recovered from a damaged JPEG, the bytes produced by the writer,
-the wording of `describe`, performance, and unexported implementation details
-can change without notice. Use `ok` or the status value to check a result.
+The pixels recovered from a damaged JPEG can change without notice. The status
+such a file gets, for example `jsDamaged` or `jsTruncated`, may change too. A
+sound JPEG keeps `jsOk`. Use `ok` or the status value to check a result.
 
-Within 1.x, a call keeps the parameters it has today and the exceptions it may
-raise (its `raises` list). The order and `ord` of enum values, and the text
+The bytes produced by the writer, the wording of `describe`, performance, and
+unexported implementation details can change without notice.
+
+The rule for threads is in [Threads and data ownership](architecture.md#threads-and-data-ownership).
+
+Within 1.x, a call keeps the parameters it has in 1.0.0 and the exceptions it
+may raise (its `raises` list). The order and `ord` of enum values, and the text
 that `$` gives for them, may also change, so do not store either. A file that
-is refused today may become a picture in a later release. Samples of CMYK
+is refused in 1.0.0 may become a picture in a later release. Samples of CMYK
 turned into RGB or grey may change too, because libjpeg-turbo gives no
 reference for them.
 
@@ -42,5 +47,5 @@ requires "https://github.com/xrfez/nimJPEGio == 0.4.0"
 
 ## Tested builds
 
-The package requires Nim 2.4.2 or newer. CI tests Nim 2.4.2 with ORC on Linux,
+The package requires Nim 2.4.2 or newer. CI tests Nim 2.4.4 with ORC on Linux,
 Windows, and macOS. See the [CI configuration](../.github/workflows/ci.yml).
