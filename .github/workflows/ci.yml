@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jiro4989/setup-nim-action@v2
-        with: { nim-version: '2.4.2' }
+        with: { nim-version: '2.4.4' }
       # Safe here: CI has no bind-mounted sibling repositories.
       - name: Fetch dependencies
         run: if [ "$(jq '.items | length' atlas.lock)" -gt 0 ]; then atlas rep atlas.lock; fi
@@ -33,8 +33,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/nim
-          key: nimcache-linux-2.4.2-${{ github.sha }}
-          restore-keys: nimcache-linux-2.4.2-
+          key: nimcache-linux-2.4.4-${{ github.sha }}
+          restore-keys: nimcache-linux-2.4.4-
       - name: nph, the formatter tformat checks with (keep in step with the nim-dev image)
         run: |
           curl -fsSL -o "$RUNNER_TEMP/nph.tar.gz" https://github.com/arnetheduck/nph/releases/download/v0.7.0/nph-linux_x64.tar.gz
@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jiro4989/setup-nim-action@v2
-        with: { nim-version: '2.4.2' }
+        with: { nim-version: '2.4.4' }
       - name: Tests
         shell: bash
         env:
@@ -92,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jiro4989/setup-nim-action@v2
-        with: { nim-version: '2.4.2' }
+        with: { nim-version: '2.4.4' }
       - name: Tests with Clang AddressSanitizer
         shell: bash
         run: |
@@ -106,12 +106,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jiro4989/setup-nim-action@v2
-        with: { nim-version: '2.4.2' }
+        with: { nim-version: '2.4.4' }
       - uses: actions/cache@v4
         with:
           path: nimcache-macos
-          key: nimcache-macos-2.4.2-${{ github.sha }}
-          restore-keys: nimcache-macos-2.4.2-
+          key: nimcache-macos-2.4.4-${{ github.sha }}
+          restore-keys: nimcache-macos-2.4.4-
       - name: Tests
         shell: bash
         env:
@@ -130,14 +130,14 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: jiro4989/setup-nim-action@v2
-        with: { nim-version: '2.4.2' }
+        with: { nim-version: '2.4.4' }
       - name: Fetch dependencies
         run: if [ "$(jq '.items | length' atlas.lock)" -gt 0 ]; then atlas rep atlas.lock; fi
       - uses: actions/cache@v4
         with:
           path: nimcache-win
-          key: nimcache-windows-2.4.2-${{ github.sha }}
-          restore-keys: nimcache-windows-2.4.2-
+          key: nimcache-windows-2.4.4-${{ github.sha }}
+          restore-keys: nimcache-windows-2.4.4-
       # No display on the runner; timing tests apart, after the others (a loaded runner skews them).
       - name: Tests
         env: { XDG_CACHE_HOME: nimcache-win }
