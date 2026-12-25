@@ -6,6 +6,7 @@
 ## a byte written after the output slice ("wrote past the buffer"), also on the BGR and
 ## BGRA path (seen only since every output is drawn: the draw is `high(JpegOutput)`).
 ## Checking JpegDecoder in place of Huff failed at compile time.
+## Without two components in the pool: "no picture of two components".
 ## Ending each prefix at size instead of size - 1 failed with an IndexDefect.
 
 import nimJPEGio
@@ -39,13 +40,14 @@ proc bytesOf(s: string): seq[byte] =
 
 proc poolOf(r: var Lcg): seq[seq[byte]] =
   var paths: seq[string] = @[]
-  for path in walkFiles(Dir / "*.jpg"):
-    paths.add path
+  for folder in [Dir, Dir / "twocomp"]:
+    for path in walkFiles(folder / "*.jpg"):
+      paths.add path
   paths.sort()
   for f in paths:
     result.add bytesOf(readFile(f))
   for (w, h) in [(1, 1), (7, 5), (17, 33), (64, 48), (131, 69), (203, 18)]:
-    for comps in [1, 3]:
+    for comps in 1 .. 3:
       var pic = newSeq[byte](w * h * comps)
       let kind = r.next 5
       let period = [1, 2, 4, 8][r.next 4]
@@ -72,7 +74,7 @@ proc poolOf(r: var Lcg): seq[seq[byte]] =
         ([2, 1, 1], [2, 2, 2]),
         ([4, 2, 1], [2, 1, 1]),
       ]:
-        if comps == 3 or hs[0] == 1:
+        if comps > 1 or hs[0] == 1:
           for script in ScriptKind:
             let rst = [0, 0, 1, 3, 7][r.next 5]
             result.add encodeJpeg(
@@ -176,7 +178,7 @@ proc main*() =
   for stream in pool:
     exercise(stream)
   var dec: JpegDecoder
-  var good, partial, refused = 0
+  var good, partial, refused, ofTwo = 0
   for i in 0 ..< Count:
     let data = mutate(r, pool, pool[r.next pool.len])
     exercise(data)
@@ -222,12 +224,15 @@ proc main*() =
     case probe(dec, stream, opts, tables, shortBy)
     of jsOk:
       inc good
+      if peekJpeg(stream).info.components == 2:
+        inc ofTwo
     of jsDamaged, jsTruncated:
       inc partial
     else:
       inc refused
   doAssert good > Count div 10 and partial > Count div 20 and refused > Count div 20,
     "mix: " & $good & " ok, " & $partial & " partial, " & $refused & " refused"
+  doAssert ofTwo > 0, "no picture of two components"
 
 when isMainModule:
   main()

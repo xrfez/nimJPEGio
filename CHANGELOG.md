@@ -9,9 +9,15 @@
   255, so `fillAlpha` no longer marks everything that is not good. `JpegResult.status`
   and `mcus` are as before: when `mcus` is below `mcusTotal`, part of the picture is not
   to be trusted. What the data does not reach is still filled.
+- A file of two components gives `jsBadColour` instead of `jsComponents`, with whole
+  `info`, unless you ask for `joStored` or `joGrey`. `JpegInfo.colour` is `jcDefault`
+  for it, which no accepted file gave before.
 
 ### Reading and writing
 
+- Read JPEGs of two components, which PDF files hold: `joStored` gives both samples of a
+  pixel and `joGrey` the first component. `orientPixels` and `upright` turn pictures of
+  two channels, and `stripMetadata` and `replaceMetadata` accept such files.
 - Read BGR and BGRA with `joBgr` and `joBgra`, and write them with `jlBgr` and
   `jlBgra`. An exhaustive `case` over `JpegOutput` or `JpegLayout` without
   `else` needs the new values.

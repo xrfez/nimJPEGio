@@ -1,9 +1,10 @@
 ## A small JPEG encoder for tests and benchmarks: baseline (sequential) and progressive
-## streams of one or three components, any integer subsampling, restart intervals, Huffman
+## streams of one to three components, any integer subsampling, restart intervals, Huffman
 ## tables made from the picture's own symbol counts. It is slow and plain on purpose; its
 ## output is checked by decoding it with the module under test.
 ##
-## `encodeJpeg(spec, pix)` takes interleaved samples (grey, or RGB for three components).
+## `encodeJpeg(spec, pix)` takes interleaved samples (grey, two components that are stored as
+## they are, or RGB for three).
 ## Progressive scripts: `skProgressive` is the libjpeg style (DC first with a point
 ## transform, AC first scans, then DC and AC refinement), `skProgressivePlain` has no
 ## successive approximation (one DC scan, one AC scan per component).
@@ -22,7 +23,7 @@ type
 
   JpegSpec* = object
     width*, height*: int
-    comps*: int ## 1 (grey) or 3 (RGB converted to YCbCr)
+    comps*: int ## 1 (grey), 2 (stored as given) or 3 (RGB converted to YCbCr)
     h*, v*: array[3, int] ## sampling factors; the largest must be a multiple of each
     script*: ScriptKind
     restart*: int ## MCUs between restart markers, 0: none
@@ -426,8 +427,8 @@ proc transform(e: var Enc, pix: openArray[byte]) =
           for i in 0 ..< fx:
             let x = min(px * fx + i, sp.width - 1)
             let y = min(py * fy + j, sp.height - 1)
-            if sp.comps == 1:
-              s += float(pix[y * sp.width + x])
+            if sp.comps < 3:
+              s += float(pix[(y * sp.width + x) * sp.comps + ci])
             else:
               let o = (y * sp.width + x) * 3
               let r = float(pix[o])
@@ -503,7 +504,7 @@ proc writeScan(e: var Enc, sc: Scan) =
 
 proc encodeJpeg*(spec: JpegSpec, pix: openArray[byte]): seq[byte] =
   ## The stream for `pix`, `spec.comps` samples a pixel.
-  doAssert spec.comps in [1, 3] and pix.len >= spec.width * spec.height * spec.comps
+  doAssert spec.comps in 1 .. 3 and pix.len >= spec.width * spec.height * spec.comps
   var e = Enc(spec: spec)
   for ci in 0 ..< spec.comps:
     e.hmax = max(e.hmax, spec.h[ci])

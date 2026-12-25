@@ -22,7 +22,7 @@ func readFrame(
       result = jsDnl
     elif be16(data, a + 3) == 0:
       result = jsBadFrame
-    elif count notin {1, 3, 4}:
+    elif count notin 1 .. 4:
       result = jsComponents
     elif span.b - a != 6 + 3 * count:
       result = jsBadFrame

@@ -199,7 +199,8 @@ proc main*() =
     z = patched(base, sof + 7, 0)
     z[sof + 8] = 0
     doAssert status(z) == jsBadFrame
-    doAssert status(patched(base, sof + 9, 2)) == jsComponents
+    doAssert status(patched(base, sof + 9, 2)) == jsBadFrame
+      # two, in the length of three
     doAssert status(patched(base, sof + 9, 0)) == jsComponents
     doAssert status(patched(base, sof + 9, 5)) == jsComponents
     doAssert status(patched(base, sof + 11, 0x05)) == jsBadSampling

@@ -54,7 +54,7 @@
 ##   scans, with end-of-band runs and correction bits), interleaved DC scans and
 ##   restart intervals. The coefficients of the whole picture are kept until the
 ##   last scan, then transformed once.
-## * 1, 3 or 4 components with sampling factors 1..4 in each direction (4:4:4,
+## * 1 to 4 components with sampling factors 1..4 in each direction (4:4:4,
 ##   4:2:2, 4:2:0, 4:1:1 and unusual ones; ratios that are not whole numbers
 ##   are decoded by replication but were not compared with another decoder);
 ##   interleaved and non-interleaved scans.
@@ -70,7 +70,7 @@
 ## =========================================
 ## Arithmetic coding or a DAC marker, lossless coding, differential frames or
 ## DHP or EXP markers, precision other than 8 bits, a zero frame height or a
-## DNL marker, and any component count other than 1, 3 or 4.
+## DNL marker, and any component count other than 1 to 4.
 ## Decoding stops once the picture is complete, so later markers are skipped.
 ##
 ## Progressive scan scripts
@@ -150,6 +150,11 @@
 ## YCbCr unless their ids are the letters 'R', 'G', 'B' (then RGB). With four
 ## components (JFIF is ignored) no Adobe segment means CMYK, Adobe transform 0
 ## CMYK and any other transform YCCK.
+##
+## Two components, as in PDF images of two inks, have no model: `JpegInfo.colour` is
+## `jcDefault`. `joStored` gives both samples of a pixel and `joGrey` the first
+## component. Every other output, the default too, and every model the caller states
+## give `jsBadColour`, with `JpegInfo.components` 2 to tell the case.
 ##
 ## An Adobe marker signals inverted CMYK, where 255 means no ink.
 ## `JpegInfo.inverted` reports this convention from the markers. `joStored`

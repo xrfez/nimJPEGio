@@ -8,11 +8,16 @@
   or chrominance for slot 1. Definitions in the image take precedence over
   caller tables, which take precedence over the defaults.
 - 8-bit progressive Huffman JPEG (SOF2).
-- One, three or four components with sampling factors from 1 to 4. Ratios that
+- One to four components with sampling factors from 1 to 4. Ratios that
   are not whole numbers decode by replication and were not compared with
   another decoder.
 - Grey, YCbCr, RGB, CMYK and YCCK. Output is RGB by default and can be grey,
   RGBA, BGR, BGRA, stored samples or, for four-component input, CMYK.
+- Two components, as in PDF images of two inks. No marker says what they mean, so
+  `joStored` gives both samples of a pixel, `joGrey` gives the first component alone,
+  and every other output, the default RGB too, is `jsBadColour`. `info` is complete
+  then, so check for `components` 2 and decode again with one of those outputs.
+  `upright` turns such pictures. The writer does not store them.
 - Abbreviated image streams with tables read separately by `readJpegTables`.
 
 ## What it does not do
@@ -91,11 +96,11 @@ a power loss.
 | `jsHierarchical` | The decoder found a differential frame or a DHP or EXP marker before the picture was complete. | Use a decoder that supports hierarchical JPEG. |
 | `jsPrecision` | The sample precision is other than 8 bits. | Use a decoder that supports that precision. |
 | `jsDnl` | The frame height is zero, or the decoder found a DNL (Define Number of Lines) marker before the picture was complete. A DNL marker can give this status even when the frame height is nonzero. | Use a decoder with DNL support or obtain a file that stores the height only in its frame header. |
-| `jsComponents` | The frame has a component count other than one, three or four. | Obtain a copy with a supported component layout. |
+| `jsComponents` | The frame has no components or more than four. | Obtain a copy with a supported component layout. |
 | `jsBadSampling` | A sampling factor is outside 1 to 4. | Check the frame header or obtain a valid copy. |
 | `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. For file and metadata reading, check `maxBytes`. For writing, keep each side at most 65535 and shorten a metadata payload that is too long for its `add` call. |
 | `jsBufferSize` | A caller-supplied buffer is too short, or tightly packed pixels for the encoder are longer than the picture. | Size decode output with `outputSize`. For encoding, set `layout` to what the pixels are and give exactly the picture, or set `stride`. For orientation, size both buffers for the full picture. |
-| `jsBadColour` | The colour model or output is incompatible with the components, or the writer cannot encode the requested model. | Match the output or writer options to the input layout. |
+| `jsBadColour` | The colour model or output is incompatible with the components, or the writer cannot encode the requested model. An image of two components gives this for every output but `joStored` and `joGrey`, and for every `JpegOptions.colour` but `jcDefault`. | Match the output or writer options to the input layout. When `info.components` is 2, decode with `joStored` or `joGrey`. |
 | `jsBadSize` | Dimensions, stride, channel count or orientation are invalid for the operation. | Check the arguments to `encodeJpeg` or `orientPixels`, or the sizes of a `JpegPicture` you filled. |
 | `jsAbsent` | The requested metadata is absent. | Use a default if the metadata is optional. |
 | `jsBadMetadata` | Metadata is invalid, incomplete, repeated or incompatible with the selected write options. | Validate the segments and density, or omit the metadata if it is optional. |

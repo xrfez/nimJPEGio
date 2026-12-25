@@ -15,10 +15,10 @@ when defined(fuzzSeeds):
   proc main*() =
     let dir = paramStr(1)
     createDir(dir)
-    for path in walkFiles(
-      currentSourcePath().parentDir.parentDir / "data" / "jpeg" / "*.jpg"
-    ):
-      copyFile(path, dir / path.extractFilename)
+    let fixtures = currentSourcePath().parentDir.parentDir / "data" / "jpeg"
+    for folder in [fixtures, fixtures / "twocomp"]:
+      for path in walkFiles(folder / "*.jpg"):
+        copyFile(path, dir / path.extractFilename)
 
 elif defined(fuzzStandalone):
   import std/os

@@ -12,6 +12,8 @@ func defaultColour(info: JpegInfo): JpegColour =
   case info.components
   of 1:
     result = jcGrey
+  of 2:
+    result = jcDefault # two inks, luma and alpha, ...: the file does not say
   of 3:
     if info.jfif:
       result = jcYCbCr
@@ -88,7 +90,7 @@ proc parseSof(
     return jsDnl
   if w == 0:
     return jsBadFrame
-  if nf != 1 and nf != 3 and nf != 4:
+  if nf notin 1 .. 4:
     return jsComponents
   if b - a != 6 + 3 * nf:
     return jsBadFrame

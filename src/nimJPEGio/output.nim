@@ -26,6 +26,12 @@ proc lumaRow(r0, r1, r2: openArray[byte], dst: var openArray[byte], o, w: int) =
         8
     )
 
+proc interleave2(r0, r1: openArray[byte], dst: var openArray[byte], o, w: int) =
+  ## Relies on `w <= r0.len`, `w <= r1.len` and `o + 2 * w <= dst.len`.
+  for x in 0 ..< w:
+    dst[o + 2 * x] = r0[x]
+    dst[o + 2 * x + 1] = r1[x]
+
 proc interleave3(r0, r1, r2: openArray[byte], dst: var openArray[byte], o, w: int) =
   for x in 0 ..< w:
     dst[o + 3 * x] = r0[x]
@@ -76,8 +82,7 @@ proc pack(
       4
     else:
       (if model == jcGrey: 1 else: 3)
-  if o < 0 or w < 0 or o + w * chans > dst.len or nin < need or nin > 4 or nin == 2 or
-      (output == joStored and nin != 1 and nin != 3 and nin != 4) or
+  if o < 0 or w < 0 or o + w * chans > dst.len or nin < need or nin notin 1 .. 4 or
       (output == joCmyk and nin != 4):
     return
   for i in 0 ..< nin:
@@ -88,6 +93,8 @@ proc pack(
     case nin
     of 1:
       copyRow(rows[0], dst, o, w)
+    of 2:
+      interleave2(rows[0], rows[1], dst, o, w)
     of 3:
       interleave3(rows[0], rows[1], rows[2], dst, o, w)
     else:
@@ -200,8 +207,8 @@ proc emitRow(
         d.rows[i][j] = 0 # never a stale row
   var cur = model
   if output != joStored:
-    if model == jcYCbCr and output == joGrey:
-      cur = jcGrey # the luma is the grey picture
+    if model in {jcYCbCr, jcDefault} and output == joGrey:
+      cur = jcGrey # the luma, or the first of two components, is the grey picture
     elif model == jcYCbCr:
       yccToRgb(d.rows[0], d.rows[1], d.rows[2], w, false)
       cur = jcRgb

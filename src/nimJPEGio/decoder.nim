@@ -76,11 +76,13 @@ proc checkOutput(d: JpegDecoder): JpegStatus =
   ## Whether the colour model and the output fit the stream and the output and
   ## the planes are within their limits; peek and decode agree through this one test.
   let model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
+  # Two components keep `jcDefault`: no rule names a model, and the caller forced none.
   let need =
     case model
+    of jcDefault: 2
     of jcGrey: 1
     of jcYCbCr, jcRgb: 3
-    else: 4
+    of jcCmyk, jcYcck: 4
   let size = outputSize(d)
   if need != d.info.components or size == 0:
     result = jsBadColour
