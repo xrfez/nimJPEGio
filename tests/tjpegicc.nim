@@ -2,7 +2,8 @@
 ## damaged headers, the size limit, and `dst` kept on each refusal.
 ##
 ## Seen to fail with the count agreement check removed, with the walk stopped
-## at the first complete profile, and with the old `jsTooLarge` description.
+## at the first complete profile, with the old `jsTooLarge` description, and with
+## `jsRowState` moved in front of `jsBadMetadata` (the order of the older statuses).
 
 import std/assertions
 import nimJPEGio
@@ -142,4 +143,6 @@ block emptyDst:
   doAssert describe(jsAbsent) == "the stream does not hold what was asked for"
   doAssert describe(jsBadMetadata) ==
     "the pieces of the metadata are missing, repeated or not valid"
-  doAssert ord(jsAbsent) == ord(jsBadSize) + 1 and high(JpegStatus) == jsBadMetadata
+  doAssert ord(jsAbsent) == ord(jsBadSize) + 1 and
+    ord(jsBadMetadata) == ord(jsAbsent) + 1,
+    "the older statuses keep their places; new ones come behind them"
