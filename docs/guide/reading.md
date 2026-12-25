@@ -30,10 +30,8 @@ These limits fit pictures of up to 20 megapixels read as RGB. A larger picture g
 pixel and reaches the limit at 15 megapixels. Choose values that fit your memory and
 the number of decodes running at once: see [limits for uploads](../limits.md#limits-for-uploads).
 
-A partial picture has its full size, and the parts the data does not reach are
-black unless you set `fill`. A sequential scan goes on after a bad code, so what
-follows it is shown as decoded, but it is a guess and does not count in `mcus`.
-Label it as partial if you show it. See
+A partial picture has its full size. Parts of it can be missing, which are black unless
+you set `fill`, and parts can be wrong. Label it as partial if you show it. See
 [partial pictures](../limits.md#partial-pictures).
 
 `readJpeg` raises `IOError` when the file cannot be opened or read. Faults in the JPEG
