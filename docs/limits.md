@@ -78,6 +78,19 @@ a power loss.
 - On Windows a target that another program holds open can raise `IOError`. It then
   stays as it was.
 
+## Writing files
+
+`writeJpeg` encodes in memory. A refusal gives a status and does not touch the path.
+The file is then written and renamed as in [editing files](#editing-files), and the
+same holds for permissions, owner and access lists, links, a killed process and power
+loss. The target's folder must be writable. After an `IOError` an old file is as it
+was, and an absent one is still absent.
+
+- An existing device or pipe is written directly and stays what it is. A failed write
+  can leave a part of the JPEG in it.
+- `/dev/stdout` redirected to a file is that file, so it is replaced. What the program
+  prints afterwards goes to the old one and is lost.
+
 ## What a status means
 
 | Status | What happened | What to do |

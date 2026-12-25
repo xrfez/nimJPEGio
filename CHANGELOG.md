@@ -11,6 +11,17 @@
 - `JpegStatus` has a new last value, `jsBadQuality`. An exhaustive `case` over it without
   `else` no longer compiles. Add an `else`, or a branch for the new value. An array indexed
   by it needs one more entry.
+- `writeJpeg` needs a folder it can write to, also to replace a file that is there. The
+  replaced file is a new one: it keeps its permissions, but not its owner or access lists,
+  and other hard links keep the old picture. On Linux and macOS a read-only file is now
+  replaced where it raised `IOError` before.
+
+### Reading and writing
+
+- `writeJpeg` no longer destroys the old file when a write fails or the program is killed.
+  It writes the JPEG beside the target and renames it once it is complete. A device or a
+  pipe is written directly, as before. See
+  [writing files](docs/limits.md#writing-files).
 
 ### Reading and writing
 

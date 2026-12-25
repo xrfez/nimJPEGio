@@ -1,16 +1,6 @@
-## Writes encoded JPEG bytes to a file.
+## Encodes a JPEG and writes it to a file.
 
-import std/syncio
-import ./[encodeoptions, encoder, types]
-
-proc writeData(path: string, data: seq[byte]) {.raises: [IOError].} =
-  # Unbuffered writes report errors here. Nim's close discards flush errors.
-  let file = open(path, fmWrite, bufSize = 0)
-  try:
-    if writeBytes(file, data, 0, data.len) != data.len:
-      raise newException(IOError, "cannot write JPEG file " & path)
-  finally:
-    close(file)
+import ./[atomicfile, encodeoptions, encoder, types]
 
 proc writeJpeg*(
     path: string,
@@ -23,9 +13,17 @@ proc writeJpeg*(
   ## the encoder's status and leaves the path untouched. `pixels` follows
   ## the length rule of `encodeJpeg`, and `opts.stride` and `opts.bottomUp` say
   ## how its rows are stored.
-  ## Raises `IOError` if the file cannot be opened or written. A failed write
-  ## can leave a partial file. An error the system reports only when the file
-  ## is closed (a network disk, say) is not seen. Writing can block on the disk.
+  ## The JPEG is written to a new file in the target's folder, which must be
+  ## writable, and renamed over the target once it is complete. A symbolic link
+  ## stays, and the file it leads to is replaced. A replaced file is a new one:
+  ## its permission bits are kept, its owner and access lists are not. A
+  ## read-only file is replaced on Linux and macOS, where its folder decides,
+  ## and raises `IOError` on Windows. An existing device or pipe is written
+  ## directly.
+  ## Raises `IOError` naming the path if the file cannot be written or
+  ## replaced. An old file then keeps its bytes and an absent one stays absent,
+  ## but a device or pipe may have taken a part. A program killed while writing
+  ## can leave a file named `.jpeg-*.tmp` in the folder. Writing can block on the disk.
   ## The defaults are quality 75 and 4:2:0 chroma sampling. Pixels keep their
   ## supplied orientation. Apply `upright` to a picture from `readJpeg` first
   ## to keep its displayed orientation. With `sharedTables`, the file requires
@@ -33,7 +31,7 @@ proc writeJpeg*(
   var data: seq[byte] = @[]
   result = encodeJpeg(pixels, width, height, data, opts)
   if result == jsOk:
-    writeData(path, data)
+    writeOrReplace(path, data)
 
 proc writeJpeg*(
     path: string, picture: JpegPicture, opts = JpegEncodeOptions()
@@ -47,9 +45,12 @@ proc writeJpeg*(
   ## `opts.inverted` controls how the new JPEG stores the inks.
   ## The orientation is not applied (see `upright`) and metadata is not copied
   ## (see `copySegments`).
-  ## A refusal returns the encoder's status and leaves the path untouched. File
-  ## errors raise `IOError` as in the call for a buffer of pixels.
+  ## A refusal returns the encoder's status and leaves the path untouched. The
+  ## file is replaced as in the call for a buffer of pixels: only by a finished
+  ## one, in a folder that must be writable, keeping its permission bits but not
+  ## its owner or access lists. A failed write raises `IOError` and leaves the
+  ## old file as it was.
   var data: seq[byte] = @[]
   result = encodeJpeg(picture, data, opts)
   if result == jsOk:
-    writeData(path, data)
+    writeOrReplace(path, data)

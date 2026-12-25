@@ -1,56 +1,131 @@
 ## Seen to fail with altered JPEG bytes for each layout, an append in place of
 ## replacement, and swapped dimensions on readback. Opening on refusal touched
 ## paths for a zero width, short input and an unsupported stored colour.
-## Ignoring open errors, buffering the full-device write, and ignoring a
-## short count from `fwrite` also failed. Replacing `close(file)` with
-## `discard` left an entry in `/proc/self/fd` after a good write and after
-## a failed write.
+## Also seen to fail, each with one line of the library changed:
+## - replacing: writing in place, or not removing the temporary file ("cut write",
+##   "failed rename"), ignoring the count of a write or a failed rename, a mode not
+##   kept, a read-only file refused, a link not followed.
+## - pipes: renaming over them, for a link to one too, a second opening of a Windows
+##   pipe, taking a part of the bytes or none for all, leaving the pipe open, a path
+##   cut at its NUL.
+## - a directory: ignoring that it cannot be opened (another reason in the message).
+## No test here writes to a file in /dev: run as root, a broken library would rename over it.
 
-import std/[assertions, os, sequtils, strutils, tempfiles]
-when defined(linux):
-  from std/posix import access, F_OK
-  from std/syncio import File
-  import std/algorithm
+import std/[algorithm, assertions, os, sequtils, strutils, tempfiles]
+when defined(posix):
+  import std/[osproc, posix]
+elif defined(windows):
+  import std/winlean
 import nimJPEGio
 
 const Rgb = [12'u8, 34, 56, 78, 90, 123]
 
 when defined(linux):
-  # Return a partial write without setting the stream error flag.
-  {.passL: "-Wl,--wrap=fwrite".}
-  var shortenNextWrite = false
+  {.passL: "-Wl,--wrap=write,--wrap=rename".}
 
-  proc realFwrite(
-    data: pointer, size, count: csize_t, file: File
-  ): csize_t {.importc: "__real_fwrite", cdecl, raises: [].}
+  type Fault = enum
+    noFault
+    partialWrite
+    emptyWrite
+    renameFails
 
-  proc wrapFwrite(
-      data: pointer, size, count: csize_t, file: File
-  ): csize_t {.exportc: "__wrap_fwrite", cdecl, raises: [].} =
-    let requested =
-      if shortenNextWrite:
-        count - 1
-      else:
-        count
-    shortenNextWrite = false
-    result = realFwrite(data, size, requested, file)
+  var fault: Fault ## strikes once, at the next call of its kind
 
-  proc checkShortWrite(path: string) =
-    var expected: seq[byte] = @[]
-    doAssert encodeJpeg(Rgb, 2, 1, expected) == jsOk
-    shortenNextWrite = true
-    try:
-      doAssertRaises IOError:
-        discard writeJpeg(path, Rgb, 2, 1)
-    finally:
-      shortenNextWrite = false
-    doAssert readFile(path).mapIt(byte(it)) == expected[0 .. ^2],
-      "short write did not leave the expected prefix"
+  proc strikes(kind: Fault): bool {.raises: [].} =
+    result = fault == kind
+    if result:
+      fault = noFault
+
+  proc realWrite(
+    fd: cint, data: pointer, count: int
+  ): int {.importc: "__real_write", cdecl, raises: [].}
+
+  proc wrapWrite(
+      fd: cint, data: pointer, count: int
+  ): int {.exportc: "__wrap_write", cdecl, raises: [].} =
+    if strikes(emptyWrite):
+      result = 0
+    elif strikes(partialWrite):
+      result = realWrite(fd, data, count - 1)
+    else:
+      result = realWrite(fd, data, count)
+
+  proc realRename(
+    src, dst: cstring
+  ): cint {.importc: "__real_rename", cdecl, raises: [].}
+
+  proc wrapRename(
+      src, dst: cstring
+  ): cint {.exportc: "__wrap_rename", cdecl, raises: [].} =
+    if strikes(renameFails):
+      errno = EBUSY
+      result = -1
+    else:
+      result = realRename(src, dst)
 
   proc descriptorEntries(): seq[string] =
     for _, name in walkDir("/proc/self/fd", relative = true):
       result.add(name)
     result.sort()
+
+const Old = "\x00old\xFF"
+
+type Source = enum
+  fromPixels
+  fromPicture
+
+proc write(path: string, source: Source): JpegStatus =
+  ## Writes the same two pixels through either call.
+  case source
+  of fromPixels:
+    result = writeJpeg(path, Rgb, 2, 1)
+  of fromPicture:
+    let picture = JpegPicture(
+      status: jsOk, width: 2, height: 1, output: joRgb, channels: 3, pixels: @Rgb
+    )
+    result = writeJpeg(path, picture)
+
+proc encoded(): string =
+  var data: seq[byte] = @[]
+  doAssert encodeJpeg(Rgb, 2, 1, data) == jsOk
+  result = data.mapIt(char(it)).join
+
+proc entries(dir: string): seq[string] =
+  for _, name in walkDir(dir, relative = true):
+    result.add name
+  result.sort()
+
+proc failure(path: string, source: Source): string =
+  ## The message of the `IOError` that the write must raise.
+  result = ""
+  try:
+    discard write(path, source)
+  except IOError as e:
+    result = e.msg
+  doAssert path in result, "expected IOError naming " & path & ", got " & result
+
+when defined(posix):
+  const
+    LimitedWrite = "limited-write"
+    Refused = 3
+    FileLimit = 256
+  var fileSizeLimit {.importc: "RLIMIT_FSIZE", header: "<sys/resource.h>".}: cint
+
+  proc writeLimited(path: string, source: Source) =
+    ## Ends this process with `Refused` when a write past the limit raises `IOError`.
+    signal(SIGXFSZ, SIG_IGN)
+    var limit: RLimit
+    doAssert getrlimit(fileSizeLimit, limit) == 0
+    limit.rlim_cur = FileLimit
+    doAssert setrlimit(fileSizeLimit, limit) == 0
+    try:
+      discard write(path, source)
+    except IOError:
+      quit Refused
+
+  if paramCount() == 3 and paramStr(1) == LimitedWrite:
+    writeLimited(paramStr(2), parseEnum[Source](paramStr(3)))
+    quit 0
 
 proc checkBytes(path: string, pixels: openArray[byte], opts: JpegEncodeOptions) =
   var expected: seq[byte] = @[]
@@ -76,11 +151,9 @@ proc checkRefusal(
   let
     existing = dir / "existing.jpg"
     missing = dir / "missing.jpg"
-    original = "\x00old\xFF"
-  writeFile(existing, original)
+  writeFile(existing, Old)
   doAssert writeJpeg(existing, pixels, width, 1, opts) == status
-  doAssert readFile(existing) == original,
-    "refusal touched existing file (" & $status & ")"
+  doAssert readFile(existing) == Old, "refusal touched existing file (" & $status & ")"
   doAssert writeJpeg(missing, pixels, width, 1, opts) == status
   doAssert not fileExists(missing), "refusal created a file (" & $status & ")"
 
@@ -112,35 +185,156 @@ block fileOutcomes:
     let picture = readJpeg(path)
     doAssert picture.status == jsOk, "could not read back the JPEG"
     doAssert picture.width == 3 and picture.height == 2, "wrong readback size"
-    when defined(linux):
-      checkShortWrite(dir / "short.jpg")
   finally:
     removeDir(dir)
 
-when defined(linux):
-  block fullDevice:
-    if access("/dev/full", F_OK) == 0:
-      doAssertRaises IOError:
-        discard writeJpeg("/dev/full", Rgb, 2, 1)
+for source in Source:
+  let dir = createTempDir("jpegreplace", "")
+  try:
+    let
+      target = dir / "target.jpg"
+      missing = dir / "missing.jpg"
+      link = dir / "link.jpg"
 
-  block closedDescriptors:
-    let dir = createTempDir("jpegclosefd", "")
-    try:
-      let good = dir / "good.jpg"
-      let beforeGood = descriptorEntries()
-      doAssert writeJpeg(good, Rgb, 2, 1) == jsOk
-      let afterGood = descriptorEntries()
-      doAssert afterGood == beforeGood, "file stayed open after a good write"
+    block directory:
+      let folder = dir / "folder.jpg"
+      createDir(folder)
+      let error = failure(folder, source)
+      when defined(posix):
+        doAssert osErrorMsg(OSErrorCode(EISDIR)) in error, "wrong reason: " & error
+      doAssert entries(dir) == @["folder.jpg"], "directory was changed"
+      removeDir(folder)
 
-      let bad = dir / "bad.jpg"
-      shortenNextWrite = true
-      let beforeBad = descriptorEntries()
-      try:
-        doAssertRaises IOError:
-          discard writeJpeg(bad, Rgb, 2, 1)
-      finally:
-        shortenNextWrite = false
-      let afterBad = descriptorEntries()
-      doAssert afterBad == beforeBad, "file stayed open after a failed write"
-    finally:
-      removeDir(dir)
+    when defined(posix):
+      block cutWrite:
+        doAssert encoded().len > FileLimit, "the limit cuts nothing"
+        writeFile(target, Old)
+        for path in [target, missing]:
+          let child =
+            startProcess(getAppFilename(), args = [LimitedWrite, path, $source])
+          let code = child.waitForExit()
+          child.close()
+          doAssert code == Refused, "cut write ended with " & $code
+          doAssert readFile(target) == Old, "cut write changed the old file"
+          doAssert entries(dir) == @["target.jpg"], "cut write left a file"
+
+      block modeKept:
+        for mode in [{fpUserRead, fpUserWrite, fpGroupRead}, {fpUserRead, fpGroupRead}]:
+          removeFile(target)
+          writeFile(target, Old)
+          setFilePermissions(target, mode)
+          doAssert write(target, source) == jsOk
+          doAssert readFile(target) == encoded(), "file was not replaced"
+          doAssert getFilePermissions(target) == mode, "mode was not kept"
+        removeFile(target)
+
+      block links:
+        createSymlink("target.jpg", link)
+        for existing in [false, true]:
+          if existing:
+            writeFile(target, Old)
+          doAssert write(link, source) == jsOk
+          doAssert symlinkExists(link) and expandSymlink(link) == "target.jpg",
+            "link was replaced"
+          doAssert not symlinkExists(target) and readFile(target) == encoded(),
+            "target of the link was not replaced"
+        removeFile(link)
+
+      if not isAdmin():
+        block unwritableFolder:
+          writeFile(target, Old)
+          setFilePermissions(dir, {fpUserRead, fpUserExec})
+          try:
+            for path in [target, missing]:
+              discard failure(path, source)
+            doAssert readFile(target) == Old, "file in an unwritable folder changed"
+            doAssert entries(dir) == @["target.jpg"], "unwritable folder changed"
+          finally:
+            setFilePermissions(dir, {fpUserRead, fpUserWrite, fpUserExec})
+
+      block pipe:
+        removeFile(target)
+        let fifo = dir / "pipe.jpg"
+        doAssert mkfifo(fifo.cstring, Mode(0o600)) == 0
+        createSymlink("pipe.jpg", link)
+        let before = entries(dir)
+        # Open before the writer, which would wait for a reader.
+        let reader = posix.open(fifo.cstring, O_RDONLY or O_NONBLOCK)
+        doAssert reader >= 0
+
+        proc received(): string =
+          result = newString(4096)
+          let count = posix.read(reader, addr result[0], result.len)
+          result.setLen(max(0, count))
+
+        proc checkPipe() =
+          var info: Stat
+          doAssert lstat(fifo.cstring, info) == 0 and S_ISFIFO(info.st_mode),
+            "pipe was replaced"
+          doAssert symlinkExists(link), "link to a pipe was replaced"
+          doAssert entries(dir) == before, "writing to a pipe left a file"
+
+        for path in [fifo, link]:
+          doAssert write(path, source) == jsOk
+          checkPipe()
+          doAssert received() == encoded(), "pipe got other bytes"
+        discard failure(fifo & "\0suffix", source)
+        doAssert received() == "", "path was cut at its NUL"
+        when defined(linux):
+          let descriptors = descriptorEntries()
+          fault = partialWrite
+          doAssert write(fifo, source) == jsOk
+          doAssert fault == noFault and received() == encoded(),
+            "pipe that takes a part at a time got other bytes"
+          fault = emptyWrite
+          discard failure(fifo, source)
+          doAssert fault == noFault and received() == "", "pipe that takes nothing"
+          checkPipe()
+          doAssert descriptorEntries() == descriptors, "pipe stayed open"
+        discard posix.close(reader)
+        removeFile(link)
+        removeFile(fifo)
+
+    when defined(linux):
+      block interrupted:
+        writeFile(target, Old)
+        let descriptors = descriptorEntries()
+        for kind in [partialWrite, renameFails]:
+          for path in [target, missing]:
+            fault = kind
+            discard failure(path, source)
+            doAssert fault == noFault, $kind & " was not exercised"
+            doAssert readFile(target) == Old, $kind & " changed the old file"
+            doAssert entries(dir) == @["target.jpg"], $kind & " left a file"
+        doAssert write(target, source) == jsOk
+        doAssert descriptorEntries() == descriptors, "file stayed open"
+
+    when defined(windows):
+      block readOnlyFile:
+        writeFile(target, Old)
+        let saved = getFilePermissions(target)
+        setFilePermissions(target, saved - {fpUserWrite})
+        discard failure(target, source)
+        doAssert readFile(target) == Old, "read-only file changed"
+        doAssert entries(dir) == @["target.jpg"], "read-only file left another"
+        setFilePermissions(target, saved)
+
+      block pipe:
+        let name = r"\\.\pipe\jpegwritefile-" & $getCurrentProcessId() & $source
+        # One instance: a second opening would find no server.
+        let server = createNamedPipe(
+          newWideCString(name), PIPE_ACCESS_INBOUND, 0, 1, 4096, 4096, 0, nil
+        )
+        doAssert server != INVALID_HANDLE_VALUE, "could not create a pipe"
+        doAssert write(name, source) == jsOk
+        var
+          received = newString(4096)
+          count: int32
+        doAssert winlean.readFile(
+          server, addr received[0], int32(received.len), addr count, nil
+        ) != 0, "pipe got nothing"
+        received.setLen(count)
+        doAssert received == encoded(), "pipe got other bytes"
+        discard closeHandle(server)
+  finally:
+    removeDir(dir)
