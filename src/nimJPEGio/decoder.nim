@@ -68,8 +68,9 @@ func outputHeight*(info: JpegInfo, scale: JpegScale): int {.inline.} =
 
 func outputSize*(info: JpegInfo, opts: JpegOptions): int {.inline.} =
   ## Bytes a buffer for the output at `opts.scale` must hold, or zero for an
-  ## invalid, impossible or unrepresentable size. With `opts.stride` that is one
-  ## stride for each row but the last, and the bytes of the last row. Use `peekJpeg`
+  ## invalid, impossible or unrepresentable size, or a stride below the bytes of a row.
+  ## With `opts.stride` that is one stride for each row but the last, and the bytes of
+  ## the last row. Use `peekJpeg`
   ## with `opts` to check decode limits.
   bufferBytes(
     info.outputWidth(opts.scale),
@@ -110,8 +111,8 @@ func planesFit(d: JpegDecoder): bool =
   result = padded <= room and padded <= int64(high(int)) div 2
 
 proc checkOutput(d: JpegDecoder): JpegStatus =
-  ## Whether the colour model and the output fit the stream and the output and
-  ## the planes are within their limits; peek and decode agree through this one test.
+  ## Whether the colour model, the output and the stride fit the stream, and the output
+  ## and the planes are within their limits; peek and decode agree through this one test.
   let model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
   # Two components keep `jcDefault`: no rule names a model, and the caller forced none.
   let need =
@@ -467,7 +468,8 @@ proc decodeJpeg*(
   ## The result's `info` is valid from the frame header on. It reports
   ## marker information at the first scan header, including density and EXIF
   ## orientation. The decoder writes the pixels in the stored orientation.
-  ## Apply `orientPixels` to turn them for display.
+  ## Apply `orientPixels` to turn them for display. It needs tightly packed rows from
+  ## the top, so not a buffer read with `stride` or `bottomUp`.
   ## `data` and `dst` may overlap. The result is the same, but the decode then needs
   ## working memory for the whole picture. That they share memory is seen by its address
   ## alone: do not pass two mappings of the same pages of a file. Otherwise a sequential

@@ -91,6 +91,8 @@ A window surface or a bitmap has rows at a distance of its own, and some have th
 row first. Set `stride` to the bytes from one row to the next, and `bottomUp: true` when
 the first row in memory is the bottom row of the picture. The decode writes the pixels
 of each row and leaves the bytes between the rows as they are, in a partial picture too.
+Such rows are not tightly packed from the top, so `orientPixels` cannot turn them: read
+without `stride` or `bottomUp` for that.
 
 This example decodes into a 24-bit bitmap, whose rows are padded to four bytes and
 start at the bottom. For a 7 by 5 JPEG it prints `120 bytes, 24 a row`.
