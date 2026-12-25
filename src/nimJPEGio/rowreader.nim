@@ -66,10 +66,10 @@ proc nextRows*(
   ## from the call on that finds it, and at the end what `decodeJpeg` gives. `mcus` counts
   ## the good MCUs found so far. Some can lie in rows still to come.
   ##
-  ## `opts.stride` is the distance between the rows in `dst`. The last row needs no padding
-  ## behind it. With `opts.bottomUp` the rows of each call stand in reverse order: the
-  ## uppermost row of the picture among them comes last. The bytes between and behind the
-  ## rows are never written.
+  ## The options given to `startRows` hold for every call. Their `stride` is the distance
+  ## between the rows in `dst`; the last row needs no padding behind it. With `bottomUp` the
+  ## rows of each call stand in reverse order: the uppermost row of the picture among them
+  ## comes last. The bytes between and behind the rows are never written.
   ##
   ## Two statuses speak of the call and not of the picture. Nothing is then written or lost,
   ## and the next call can go on:
