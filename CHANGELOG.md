@@ -5,6 +5,11 @@
 - Write rows stored bottom-up, as in most Windows bitmaps, with
   `JpegEncodeOptions.bottomUp`. It works with every layout and `stride`. The calls that
   take a `JpegPicture` ignore it, as they do `stride`.
+- Read into a window surface or a bitmap without a copy: `JpegOptions.stride` sets the
+  bytes from one row of your buffer to the next, and `bottomUp` puts the last row first.
+  The bytes between the rows are never written. `outputSize` counts the stride, a stride
+  below the bytes of a row is `jsBadSize`, and calls that give a `JpegPicture` ignore
+  both options.
 
 ## 0.5.0 (2026-12-25)
 

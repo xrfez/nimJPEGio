@@ -137,10 +137,11 @@ type
     maxHeight*: int = 65535 ## frames higher than this are refused
     maxSamples*: int = 1 shl 28
       ## Caps both output area times source components and output area times
-      ## output channels. The default admits 89 megapixels in RGB. At reduced
-      ## scales, the area is scaled and entropy work follows source block and scan
-      ## counts. Lower `maxSourceBlocks` and `maxScans` for untrusted input. Use
-      ## `peekJpeg` with the same options to check the reduced limits.
+      ## output channels, never the padding of `stride`. The default admits 89
+      ## megapixels in RGB. At reduced scales, the area is scaled and entropy work
+      ## follows source block and scan counts. Lower `maxSourceBlocks` and `maxScans`
+      ## for untrusted input. Use `peekJpeg` with the same options to check the
+      ## reduced limits.
     maxSourceBlocks*: int = DefaultMaxSourceBlocks
       ## Caps padded source blocks at reduced scales only. A scan may visit
       ## that many blocks regardless of `maxSamples`. For untrusted input,
@@ -158,6 +159,14 @@ type
       ## subsampled chroma is replicated either way, as libjpeg does.
     maxScans*: int = MaxProgressiveScans
       ## most scans of a progressive stream (`jsBadScan` beyond)
+    stride*: int = 0
+      ## Bytes from one row of the caller's buffer to the next. 0: tightly packed. Less
+      ## than the bytes of a row is `jsBadSize`. The bytes between the rows are not
+      ## written, and the last row needs none behind it. Calls that give a
+      ## `JpegPicture` ignore this.
+    bottomUp*: bool = false
+      ## The first row of the caller's buffer is the bottom row of the picture. Calls
+      ## that give a `JpegPicture` ignore this.
 
   JpegExifState* = enum ## State of the first EXIF header before the first scan.
     jeNone ## No EXIF segment before the first scan.
@@ -214,7 +223,8 @@ type
     status*: JpegStatus ## the first fault, or no problem; `describe` words it
     info*: JpegInfo ## valid once the frame header has been read
     written*: int
-      ## bytes of the buffer holding a picture (0: the buffer was not touched)
+      ## bytes of the picture in the buffer (0: the buffer was not touched). The bytes
+      ## that `JpegOptions.stride` leaves between the rows are not in it
     mcus*: int
       ## MCUs decoded without a fault, wherever they are in the picture. Those shown
       ## behind a bad code do not count, up to the next restart marker. After damage the

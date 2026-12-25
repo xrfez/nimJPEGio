@@ -12,6 +12,8 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
   ## pixels, in its stored orientation. The output is RGB unless `opts.output`
   ## says otherwise. Never raises: check the picture with `ok`. A damaged or cut
   ## stream can give a partial picture that is not `ok` but has pixels.
+  ## The rows are tightly packed from the top: `opts.stride` and `opts.bottomUp` are
+  ## not looked at.
   ## A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
   ## For `joCmyk`, `picture.inverted` records the ink convention resolved from
   ## `opts.inverted` and the source markers.
@@ -19,11 +21,14 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
   ## memory beside them. Running out of memory ends the program: lower the limits in
   ## `opts` for files from strangers.
   result = JpegPicture(output: opts.output)
+  var packed = opts
+  packed.stride = 0
+  packed.bottomUp = false
   var dec: JpegDecoder
-  var decoded = decodeJpeg(dec, data, result.pixels, opts)
+  var decoded = decodeJpeg(dec, data, result.pixels, packed)
   if decoded.status == jsBufferSize:
-    result.pixels = newSeq[byte](outputSize(decoded.info, opts))
-    decoded = decodeJpeg(dec, data, result.pixels, opts)
+    result.pixels = newSeq[byte](outputSize(decoded.info, packed))
+    decoded = decodeJpeg(dec, data, result.pixels, packed)
   result.status = decoded.status
   result.info = decoded.info
   result.orientation = decoded.info.orientation
@@ -39,7 +44,7 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
 proc decodeJpeg*(data: string, opts = JpegOptions()): JpegPicture =
   ## Decodes the bytes held in a string, such as the result of `readFile`.
   ## The string is not copied. It is the file's contents, not its path: use
-  ## `readJpeg` for a path.
+  ## `readJpeg` for a path. The rows are packed from the top as in the byte overload.
   ## For `joCmyk`, `picture.inverted` records the ink convention as in the byte overload.
   decodeJpeg(data.toOpenArrayByte(0, data.high), opts)
 

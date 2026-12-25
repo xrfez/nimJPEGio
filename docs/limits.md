@@ -103,11 +103,11 @@ a power loss.
 | `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. For file and metadata reading, check `maxBytes`. For writing, keep each side at most 65535 and shorten a metadata payload that is too long for its `add` call. |
 | `jsBufferSize` | A caller-supplied buffer is too short, or tightly packed pixels for the encoder are longer than the picture. | Size decode output with `outputSize`. For encoding, set `layout` to what the pixels are and give exactly the picture, or set `stride`. For orientation, size both buffers for the full picture. |
 | `jsBadColour` | The colour model or output is incompatible with the components, or the writer cannot encode the requested model. An image of two components gives this for every output but `joStored` and `joGrey`, and for every `JpegOptions.colour` but `jcDefault`. | Match the output or writer options to the input layout. When `info.components` is 2, decode with `joStored` or `joGrey`. |
-| `jsBadSize` | Dimensions, stride, channel count or orientation are invalid for the operation. | Check the arguments to `encodeJpeg` or `orientPixels`, or the sizes of a `JpegPicture` you filled. |
+| `jsBadSize` | Dimensions, stride, channel count or orientation are invalid for the operation. | Check the arguments to `encodeJpeg` or `orientPixels`, or the sizes of a `JpegPicture` you filled. When decoding, set `JpegOptions.stride` to at least the bytes of a row, or to 0. |
 | `jsAbsent` | The requested metadata is absent. | Use a default if the metadata is optional. |
 | `jsBadMetadata` | Metadata is invalid, incomplete, repeated or incompatible with the selected write options. | Validate the segments and density, or omit the metadata if it is optional. |
 
-The decoder does not return `jsBadSize`, `jsAbsent` or `jsBadMetadata`. An
+The decoder does not return `jsAbsent` or `jsBadMetadata`. An
 exhaustive `case` on `JpegStatus` still needs branches for them.
 A refused progressive scan can still leave pixels from earlier scans.
 After the last scan of a complete picture, the decoder returns `jsOk` without
@@ -171,6 +171,11 @@ At full size, the component planes may use up to twice `maxSamples` bytes plus
 4 MiB. Reduced decodes allocate planes at the chosen scale with whole-MCU padding.
 Progressive decodes also need 128 bytes per padded source block at every scale.
 At reduced scales that store is capped at four times `maxSamples` bytes plus 8 MiB.
+
+`maxSamples` counts samples, never the bytes that `JpegOptions.stride` leaves between
+the rows. A buffer you size with `outputSize` and a stride can therefore be larger than
+`maxSamples`. When the size does not fit an `int`, `outputSize` gives 0 and the decode
+`jsBufferSize`.
 
 The default `maxSamples` admits 89 megapixels in RGB or BGR, or 67 megapixels in
 RGBA, BGRA or from a CMYK file. The default `maxSourceBlocks` admits 178 megapixels at

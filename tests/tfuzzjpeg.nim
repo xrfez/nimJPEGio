@@ -12,6 +12,8 @@
 ## `joBgra` never decoded to pixels), by the output check at the end.
 ## That check covers the draw in this file, not `optionsOf` in tests/utils/jpegprobe.nim,
 ## which the libFuzzer target uses.
+## The draw of `stride` or `bottomUp` left out: "few pictures with a stride", "few pictures
+## from the bottom". A stride or an order that `emit` ignores: "a wrong row".
 
 import nimJPEGio
 
@@ -195,11 +197,12 @@ proc main*() =
   var dec: JpegDecoder
   var good, partial, refused, ofTwo = 0
   var outputs: set[JpegOutput]
+  var padded, turned = 0
   for i in 0 ..< Count:
     let output = JpegOutput(r.next(ord(high(JpegOutput)) + 1))
     let data = drawStream(r, pool, fourComps, output)
     exercise(data)
-    let opts = JpegOptions(
+    var opts = JpegOptions(
       output: output,
       colour: JpegColour(
         if r.next(8) == 0:
@@ -222,7 +225,9 @@ proc main*() =
           8
         else:
           1 shl 22,
+      bottomUp: r.next(2) == 0,
     )
+    opts.stride = drawStride(data, opts, r.next(1 shl 16))
     if i mod 8 == 0:
       dec = JpegDecoder()
     var stream = data
@@ -250,8 +255,12 @@ proc main*() =
       inc refused
     if written > 0:
       outputs.incl opts.output
+      padded += ord(opts.stride != 0)
+      turned += ord(opts.bottomUp)
   doAssert good > Count div 10 and partial > Count div 20 and refused > Count div 20,
     "mix: " & $good & " ok, " & $partial & " partial, " & $refused & " refused"
+  doAssert padded > Count div 10, "few pictures with a stride: " & $padded
+  doAssert turned > Count div 10, "few pictures from the bottom: " & $turned
   doAssert ofTwo > 0, "no picture of two components"
   for output in JpegOutput:
     doAssert output in outputs, "no decode wrote pixels as " & $output

@@ -25,6 +25,18 @@ func outputBytes(w, h, ch: int): int =
     if w <= high(int) div h div ch:
       result = w * h * ch
 
+func bufferBytes(w, h, ch, stride: int): int =
+  ## Bytes from the start of the first row to the end of the last, 0 where
+  ## `outputBytes` is, for a stride below a row and for a sum beyond `int`.
+  result = outputBytes(w, h, ch)
+  if result > 0 and stride != 0:
+    let rowBytes = w * ch
+    # Divide the room behind one row, so even a stride of high(int) cannot overflow.
+    if stride >= rowBytes and h - 1 <= (high(int) - rowBytes) div stride:
+      result = (h - 1) * stride + rowBytes
+    else:
+      result = 0
+
 func outputWidth*(info: JpegInfo, scale: JpegScale): int {.inline.} =
   ## Output width at `scale`, rounded up, or zero for a nonpositive source width.
   scaledAxis(info.width, scale)
@@ -34,15 +46,19 @@ func outputHeight*(info: JpegInfo, scale: JpegScale): int {.inline.} =
   scaledAxis(info.height, scale)
 
 func outputSize*(info: JpegInfo, opts: JpegOptions): int {.inline.} =
-  ## Output bytes at `opts.scale`, or zero for an invalid, impossible or
-  ## unrepresentable size. Use `peekJpeg` with `opts` to check decode limits.
-  outputBytes(
+  ## Bytes a buffer for the output at `opts.scale` must hold, or zero for an
+  ## invalid, impossible or unrepresentable size. With `opts.stride` that is one
+  ## stride for each row but the last, and the bytes of the last row. Use `peekJpeg`
+  ## with `opts` to check decode limits.
+  bufferBytes(
     info.outputWidth(opts.scale),
     info.outputHeight(opts.scale),
     outputChannels(info, opts.output),
+    opts.stride,
   )
 
-func outputSize(d: JpegDecoder): int {.inline.} =
+func pictureBytes(d: JpegDecoder): int {.inline.} =
+  ## The samples of the output, without the padding of a stride.
   outputBytes(d.outW, d.outH, outputChannels(d.info, d.opts.output))
 
 proc allDone(d: JpegDecoder): bool =
@@ -83,13 +99,15 @@ proc checkOutput(d: JpegDecoder): JpegStatus =
     of jcGrey: 1
     of jcYCbCr, jcRgb: 3
     of jcCmyk, jcYcck: 4
-  let size = outputSize(d)
+  let size = pictureBytes(d)
   if need != d.info.components or size == 0:
     result = jsBadColour
   elif size > d.opts.maxSamples:
     result = jsTooLarge # the output counts against the sample limit too
   elif d.opts.scale == jscFull and not planesFit(d):
     result = jsTooLarge
+  elif d.opts.stride != 0 and d.opts.stride < size div d.outH:
+    result = jsBadSize # the rows would overlap, or run backwards
   else:
     result = jsOk
 
@@ -102,8 +120,9 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
   ## `inverted` follow from the markers read, so on a cut stream they may differ
   ## from a decode of the whole file. An accepted progressive frame sets
   ## `info.progressive`. An unsupported first frame gives its own status.
-  ## Checks the frame, limits, output and colour model of `opts` as `decodeJpeg`
-  ## does, including the plane, source-block and progressive memory limits.
+  ## Checks the frame, limits, output, colour model and stride of `opts` as
+  ## `decodeJpeg` into a buffer does, including the plane, source-block and
+  ## progressive memory limits.
   ## A frame refused for its size still reports its claimed width, height and
   ## component count.
   var d = JpegDecoder(opts: opts, peeking: true)
@@ -132,7 +151,8 @@ proc admitPicture(d: var JpegDecoder, data: openArray[byte], dstLen: int): JpegS
       d.model = if d.opts.colour == jcDefault: d.info.colour else: d.opts.colour
       result = checkOutput(d)
       if result == jsOk:
-        if dstLen < outputSize(d):
+        let needed = outputSize(d.info, d.opts)
+        if needed == 0 or dstLen < needed: # 0: more than any buffer holds
           result = jsBufferSize
 
 proc allocatePicture(d: var JpegDecoder) =
@@ -235,7 +255,7 @@ proc finishDecode(
       if not (d.info.progressive and d.sawEoi and dcSent):
         result.status = jsTruncated
     result.mcus = emit(d, dst)
-    result.written = outputSize(d)
+    result.written = pictureBytes(d)
     if result.status == jsOk and result.mcus != result.mcusTotal:
       result.status = jsDamaged
 
@@ -266,8 +286,11 @@ proc decodeJpeg*(
 ): JpegResult =
   ## Decodes the image stream `data`, using `tables` for any table the stream
   ## does not define itself, into `dst` as interleaved 8-bit samples in the
-  ## layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must
-  ## hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written).
+  ## layout `opts.output` at `opts.scale`. The rows are tightly packed from the top,
+  ## unless `opts.stride` sets their distance or `opts.bottomUp` puts the last row
+  ## first. The bytes between the rows and behind the last are never written. `dst` must
+  ## hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise), and a stride
+  ## must not be below the bytes of a row (`jsBadSize`). Neither refusal writes anything.
   ##
   ## A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan
   ## refused after earlier ones) is still written whole and is valid as a picture.

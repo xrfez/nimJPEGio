@@ -240,9 +240,14 @@ proc fillMissingMcus(
 
 proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
   ## Writes the picture at the selected scale and returns the number of good MCUs.
+  ## Relies on `dst` holding every row at the distance and in the order of the options.
   let w = d.outW
   let chans = outputChannels(d.info, d.opts.output)
-  let rowBytes = w * chans
+  let stride =
+    if d.opts.stride == 0:
+      w * chans
+    else:
+      d.opts.stride
   var anyMissing: bool
   result = markMcus(d, anyMissing)
   let kinds = prepareRows(d)
@@ -250,7 +255,8 @@ proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
     let firstY = (d.firstMcuRow + my) * d.mcuH
     let whole = d.rowValid[my]
     for y in firstY ..< min(firstY + d.mcuH, d.outH):
-      let offset = y * rowBytes
+      # From the picture row alone, wherever its samples lie in the planes.
+      let offset = (if d.opts.bottomUp: d.outH - 1 - y else: y) * stride
       emitRow(d, kinds, anyMissing, y, dst, offset)
       if not whole:
         let first = my * d.mcusX

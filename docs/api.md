@@ -41,7 +41,7 @@ Raises nothing.
 func outputSize(info: JpegInfo; opts: JpegOptions): int
 ```
 
-Output bytes at `opts.scale`, or zero for an invalid, impossible or unrepresentable size. Use `peekJpeg` with `opts` to check decode limits.
+Bytes a buffer for the output at `opts.scale` must hold, or zero for an invalid, impossible or unrepresentable size. With `opts.stride` that is one stride for each row but the last, and the bytes of the last row. Use `peekJpeg` with `opts` to check decode limits.
 
 Raises nothing.
 
@@ -51,7 +51,7 @@ Raises nothing.
 proc peekJpeg(data: openArray[byte]; opts: JpegOptions = JpegOptions()): JpegResult
 ```
 
-Reads through the first scan header without decoding samples. Once the frame and output options are accepted, the result is `jsOk` with the first frame and the marker information read so far, even if the stream is cut or a later segment is invalid or unsupported. The result includes density, orientation, ICC and XMP presence, and the restart interval. `colour` and `inverted` follow from the markers read, so on a cut stream they may differ from a decode of the whole file. An accepted progressive frame sets `info.progressive`. An unsupported first frame gives its own status. Checks the frame, limits, output and colour model of `opts` as `decodeJpeg` does, including the plane, source-block and progressive memory limits. A frame refused for its size still reports its claimed width, height and component count.
+Reads through the first scan header without decoding samples. Once the frame and output options are accepted, the result is `jsOk` with the first frame and the marker information read so far, even if the stream is cut or a later segment is invalid or unsupported. The result includes density, orientation, ICC and XMP presence, and the restart interval. `colour` and `inverted` follow from the markers read, so on a cut stream they may differ from a decode of the whole file. An accepted progressive frame sets `info.progressive`. An unsupported first frame gives its own status. Checks the frame, limits, output, colour model and stride of `opts` as `decodeJpeg` into a buffer does, including the plane, source-block and progressive memory limits. A frame refused for its size still reports its claimed width, height and component count.
 
 Raises nothing.
 
@@ -62,7 +62,7 @@ proc decodeJpeg(dec: var JpegDecoder; data: openArray[byte]; tables: JpegTables;
                 dst: var openArray[byte]; opts: JpegOptions = JpegOptions()): JpegResult
 ```
 
-Decodes the image stream `data`, using `tables` for any table the stream does not define itself, into `dst` as interleaved 8-bit samples in the layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written).
+Decodes the image stream `data`, using `tables` for any table the stream does not define itself, into `dst` as interleaved 8-bit samples in the layout `opts.output` at `opts.scale`. The rows are tightly packed from the top, unless `opts.stride` sets their distance or `opts.bottomUp` puts the last row first. The bytes between the rows and behind the last are never written. `dst` must hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise), and a stride must not be below the bytes of a row (`jsBadSize`). Neither refusal writes anything.
 
 A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan refused after earlier ones) is still written whole and is valid as a picture. `result.mcus` of `result.mcusTotal` MCUs are good. Each of the others is a guess or is missing. The first fault gives the status.
 
@@ -277,7 +277,7 @@ Raises nothing.
 proc readJpeg(path: string; opts = JpegOptions(); maxBytes = 1 shl 28): JpegPicture
 ```
 
-Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the file cannot be opened or read. The JPEG status accompanies the pixels, including when a damaged scan gives a partial picture. Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`. The output is RGB unless `opts.output` says otherwise. For `joCmyk`, `picture.inverted` records the ink convention resolved from `opts.inverted` and the source markers. File reads can block. While reading, the input buffer can use about twice `maxBytes`. Process memory can briefly exceed that as the buffer moves. A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
+Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the file cannot be opened or read. The JPEG status accompanies the pixels, including when a damaged scan gives a partial picture. Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`. The output is RGB unless `opts.output` says otherwise. The rows are tightly packed from the top: `opts.stride` and `opts.bottomUp` are not looked at. For `joCmyk`, `picture.inverted` records the ink convention resolved from `opts.inverted` and the source markers. File reads can block. While reading, the input buffer can use about twice `maxBytes`. Process memory can briefly exceed that as the buffer moves. A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
 
 Raises: IOError.
 
@@ -414,7 +414,7 @@ Raises nothing.
 proc decodeJpeg(data: openArray[byte]; opts = JpegOptions()): JpegPicture
 ```
 
-Decodes a whole JPEG file or stream that carries its own tables into new pixels, in its stored orientation. The output is RGB unless `opts.output` says otherwise. Never raises: check the picture with `ok`. A damaged or cut stream can give a partial picture that is not `ok` but has pixels. A picture whose decode wrote nothing has an empty `pixels` that holds no memory. For `joCmyk`, `picture.inverted` records the ink convention resolved from `opts.inverted` and the source markers. The pixels take at most `opts.maxSamples` bytes, and the decode needs working memory beside them. Running out of memory ends the program: lower the limits in `opts` for files from strangers.
+Decodes a whole JPEG file or stream that carries its own tables into new pixels, in its stored orientation. The output is RGB unless `opts.output` says otherwise. Never raises: check the picture with `ok`. A damaged or cut stream can give a partial picture that is not `ok` but has pixels. The rows are tightly packed from the top: `opts.stride` and `opts.bottomUp` are not looked at. A picture whose decode wrote nothing has an empty `pixels` that holds no memory. For `joCmyk`, `picture.inverted` records the ink convention resolved from `opts.inverted` and the source markers. The pixels take at most `opts.maxSamples` bytes, and the decode needs working memory beside them. Running out of memory ends the program: lower the limits in `opts` for files from strangers.
 
 Raises nothing.
 
@@ -424,7 +424,7 @@ Raises nothing.
 proc decodeJpeg(data: string; opts = JpegOptions()): JpegPicture
 ```
 
-Decodes the bytes held in a string, such as the result of `readFile`. The string is not copied. It is the file's contents, not its path: use `readJpeg` for a path. For `joCmyk`, `picture.inverted` records the ink convention as in the byte overload.
+Decodes the bytes held in a string, such as the result of `readFile`. The string is not copied. It is the file's contents, not its path: use `readJpeg` for a path. The rows are packed from the top as in the byte overload. For `joCmyk`, `picture.inverted` records the ink convention as in the byte overload.
 
 Raises nothing.
 
@@ -680,10 +680,11 @@ JpegOptions {.requiresInit.} = object
   maxWidth*: int = 65535     ## frames wider than this are refused (`jsTooLarge`)
   maxHeight*: int = 65535    ## frames higher than this are refused
   maxSamples*: int = 268435456 ## Caps both output area times source components and output area times
-                               ## output channels. The default admits 89 megapixels in RGB. At reduced
-                               ## scales, the area is scaled and entropy work follows source block and scan
-                               ## counts. Lower `maxSourceBlocks` and `maxScans` for untrusted input. Use
-                               ## `peekJpeg` with the same options to check the reduced limits.
+                               ## output channels, never the padding of `stride`. The default admits 89
+                               ## megapixels in RGB. At reduced scales, the area is scaled and entropy work
+                               ## follows source block and scan counts. Lower `maxSourceBlocks` and `maxScans`
+                               ## for untrusted input. Use `peekJpeg` with the same options to check the
+                               ## reduced limits.
   maxSourceBlocks*: int = 4194304 ## Caps padded source blocks at reduced scales only. A scan may visit
                                   ## that many blocks regardless of `maxSamples`. For untrusted input,
                                   ## lower this and `maxScans` to limit entropy work, and use `peekJpeg`
@@ -695,6 +696,12 @@ JpegOptions {.requiresInit.} = object
   fancy*: bool = true ## triangle upsampling where it applies; false: replication. At `jscEighth`
                       ## subsampled chroma is replicated either way, as libjpeg does.
   maxScans*: int = 500       ## most scans of a progressive stream (`jsBadScan` beyond)
+  stride*: int = 0 ## Bytes from one row of the caller's buffer to the next. 0: tightly packed. Less
+                   ## than the bytes of a row is `jsBadSize`. The bytes between the rows are not
+                   ## written, and the last row needs none behind it. Calls that give a
+                   ## `JpegPicture` ignore this.
+  bottomUp*: bool = false ## The first row of the caller's buffer is the bottom row of the picture. Calls
+                          ## that give a `JpegPicture` ignore this.
 ```
 
 Decode settings and limits. Start with `JpegOptions()`, including when assigning `result`.
@@ -754,7 +761,8 @@ What the headers say about the picture. Damage within metadata payloads leaves d
 JpegResult = object
   status*: JpegStatus        ## the first fault, or no problem; `describe` words it
   info*: JpegInfo            ## valid once the frame header has been read
-  written*: int              ## bytes of the buffer holding a picture (0: the buffer was not touched)
+  written*: int ## bytes of the picture in the buffer (0: the buffer was not touched). The bytes
+                ## that `JpegOptions.stride` leaves between the rows are not in it
   mcus*: int ## MCUs decoded without a fault, wherever they are in the picture. Those shown
              ## behind a bad code do not count, up to the next restart marker. After damage the
              ## good ones need not be the first, and the result does not say which they are.

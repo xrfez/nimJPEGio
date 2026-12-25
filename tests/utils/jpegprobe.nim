@@ -2,10 +2,38 @@
 
 import std/assertions
 import nimJPEGio
+import ./pitchrows
+
+const Blank = 0x3C'u8 ## what the buffer holds before a decode
 
 type Decoded = object
   result: JpegResult
   pixels: seq[byte]
+
+func packed(opts: JpegOptions): JpegOptions =
+  ## The options with tightly packed rows from the top.
+  result = opts
+  result.stride = 0
+  result.bottomUp = false
+
+func packedSize(info: JpegInfo, opts: JpegOptions): int =
+  outputSize(info, packed(opts))
+
+proc drawStride*(data: openArray[byte], opts: JpegOptions, draw: int): int =
+  ## A stride for the rows of `data`: often packed or a little longer, seldom too short
+  ## or as long as can be. It follows the row, so that the buffer stays small.
+  let
+    info = peekJpeg(data, packed(opts)).info
+    rowBytes = outputWidth(info, opts.scale) * outputChannels(info, opts.output)
+  case draw and 15
+  of 0 .. 5:
+    result = 0
+  of 6:
+    result = rowBytes - 1
+  of 7:
+    result = high(int)
+  else:
+    result = rowBytes + (draw and 7) * 3
 
 proc peekSize(
     data: openArray[byte], opts: JpegOptions
@@ -14,7 +42,8 @@ proc peekSize(
   var size = 0
   if header.ok:
     size = outputSize(header.info, opts)
-  doAssert size in 0 .. opts.maxSamples
+    doAssert packedSize(header.info, opts) in 1 .. opts.maxSamples
+    doAssert size > 0 or opts.stride != 0, "no size for packed rows"
   result = (header, size)
 
 proc decodeGuarded(
@@ -24,9 +53,11 @@ proc decodeGuarded(
     opts: JpegOptions,
     size: int,
 ): Decoded {.raises: [].} =
-  ## Decode into a slice of `size` bytes and check both of its edges.
+  ## Decode into a slice of `size` blank bytes and check both of its edges.
   const Guard = 64
   var buf = newSeq[byte](size + 2 * Guard)
+  for b in buf.mitems:
+    b = Blank
   for i in 0 ..< Guard:
     buf[i] = 0xA5
     buf[Guard + size + i] = 0x5A
@@ -45,6 +76,7 @@ proc checkAgainstFull(
   ## The scale changes neither the outcome nor the MCU counts, limits aside.
   var fullOpts = opts
   fullOpts.scale = jscFull
+  fullOpts = packed(fullOpts) # the stride was made for the reduced rows
   let (_, size) = peekSize(data, fullOpts)
   var dec: JpegDecoder
   let full = decodeGuarded(dec, data, tables, fullOpts, size).result
@@ -52,6 +84,30 @@ proc checkAgainstFull(
     doAssert reduced.status == full.status, "status differs from full size"
     doAssert reduced.mcus == full.mcus, "mcus differs from full size"
     doAssert reduced.mcusTotal == full.mcusTotal, "mcusTotal differs from full size"
+
+proc checkPlaced(
+    decoded: Decoded, data: openArray[byte], tables: JpegTables, opts: JpegOptions
+) {.raises: [].} =
+  ## The rows are those of a packed decode, and every other byte is still blank.
+  let size = decoded.result.written
+  var expected = newSeq[byte](0)
+  if size > 0:
+    var dec: JpegDecoder
+    let rows = decodeGuarded(dec, data, tables, packed(opts), size)
+    doAssert rows.result == decoded.result,
+      "the stride or the order changed the outcome"
+    let height = outputHeight(decoded.result.info, opts.scale)
+    expected = placedRows(
+      rows.pixels,
+      size div height,
+      opts.stride,
+      decoded.pixels.len,
+      opts.bottomUp,
+      Blank,
+    )
+  else:
+    expected = placedRows([], 1, 0, decoded.pixels.len, false, Blank)
+  doAssert decoded.pixels == expected, "a wrong row, or a byte written beside the rows"
 
 proc checkSegments(data: openArray[byte]) {.raises: [].} =
   var last = 1
@@ -76,8 +132,8 @@ proc probe*(
     tables = JpegTables(),
     shortBy = 0,
 ): tuple[status: JpegStatus, written: int] {.raises: [].} =
-  ## Check one decode with the reused `dec` against the peek, a fresh decoder
-  ## and, at a reduced scale, the full-size decode. Returns the status and the
+  ## Check one decode with the reused `dec` against the peek, a fresh decoder,
+  ## a packed decode and, at a reduced scale, the full-size decode. Returns the status and the
   ## number of samples written.
   checkSegments(data)
   checkIccProfile(data)
@@ -89,19 +145,22 @@ proc probe*(
   doAssert reused.result == fresh.result and reused.pixels == fresh.pixels,
     "a reused decoder differs from a fresh one"
   let decoded = reused.result
-  doAssert decoded.written == 0 or decoded.written == needed
+  doAssert decoded.written == 0 or decoded.written == packedSize(decoded.info, opts)
+  if decoded.written == 0 or opts.stride != 0 or opts.bottomUp:
+    checkPlaced(reused, data, tables, opts)
   doAssert not decoded.ok or decoded.written > 0
   if header.ok:
-    doAssert decoded.status notin {jsTooLarge, jsBadColour},
+    doAssert decoded.status notin {jsTooLarge, jsBadColour, jsBadSize},
       "refused after an accepting peek"
-    doAssert shortBy > 0 or decoded.status != jsBufferSize,
+    doAssert shortBy > 0 or needed == 0 or decoded.status != jsBufferSize,
       "the peeked size is too small"
     if decoded.written > 0:
       let (peeked, read) = (header.info, decoded.info)
       doAssert peeked.density == read.density and peeked.exif == read.exif and
         peeked.exifDensity == read.exifDensity and peeked.orientation == read.orientation and
         peeked.icc == read.icc and peeked.xmp == read.xmp, "metadata differs from peek"
-  if opts.scale != jscFull and shortBy == 0:
+  if opts.scale != jscFull and shortBy == 0 and
+      decoded.status notin {jsBadSize, jsBufferSize}:
     checkAgainstFull(decoded, data, tables, opts)
   result = (decoded.status, decoded.written)
 
@@ -120,6 +179,7 @@ func optionsOf(hash: uint32): JpegOptions =
     maxSamples: [1 shl 10, 1 shl 16, 1 shl 20, 1 shl 20][(hash shr 9) and 3],
     maxSourceBlocks:
       [8, 256, JpegOptions().maxSourceBlocks, 1 shl 22][(hash shr 11) and 3],
+    bottomUp: (hash and (1'u32 shl 13)) != 0,
   )
 
 proc exercise*(data: openArray[byte]) {.raises: [].} =
@@ -132,5 +192,6 @@ proc exercise*(data: openArray[byte]) {.raises: [].} =
   # The first scale varies too, so the reused decoder sees every order of sizes.
   for i in 0 .. 3:
     opts.scale = JpegScale((uint32(i) + hash) and 3)
+    opts.stride = drawStride(data, opts, int(hash shr 14) + i)
     discard probe(dec, data, opts)
   discard probe(dec, data, opts, shortBy = 1)
