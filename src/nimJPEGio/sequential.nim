@@ -38,52 +38,44 @@ proc decodeMcu(
     r: var BitReader,
     pred: var array[4, int64],
     coef: var array[64, int32],
-): JpegStatus {.inline.} =
-  ## Decodes MCU `m` into the component planes and marks its blocks. An MCU that fails
-  ## is not marked. `coef` is all zeros before and after.
-  var good = true
-  var si = 0
-  while si < scan.sel.ns and good:
+): BlockState {.inline.} =
+  ## Decodes MCU `m` into the component planes and marks its blocks, unless the data ends
+  ## inside it: then it is missing. Behind a bad code everything up to the next restart
+  ## marker is a guess. The reader has the fault. `coef` is all zeros before and after.
+  for si in 0 ..< scan.sel.ns:
     let ci = scan.sel.sc[si]
     let at = mcuBlocks(d, scan.sel, si, m)
     for y in at.y ..< at.y + at.h:
       for x in at.x ..< at.x + at.w:
-        if good:
-          let k = readCoefBlock(
-            r,
-            data,
-            d.tabs.dc[scan.sel.dcSel[si]],
-            d.tabs.ac[scan.sel.acSel[si]],
-            scan.qt[si],
-            pred[si],
-            coef,
-          )
-          if k < 0 or x >= d.comps[ci].gridW or y >= d.comps[ci].gridH:
-            good = false
-            for i in 0 ..< 64:
-              coef[i] = 0
-          else:
-            let stride = d.comps[ci].stride
-            let side = d.comps[ci].side
-            let base = (y * stride + x) * side
-            if side == 8:
-              idct(coef, d.planes[ci], base, stride, k == 0)
-            else:
-              reducedIdct(coef, d.planes[ci], base, stride, side)
-    inc si
-  if r.cnt < r.fake:
-    result = if r.ended or r.code == 0xD9: jsTruncated else: jsDamaged
-  elif not good:
-    result = jsDamaged
+        let k = readCoefBlock(
+          r,
+          data,
+          d.tabs.dc[scan.sel.dcSel[si]],
+          d.tabs.ac[scan.sel.acSel[si]],
+          scan.qt[si],
+          pred[si],
+          coef,
+        )
+        let stride = d.comps[ci].stride
+        let side = d.comps[ci].side
+        let base = (y * stride + x) * side
+        if side == 8:
+          idct(coef, d.planes[ci], base, stride, k == 0)
+        else:
+          reducedIdct(coef, d.planes[ci], base, stride, side)
+  if r.overrun:
+    noteFault(r)
+    result = missing
   else:
-    result = jsOk
-    markMcu(d, scan.sel, m) # only once the whole MCU decoded
+    result = if r.fault == jsOk: good else: guess
+    markMcu(d, scan.sel, m, result) # only once the whole MCU decoded
 
 proc decodeSequentialScan(
     d: var JpegDecoder, data: openArray[byte], scan: SequentialScan
 ): JpegStatus =
-  ## Decodes the scan's MCUs into the component planes. After damage it goes on at the
-  ## next restart marker; the result is the first fault.
+  ## Decodes the scan's MCUs into the component planes. It goes on after a bad code, and
+  ## where the data of an interval ends too soon at the next restart marker. The result is
+  ## the first fault.
   let total = mcuCount(d, scan.sel)
   let interval = if d.ri > 0: d.ri else: total
   let count = (total + interval - 1) div interval
@@ -94,13 +86,12 @@ proc decodeSequentialScan(
   var due = interval # the first MCU of the next interval
   result = jsOk
   while m < total:
-    let status = decodeMcu(d, data, scan, m, r, pred, coef)
-    if status == jsOk:
-      inc m
-    else:
+    if decodeMcu(d, data, scan, m, r, pred, coef) == missing:
       m = due # the rest of the interval is lost
-      if result == jsOk:
-        result = status
+    else:
+      inc m
+    if result == jsOk:
+      result = r.fault
     if m == due and m < total:
       m = nextInterval(r, data, m div interval, count, result) * interval
       due = m + interval

@@ -11,8 +11,9 @@ template limitedTo(v, bound: int64): int64 =
 
 # `readCoefBlock` runs without the compiler's overflow and bounds checks. It asks
 # for a refill when fewer than 32 bits remain, so 32 bits are held before each
-# symbol; every index is tested (`k <= 63`); a predictor stays below 2^42 and its
-# dequantised value below 2^58. `-d:jpegChecked` builds it with the checks on.
+# symbol, enough for the 17 of a bad code too; every index is tested (`k <= 63`); a
+# predictor stays below 2^42 and its dequantised value below 2^58. `-d:jpegChecked`
+# builds it with the checks on.
 when not defined(jpegChecked):
   {.push overflowChecks: off, boundChecks: off.}
 
@@ -25,11 +26,17 @@ proc readCoefBlock*(
     coef: var array[64, int32],
 ): int =
   ## Decodes one block's coefficients, dequantised, into `coef` (natural order).
-  ## Returns the zigzag index of the last coefficient set (0: the DC only), or
-  ## -1 when the data is invalid.
-  let t = decodeHuff(r, dcT, data)
-  if t < 0 or t > 15:
-    return -1
+  ## Returns the zigzag index of the last coefficient set (0: the DC only).
+  ##
+  ## Invalid data leaves its fault in `r` and gives the block libjpeg makes of it: a bad
+  ## code counts as symbol 0, and a run past the block ends at coefficient 63. A DC
+  ## symbol over 15, which libjpeg refuses with its table, counts as 0 as well.
+  var t = decodeHuff(r, dcT, data)
+  if t < 0:
+    t = skipBadCode(r)
+  elif t > 15:
+    noteFault(r)
+    t = 0
   if r.cnt < 32:
     refill(r, data)
   pred += int64(receiveExtend(r, t))
@@ -51,9 +58,9 @@ proc readCoefBlock*(
       result = k
       inc k
     else:
-      let rs = decodeHuff(r, acT, data)
+      var rs = decodeHuff(r, acT, data)
       if rs < 0:
-        return -1
+        rs = skipBadCode(r)
       let s = rs and 15
       let run = rs shr 4
       if s == 0:
@@ -64,7 +71,8 @@ proc readCoefBlock*(
       else:
         k += run
         if k > 63:
-          return -1
+          noteFault(r)
+          k = 63
         if r.cnt < 16:
           refill(r, data)
         let v = receiveExtend(r, s)

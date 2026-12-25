@@ -73,12 +73,12 @@ proc mcuBlocks*(d: JpegDecoder, sel: ScanSelectors, i, m: int): BlockRect {.inli
     let bw = d.comps[ci].bw
     BlockRect(x: m mod bw, y: m div bw, w: 1, h: 1)
 
-proc markMcu*(d: var JpegDecoder, sel: ScanSelectors, m: int) =
-  ## Marks every block of MCU `m` as decoded.
+proc markMcu*(d: var JpegDecoder, sel: ScanSelectors, m: int, state: BlockState) =
+  ## Gives every block of MCU `m` the state `state`.
   for i in 0 ..< sel.ns:
     let ci = sel.sc[i]
     let gridW = d.comps[ci].gridW
     let at = mcuBlocks(d, sel, i, m)
     for y in at.y ..< at.y + at.h:
       for x in at.x ..< at.x + at.w:
-        d.done[ci][y * gridW + x] = true
+        d.states[ci][y * gridW + x] = state

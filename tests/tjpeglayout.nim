@@ -53,7 +53,7 @@ proc checkFullSize(name: string) =
     "fixture output: " & name
   doAssert (plan.mcusX, plan.mcusY) == (decoder.mcusX, decoder.mcusY),
     "fixture MCU grid: " & name
-  doAssert decoder.valid.len == plan.mcusX * plan.mcusY and
+  doAssert decoder.mcuStates.len == plan.mcusX * plan.mcusY and
     decoder.rowValid.len == plan.mcusY, "fixture MCU validity sizes: " & name
   for i in 0 ..< decoded.info.components:
     let
@@ -67,8 +67,8 @@ proc checkFullSize(name: string) =
     doAssert (c.resident.samples, c.resident.blocks) == (p.rows, p.gridH),
       "fixture resident rows: " & name
     let blocks = p.gridW * p.gridH
-    doAssert decoder.done[i].len == blocks and decoder.planes[i].len == p.stride * p.rows,
-      "fixture buffer sizes: " & name
+    doAssert decoder.states[i].len == blocks and
+      decoder.planes[i].len == p.stride * p.rows, "fixture buffer sizes: " & name
     let coefficients =
       if decoded.info.progressive:
         64 * blocks

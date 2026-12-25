@@ -1,4 +1,4 @@
-## `output` writes rows to the caller's buffer and fills damaged regions.
+## `output` writes rows to the caller's buffer and fills the MCUs that are missing.
 ## Imports `colour`, `decoderstate`, `types`, and `upsampling`.
 
 import std/importutils
@@ -110,42 +110,46 @@ proc pack(
     else:
       interleave3(rows[2 * g], rows[g], rows[0], dst, o, w)
 
-proc markGoodMcus(
+proc markMcuRow(
     comps: openArray[Comp],
-    done: array[4, seq[bool]],
+    blocks: array[4, seq[BlockState]],
     mcuRow: int,
-    valid: var openArray[bool],
-): int =
-  ## Marks the MCUs in one row and counts those with every component block done.
-  result = 0
-  for mx in 0 ..< valid.len:
-    var good = true
+    mcus: var openArray[BlockState],
+) =
+  ## Gives each MCU of one row the worst state among its blocks, in every component.
+  for mx in 0 ..< mcus.len:
+    var state = good
     for i, c in comps:
       for by in 0 ..< c.v:
         for bx in 0 ..< c.h:
-          if not done[i][(mcuRow * c.v + by) * c.gridW + mx * c.h + bx]:
-            good = false
-    valid[mx] = good
-    if good:
-      inc result
+          state = min(state, blocks[i][(mcuRow * c.v + by) * c.gridW + mx * c.h + bx])
+    mcus[mx] = state
 
-proc countGoodMcus(d: var JpegDecoder, anyBad: var bool): int =
+proc markMcus(d: var JpegDecoder, anyMissing: var bool): int =
+  ## Finds the state of every MCU and whether one is missing. Returns how many are good.
   # Interpolation can need flags from neighbouring MCU rows.
-  d.valid.setLen(d.mcusX * d.heldMcuRows)
+  d.mcuStates.setLen(d.mcusX * d.heldMcuRows)
   d.rowValid.setLen(d.heldMcuRows)
   result = 0
-  anyBad = false
+  anyMissing = false
   for my in 0 ..< d.heldMcuRows:
     let first = my * d.mcusX
-    let good = markGoodMcus(
+    markMcuRow(
       d.comps.toOpenArray(0, d.ncomp - 1),
-      d.done,
+      d.states,
       my,
-      d.valid.toOpenArray(first, first + d.mcusX - 1),
+      d.mcuStates.toOpenArray(first, first + d.mcusX - 1),
     )
-    result += good
-    d.rowValid[my] = good == d.mcusX
-    anyBad = anyBad or not d.rowValid[my]
+    d.rowValid[my] = true
+    for mx in first ..< first + d.mcusX:
+      case d.mcuStates[mx]
+      of missing:
+        d.rowValid[my] = false
+      of guess:
+        discard
+      of good:
+        inc result
+    anyMissing = anyMissing or not d.rowValid[my]
 
 proc prepareRows(d: var JpegDecoder): array[4, int] =
   ## Compare samples per MCU with output pixels per MCU before edge rounding.
@@ -173,7 +177,7 @@ proc prepareRows(d: var JpegDecoder): array[4, int] =
 proc emitRow(
     d: var JpegDecoder,
     kinds: array[4, int],
-    anyBad: bool,
+    anyMissing: bool,
     y: int,
     dst: var openArray[byte],
     offset: int,
@@ -184,9 +188,9 @@ proc emitRow(
   let output = d.opts.output
   for i in 0 ..< n:
     var wrote = false
-    if anyBad and kinds[i] >= KindH2V1 and kinds[i] <= KindH1V2:
+    if anyMissing and kinds[i] >= KindH2V1 and kinds[i] <= KindH1V2:
       wrote =
-        upsampleGuarded(d.comps[i], d.planes[i], d.done[i], y, kinds[i], d.rows[i])
+        upsampleGuarded(d.comps[i], d.planes[i], d.states[i], y, kinds[i], d.rows[i])
     else:
       wrote = upsampleRow(
         d.comps[i], d.planes[i], d.xmaps[i], d.mcuH, w, y, kinds[i], d.rows[i]
@@ -209,16 +213,16 @@ proc emitRow(
       cur = jcRgb
   pack(d.rows, n, cur, output, w, dst, offset)
 
-proc fillBadMcus(
-    valid: openArray[bool],
+proc fillMissingMcus(
+    mcus: openArray[BlockState],
     opts: JpegOptions,
     w, mcuW, chans: int,
     dst: var openArray[byte],
     offset: int,
 ) =
   let alpha = opts.output in {joRgba, joBgra}
-  for mx, good in valid:
-    if not good:
+  for mx, state in mcus:
+    if state == missing:
       let x0 = mx * mcuW
       let x1 = min(w, x0 + mcuW)
       if x0 < x1 and offset + x1 * chans <= dst.len:
@@ -232,19 +236,19 @@ proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
   let w = d.outW
   let chans = outputChannels(d.info, d.opts.output)
   let rowBytes = w * chans
-  var anyBad: bool
-  result = countGoodMcus(d, anyBad)
+  var anyMissing: bool
+  result = markMcus(d, anyMissing)
   let kinds = prepareRows(d)
   for my in 0 ..< d.heldMcuRows:
     let firstY = (d.firstMcuRow + my) * d.mcuH
-    let bad = not d.rowValid[my]
+    let whole = d.rowValid[my]
     for y in firstY ..< min(firstY + d.mcuH, d.outH):
       let offset = y * rowBytes
-      emitRow(d, kinds, anyBad, y, dst, offset)
-      if bad:
+      emitRow(d, kinds, anyMissing, y, dst, offset)
+      if not whole:
         let first = my * d.mcusX
-        fillBadMcus(
-          d.valid.toOpenArray(first, first + d.mcusX - 1),
+        fillMissingMcus(
+          d.mcuStates.toOpenArray(first, first + d.mcusX - 1),
           d.opts,
           w,
           d.mcuW,

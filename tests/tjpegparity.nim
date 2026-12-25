@@ -23,6 +23,8 @@
 ## After a change that is meant to alter what is decoded, or a change to the fixtures or
 ## the encoder, `-d:jpegParityWrite` writes the file from the decoder as it now is.
 ## Four sequential streams previously refused with jsMissingTable now use Annex K.
+## The pictures of 80 damaged sequential streams show what follows a bad code, where they
+## were filled from there on. Their status and MCU counts stayed.
 ##
 ## Seen to fail: one IDCT output made 1 higher ("decoded otherwise"); the restart check
 ## left out of the decoder ("decoded otherwise").

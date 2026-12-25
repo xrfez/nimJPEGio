@@ -46,12 +46,13 @@ func outputSize(d: JpegDecoder): int {.inline.} =
   outputBytes(d.outW, d.outH, outputChannels(d.info, d.opts.output))
 
 proc allDone(d: JpegDecoder): bool =
+  ## Whether every block was decoded, guesses included: no scan can add to the picture.
   if d.info.progressive:
     return progressiveComplete(d)
   result = d.hasFrame
   for i in 0 ..< d.ncomp:
-    for v in d.done[i]:
-      if not v:
+    for state in d.states[i]:
+      if state == missing:
         return false
 
 # ------------------------------------------------------------------ public procs
@@ -145,10 +146,10 @@ proc allocatePicture(d: var JpegDecoder) =
     let c = addr d.comps[i]
     c.resident = residentRows(d.heldMcuRows, c.v, c.side)
     d.planes[i].setLen(int(c.resident.sampleCount(c.stride)))
-    d.done[i].setLen(int(c.resident.flagCount(c.gridW)))
+    d.states[i].setLen(int(c.resident.flagCount(c.gridW)))
     for y in 0 ..< c.resident.blocks:
       for x in 0 ..< c.gridW:
-        d.done[i][y * c.gridW + x] = x >= c.bw or y >= c.bh
+        d.states[i][y * c.gridW + x] = if x >= c.bw or y >= c.bh: good else: missing
   if d.info.progressive:
     # Each padded source block holds 64 coefficients, zeroed between pictures.
     for i in 0 ..< d.ncomp:

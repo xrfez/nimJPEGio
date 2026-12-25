@@ -114,7 +114,7 @@
 ## the arithmetic is on 64-bit values, or on 32-bit ones within the limits proved at
 ## `FastIdctLimit` and `ReducedIdctLimit`), and `-d:jpegChecked` turns
 ## the checks back on in debug and release builds.
-## The indexing of the per-block `done` flags, the per-MCU validity flags and
+## The indexing of the states of blocks and MCUs and of
 ## the planes by block coordinates (in the scan and in the output stage) is
 ## not tested by an `if` of its own: it is correct by construction from the
 ## frame geometry (the grids are sized from it) and is checked by the compiler

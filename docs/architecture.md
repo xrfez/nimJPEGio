@@ -127,8 +127,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   `scanheader`, `tables`, and `types`.
 - `upsampling` scales component planes to rows at the selected output width. Imports `decoderstate`.
 - `colour` converts rows between colour models. It has no decoder imports.
-- `output` derives validity one MCU row at a time, then upsamples, converts, packs, and
-  fills damaged spans in each output row at its destination offset. Imports `colour`,
+- `output` finds the state of each MCU (good, a guess or missing), then upsamples, converts,
+  packs, and fills the missing ones in each output row at its destination offset. Imports `colour`,
   `decoderstate`, `types`, and `upsampling`.
 
 Reader and writer modules can import their own layer, shared modules and the
@@ -142,11 +142,11 @@ The frame header gives the source MCU grid for all scales. At a reduced scale,
 `layout` checks the sample, source-block and progressive coefficient-store limits
 for both the header peek and the decode. Scan traversal and validity use source
 block coordinates. Component geometry describes the full picture. Resident row
-counts size the sample planes, completion flags and MCU validity buffers. The
+counts size the sample planes and the states of blocks and MCUs. The
 decoder holds all MCU rows starting at row zero. Each inverse transform writes at its component's output block
 side. At reduced scales, the sample limit bounds plane size because each plane fits
 within the output dimensions plus up to 15 samples of MCU padding on each axis. Components sampled at half the maximum on both axes use twice the reduced side,
-so their rows copy directly. Output rows and the filled areas of damaged MCUs use
+so their rows copy directly. Output rows and the filled areas of missing MCUs use
 the selected scale. Progressive scans retain all 64 coefficients per padded block.
 
 ## Layers and import rules
@@ -188,7 +188,9 @@ beside them. `-d:jpegChecked` turns the checks back on.
   cuts, splices and other hostile input.
 - `tests/tjpegresync.nim` checks that a sequential scan goes on after damage at the
   next restart marker, interval by interval at every scale.
-- `tests/tjpegprogresync.nim` checks the same for progressive scans, and that the scans
+- `tests/tjpegbadcode.nim` checks that a sequential scan goes on behind a bad code, with
+  the samples of a stream in which the fault is written as what libjpeg takes it for.
+- `tests/tjpegprogresync.nim` checks the same as `tjpegresync` for progressive scans, and that the scans
   behind a damaged one are used in both kinds of picture.
 - `tests/tjpegreadprogressive.nim` checks progressive scans.
 - `tests/utils/jpegread.nim` reads those fixtures, decodes into a guarded buffer and

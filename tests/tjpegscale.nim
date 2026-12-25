@@ -95,7 +95,7 @@ block enlargedRowBounds:
   )
   let plane = newSeqWith(Stride * Rows, 7'u8)
   let xmap = newSeqWith(Stride, 3'i32)
-  let done = newSeqWith(c.gridW * c.gridH, true)
+  let blocks = newSeqWith(c.gridW * c.gridH, good)
 
   proc checkRow(
       name: string,
@@ -119,12 +119,12 @@ block enlargedRowBounds:
       kind: int,
       accepted: bool,
       plane = plane,
-      done = done,
+      blocks = blocks,
       y = 0,
       dstLen = 24,
   ) =
     var dst = guarded(dstLen)
-    doAssert upsampleGuarded(c, plane, done, y, kind, dst.toOpenArray(0, dstLen - 1)) ==
+    doAssert upsampleGuarded(c, plane, blocks, y, kind, dst.toOpenArray(0, dstLen - 1)) ==
       accepted, "guarded " & name & (if accepted: " refused" else: " accepted")
     checkGuard(dst, if accepted: dstLen else: 0)
 
@@ -166,7 +166,7 @@ block enlargedRowBounds:
   checkGuardedRow("negative row", KindH2V1, accepted = false, y = -1)
   checkGuardedRow("short plane", KindH2V1, accepted = false, plane = plane[0 ..< ^1])
   checkGuardedRow(
-    "short map of blocks", KindH2V1, accepted = false, done = done[0 .. 2]
+    "short map of blocks", KindH2V1, accepted = false, blocks = blocks[0 .. 2]
   )
 
   checkRow("short map of columns", KindRepeat, accepted = false, xmap = xmap[0 .. 10])
@@ -597,6 +597,8 @@ block scanWork:
   checkGuard(buf, limited.written)
 
 func intactNeighbours(dec: JpegDecoder, x, y: int): bool =
+  ## Whether the MCUs around that of pixel `x`, `y` are good, so that the chroma filter
+  ## reads what it reads in the intact picture.
   let mx = x div dec.mcuW
   let my = y div dec.mcuH
   let left = max(0, (x - 1) div dec.mcuW)
@@ -606,7 +608,7 @@ func intactNeighbours(dec: JpegDecoder, x, y: int): bool =
   result = true
   for ny in top .. bottom:
     for nx in left .. right:
-      if (nx != mx or ny != my) and not dec.valid[ny * dec.mcusX + nx]:
+      if (nx != mx or ny != my) and dec.mcuStates[ny * dec.mcusX + nx] != good:
         return false
 
 proc checkPartial(
@@ -642,14 +644,17 @@ proc checkPartial(
       for x in 0 ..< w:
         let mx = x div dec.mcuW
         let i = (y * w + x) * 4
-        if not dec.valid[my * dec.mcusX + mx]:
+        let state = dec.mcuStates[my * dec.mcusX + mx]
+        if state == missing:
           doAssert buf[i .. i + 3] == @[opts.fill, opts.fill, opts.fill, opts.fillAlpha],
-            "damaged MCU fill rectangle"
+            "missing MCU fill rectangle"
         else:
-          doAssert buf[i + 3] == 255, "good alpha"
+          doAssert buf[i + 3] == 255, "alpha of a good or guessed MCU"
           # A truncated progressive scan may leave valid blocks at lower precision.
-          if dcOnly or
-              (not info.progressive and (not opts.fancy or intactNeighbours(dec, x, y))):
+          if dcOnly or (
+            state == good and not info.progressive and
+            (not opts.fancy or intactNeighbours(dec, x, y))
+          ):
             doAssert buf[i .. i + 3] == intact.pixels[i .. i + 3], "good MCU changed"
   result = r.status
 
@@ -695,5 +700,5 @@ block partialDc:
     doAssert checkPartial(
       data.toOpenArray(0, stop - 1), dec, opts, intact, dcOnly = true
     ) == jsTruncated, "partial progressive DC scan"
-    doAssert dec.valid.count(true) == 2,
+    doAssert dec.mcuStates.count(good) == 2,
       "DC restart interval contributes two frame MCUs"
