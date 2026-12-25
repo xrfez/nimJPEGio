@@ -26,7 +26,7 @@ import utils/encreference
 
 const
   Layouts = [jlGrey, jlRgb, jlRgba]
-  Channels = [1, 3, 4, 4]
+  Channels = [1, 3, 4, 4, 3, 4]
   Sizes = [(1, 1), (7, 5), (8, 8), (16, 16), (17, 9), (35, 19), (256, 256)]
 
 proc raster(w, h: int, layout: JpegLayout): seq[byte] =
@@ -43,7 +43,7 @@ proc raster(w, h: int, layout: JpegLayout): seq[byte] =
       if layout != jlGrey:
         result[start + 1] = byte(g)
         result[start + 2] = byte(b)
-        if layout == jlRgba:
+        if layout in {jlRgba, jlBgra}:
           result[start + 3] = byte((x + y) mod 256)
         elif layout == jlCmyk:
           result[start + 3] = byte((x * 3 + y * 5 + 17) mod 256)
@@ -119,6 +119,8 @@ block invalidInput:
   refused(1, high(int), high(int), jsTooLarge)
   refused(65536, 1, 0, jsTooLarge, jlCmyk)
   refused(2, 1, 7, jsBadSize, jlCmyk)
+  refused(2, 1, 5, jsBadSize, jlBgr)
+  refused(2, 1, 7, jsBadSize, jlBgra)
   refused(2, 1, 0, jsBufferSize, jlCmyk)
   refused(1, 2, high(int), jsBufferSize, jlCmyk)
   for layout in JpegLayout:
@@ -127,7 +129,7 @@ block invalidInput:
         case layout
         of jlGrey:
           {jcGrey, jcDefault}
-        of jlRgb, jlRgba:
+        of jlRgb, jlRgba, jlBgr, jlBgra:
           {jcYCbCr, jcRgb, jcDefault}
         of jlCmyk:
           {jcCmyk, jcYcck, jcDefault}
@@ -321,7 +323,7 @@ block reuse:
         case layout
         of jlGrey:
           jcDefault
-        of jlRgb, jlRgba:
+        of jlRgb, jlRgba, jlBgr, jlBgra:
           rng.sample([jcDefault, jcRgb])
         of jlCmyk:
           rng.sample([jcDefault, jcCmyk])

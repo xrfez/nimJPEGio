@@ -64,9 +64,9 @@ proc decodeJpeg(dec: var JpegDecoder; data: openArray[byte]; tables: JpegTables;
 
 Decodes the image stream `data`, using `tables` for any table the stream does not define itself, into `dst` as interleaved 8-bit samples in the layout `opts.output` at `opts.scale` in tightly packed rows. `dst` must hold at least `outputSize(info, opts)` bytes (`jsBufferSize` otherwise; nothing is written).
 
-A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan refused after earlier ones) is still written whole and is valid as a picture. `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of the others is `opts.fill`, and their alpha in `joRgba` is `opts.fillAlpha`. After damage a scan goes on at its next restart marker, so the filled MCUs can lie anywhere. Without a restart interval the rest of the scan is lost. The scans behind a damaged one are read too, up to a header that is refused. The first fault gives the status.
+A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan refused after earlier ones) is still written whole and is valid as a picture. `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of the others is `opts.fill`, and their alpha in RGBA or BGRA is `opts.fillAlpha`. After damage a scan goes on at its next restart marker, so the filled MCUs can lie anywhere. Without a restart interval the rest of the scan is lost. The scans behind a damaged one are read too, up to a header that is refused. The first fault gives the status.
 
-Nothing in the result lists the good MCUs. There is only the count and the fill, which good samples can equal; in `joRgba` good pixels have alpha 255. Good means decoded without a fault. Damage that still makes valid codes gives wrong samples, and a damaged or missing restart marker can put good data in the wrong place: both count as good. In a sequential picture a good MCU never depends on data that was not decoded. Its components at full size are exact. So is its chroma, except samples whose upsampling filter would reach a block that was not decoded: those repeat the edge. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the damage or a cut falls inside keeps what earlier scans gave it, but later scans that refine it can give it wrong detail. `result.written` is 0 when no picture was started.
+Nothing in the result lists the good MCUs. There is only the count and the fill, which good samples can equal. Good RGBA and BGRA pixels have alpha 255. Good means decoded without a fault. Damage that still makes valid codes gives wrong samples, and a damaged or missing restart marker can put good data in the wrong place: both count as good. In a sequential picture a good MCU never depends on data that was not decoded. Its components at full size are exact. So is its chroma, except samples whose upsampling filter would reach a block that was not decoded: those repeat the edge. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the damage or a cut falls inside keeps what earlier scans gave it, but later scans that refine it can give it wrong detail. `result.written` is 0 when no picture was started.
 
 The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. `dec` retains its workspace between calls and allocates when a decode needs more capacity, for example for a larger picture or for progressive coefficients even when the picture size is unchanged.
 
@@ -124,7 +124,9 @@ JpegLayout = enum
   jlGrey,                   ## one grey sample
   jlRgb,                    ## red, green, blue
   jlRgba,                   ## red, green, blue, alpha (alpha is discarded)
-  jlCmyk                     ## cyan, magenta, yellow, black ink amounts (0: no ink)
+  jlCmyk,                   ## cyan, magenta, yellow, black ink amounts (0: no ink)
+  jlBgr,                    ## blue, green, red
+  jlBgra                     ## blue, green, red, alpha (alpha is discarded)
 ```
 
 Interleaved 8-bit samples, row after row.
@@ -158,7 +160,8 @@ JpegEncodeOptions {.requiresInit.} = object
   stride*: int = 0 ## bytes from one row to the next. 0: tightly packed, and the pixels must be
                    ## exactly the picture. Otherwise a longer buffer is allowed
   quality*: int = 75         ## libjpeg quality, clamped to 1..100
-  colour*: JpegColour = jcDefault ## stored model; `jcDefault`: grey for `jlGrey`, YCbCr for RGB(A), CMYK for `jlCmyk`.
+  colour*: JpegColour = jcDefault ## With `jcDefault`, stores grey for `jlGrey`, YCbCr for RGB(A) and BGR(A),
+                                  ## and CMYK for `jlCmyk`.
                                   ## `jcRgb` keeps RGB samples. Explicit `jcYcck` writes CMYK with subsampled
                                   ## colour for smaller files that print programs can read. For YCCK with
                                   ## `sharedTables`, set the reader's `JpegOptions.colour` to `jcYcck`.
@@ -209,7 +212,7 @@ proc encodeJpeg(enc: var JpegEncoder; pixels: openArray[byte];
                 opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
 ```
 
-Appends a JPEG from grey, RGB, RGBA or CMYK rows. Alpha is discarded. Stored RGB and CMYK use full-size components and Adobe transform 0 in complete streams. CMYK input is ink amounts, with zero meaning no ink. Explicit `colour: jcYcck` subsamples the colour and writes Adobe transform 2 in complete streams. By default both CMYK models use inverted ink when the Adobe marker is present. In 4:2:0, padding below the image repeats the last downsampled chroma row. Baseline uses picture-specific Huffman tables by default. Use `jhStandard` for the Annex K tables without a counting pass. With `progressive`, libjpeg's default script counts and encodes each Huffman-coded scan separately, ignoring `huffman` and reusing the same coefficient store. DC refinement writes raw bits and needs no Huffman table. For a 200 × 150 RGB checkerboard (3 × 5 pixel cells, quality 75, 4:2:0), progressive took 1.40 ms and wrote 16,054 bytes. Optimised baseline took 0.81 ms and wrote 16,403 bytes. Times are medians per image in a Linux x86-64 release build with workspace reuse. With `sharedTables`, supply the decoder with the tables produced by `writeJpegTables` from the same options. The tables depend only on quality, whether the model uses chroma tables, and the Huffman choice. A different quality gives wrong colours that no status reports. Progressive images carry their Huffman tables and share quantisation tables. Restart markers stay in the image. Complete streams write `opts.segments` after JFIF or Adobe and before the quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF. Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault density with stored RGB, CMYK or YCCK, or metadata incompatible with `sharedTables`. With `opts.stride` 0, `pixels` must hold exactly width * height * channels bytes: a longer buffer is often a picture of another layout, which would be written skewed. Pass part of a larger buffer as a view (`toOpenArray`). With a stride, `pixels` needs at least the rows, the last one not necessarily padded. All pixels are read before `dst` grows, so they may be a view of `dst`. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or a nonzero stride shorter than a row, `jsBufferSize` for input of the wrong length (see above), `jsTooLarge` for sides above 65535 or sizes that cannot fit in an int, and `jsBadColour` for unsupported layouts or stored colour models.
+Appends a JPEG from grey, RGB, RGBA, BGR, BGRA or CMYK rows. Alpha is discarded. Stored RGB and CMYK use full-size components and Adobe transform 0 in complete streams. CMYK input is ink amounts, with zero meaning no ink. Explicit `colour: jcYcck` subsamples the colour and writes Adobe transform 2 in complete streams. By default both CMYK models use inverted ink when the Adobe marker is present. In 4:2:0, padding below the image repeats the last downsampled chroma row. Baseline uses picture-specific Huffman tables by default. Use `jhStandard` for the Annex K tables without a counting pass. With `progressive`, libjpeg's default script counts and encodes each Huffman-coded scan separately, ignoring `huffman` and reusing the same coefficient store. DC refinement writes raw bits and needs no Huffman table. For a 200 × 150 RGB checkerboard (3 × 5 pixel cells, quality 75, 4:2:0), progressive took 1.40 ms and wrote 16,054 bytes. Optimised baseline took 0.81 ms and wrote 16,403 bytes. Times are medians per image in a Linux x86-64 release build with workspace reuse. With `sharedTables`, supply the decoder with the tables produced by `writeJpegTables` from the same options. The tables depend only on quality, whether the model uses chroma tables, and the Huffman choice. A different quality gives wrong colours that no status reports. Progressive images carry their Huffman tables and share quantisation tables. Restart markers stay in the image. Complete streams write `opts.segments` after JFIF or Adobe and before the quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF. Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault density with stored RGB, CMYK or YCCK, or metadata incompatible with `sharedTables`. With `opts.stride` 0, `pixels` must hold exactly width * height * channels bytes: a longer buffer is often a picture of another layout, which would be written skewed. Pass part of a larger buffer as a view (`toOpenArray`). With a stride, `pixels` needs at least the rows, the last one not necessarily padded. All pixels are read before `dst` grows, so they may be a view of `dst`. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or a nonzero stride shorter than a row, `jsBufferSize` for input of the wrong length (see above), `jsTooLarge` for sides above 65535 or sizes that cannot fit in an int, and `jsBadColour` for unsupported layouts or stored colour models.
 
 Raises nothing.
 
@@ -247,7 +250,7 @@ proc encodeJpeg(picture: JpegPicture; dst: var seq[byte];
                 opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
 ```
 
-Appends a JPEG of a picture from `readJpeg` or `decodeJpeg`. Its width, height, `output` and `channels` say what `pixels` holds: `opts.layout` and `opts.stride` are not looked at. The other options act as in the call for a buffer of pixels. A picture that is not `ok` but has all its pixels (a cut or damaged file) is written like any other and gives `jsOk`, so check `picture.ok` first. For `joCmyk`, `picture.inverted` sets the input ink convention and `opts.inverted` controls how the new JPEG stores the inks. The orientation is not applied: pass `upright(picture)` to keep the displayed orientation. Metadata is not copied (see `copySegments`). Writes single-component `joStored` pictures as grey and returns `jsBadColour` for three or four stored components. Decode colour input as `joRgb` or `joCmyk` to write it back. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or channels that do not fit `output`, `jsBufferSize` unless `pixels` holds exactly width * height * channels bytes, and otherwise what the call for a buffer of pixels returns.
+Appends a JPEG of a picture from `readJpeg` or `decodeJpeg`. Its width, height, `output` and `channels` say what `pixels` holds: `opts.layout` and `opts.stride` are not looked at. The other options act as in the call for a buffer of pixels. A picture that is not `ok` but has all its pixels (a cut or damaged file) is written like any other and gives `jsOk`, so check `picture.ok` first. For `joCmyk`, `picture.inverted` sets the input ink convention and `opts.inverted` controls how the new JPEG stores the inks. The orientation is not applied: pass `upright(picture)` to keep the displayed orientation. Metadata is not copied (see `copySegments`). Writes single-component `joStored` pictures as grey and returns `jsBadColour` for three or four stored components. Decode colour input as RGB, RGBA, BGR, BGRA or CMYK to write it back. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or channels that do not fit `output`, `jsBufferSize` unless `pixels` holds exactly width * height * channels bytes, and otherwise what the call for a buffer of pixels returns.
 
 Raises nothing.
 
@@ -612,10 +615,12 @@ Pixels per unit along the stored image axes.
 JpegOutput = enum
   joStored,                 ## the components as stored: 1, 3 or 4 samples per pixel
   joGrey,                   ## one sample per pixel
-  joRgb,                    ## three samples per pixel
-  joRgba,                   ## four samples per pixel, the last 255 (`fillAlpha` in filled MCUs)
-  joCmyk ## Four CMYK samples per pixel. Converts YCCK to CMYK and preserves the
-         ## stored inversion convention. Use `joStored` for the stored components.
+  joRgb,                    ## red, green, blue
+  joRgba,                   ## red, green, blue, alpha (255 or `fillAlpha` in filled MCUs)
+  joCmyk, ## Four CMYK samples per pixel. Converts YCCK to CMYK and preserves the
+           ## stored inversion convention. Use `joStored` for the stored components.
+  joBgr,                    ## blue, green, red
+  joBgra                     ## blue, green, red, alpha (255 or `fillAlpha` in filled MCUs)
 ```
 
 Layout of the interleaved samples produced by decoding.
@@ -656,7 +661,7 @@ JpegOptions {.requiresInit.} = object
                                   ## lower this and `maxScans` to limit entropy work, and use `peekJpeg`
                                   ## with the same options to check the reduced limits.
   fill*: byte = 0            ## the value of every colour sample of an MCU that could not be decoded
-  fillAlpha*: byte = 0       ## the alpha of such an MCU in `joRgba` (0: transparent)
+  fillAlpha*: byte = 0       ## the alpha of such an MCU in RGBA or BGRA (0: transparent)
   inverted*: JpegInverted = jiAuto ## whether four-component samples are stored inverted
   fancy*: bool = true ## triangle upsampling where it applies; false: replication. At `jscEighth`
                       ## subsampled chroma is replicated either way, as libjpeg does.

@@ -8,6 +8,8 @@ type
     jlRgb ## red, green, blue
     jlRgba ## red, green, blue, alpha (alpha is discarded)
     jlCmyk ## cyan, magenta, yellow, black ink amounts (0: no ink)
+    jlBgr ## blue, green, red
+    jlBgra ## blue, green, red, alpha (alpha is discarded)
 
   JpegSubsampling* = enum ## Chroma sampling of a written picture.
     jss420 ## half width and half height
@@ -26,7 +28,8 @@ type
       ## exactly the picture. Otherwise a longer buffer is allowed
     quality*: int = 75 ## libjpeg quality, clamped to 1..100
     colour*: JpegColour = jcDefault
-      ## stored model; `jcDefault`: grey for `jlGrey`, YCbCr for RGB(A), CMYK for `jlCmyk`.
+      ## With `jcDefault`, stores grey for `jlGrey`, YCbCr for RGB(A) and BGR(A),
+      ## and CMYK for `jlCmyk`.
       ## `jcRgb` keeps RGB samples. Explicit `jcYcck` writes CMYK with subsampled
       ## colour for smaller files that print programs can read. For YCCK with
       ## `sharedTables`, set the reader's `JpegOptions.colour` to `jcYcck`.

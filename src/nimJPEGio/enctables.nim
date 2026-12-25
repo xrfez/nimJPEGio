@@ -16,10 +16,9 @@ type
     counts*: ScanCounts ## Symbol frequencies from a progressive scan.
     codes*: ScanCodes ## Active entropy codes for writing the scan.
 
-  CallerQuantisation* = object
-    ## Natural-order steps for the wide transform when a caller supplies 16-bit DQT.
-    steps*: array[2, WideQuantiser]
-    wide*: bool
+  CallerQuantisation* = object ## Quantisation supplied by the caller.
+    steps*: array[2, WideQuantiser] ## Natural-order divisors for each table slot.
+    wide*: bool ## A referenced DQT uses 16-bit precision, so use the wide transform.
 
   SharedHuffman* = array[HuffClass, set[TableSlot]]
     ## Slots whose definitions are still supplied by the external tables stream.
@@ -131,8 +130,9 @@ proc loadCallerHuffman(
   if hasHuffman and supplied != 2 * slots:
     result = jsMissingTable
   else:
-    # Match the ordinary progressive writer for the Annex K tables from
-    # writeJpegTables. They lack the progressive end-of-band run codes.
+    # A complete set of Annex K tables for the referenced slots selects local
+    # tables for every progressive scan, as in the ordinary progressive writer.
+    # The Annex K AC tables lack the progressive end-of-band run codes.
     if progressive and annexK:
       shared = default(SharedHuffman)
     result = jsOk

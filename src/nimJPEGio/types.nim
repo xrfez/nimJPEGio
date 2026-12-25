@@ -103,11 +103,13 @@ type
   JpegOutput* = enum ## Layout of the interleaved samples produced by decoding.
     joStored ## the components as stored: 1, 3 or 4 samples per pixel
     joGrey ## one sample per pixel
-    joRgb ## three samples per pixel
-    joRgba ## four samples per pixel, the last 255 (`fillAlpha` in filled MCUs)
+    joRgb ## red, green, blue
+    joRgba ## red, green, blue, alpha (255 or `fillAlpha` in filled MCUs)
     joCmyk
       ## Four CMYK samples per pixel. Converts YCCK to CMYK and preserves the
       ## stored inversion convention. Use `joStored` for the stored components.
+    joBgr ## blue, green, red
+    joBgra ## blue, green, red, alpha (255 or `fillAlpha` in filled MCUs)
 
   JpegScale* = enum ## Reduction of each output axis, rounded up.
     jscFull ## Full size.
@@ -142,7 +144,7 @@ type
       ## with the same options to check the reduced limits.
     fill*: byte = 0
       ## the value of every colour sample of an MCU that could not be decoded
-    fillAlpha*: byte = 0 ## the alpha of such an MCU in `joRgba` (0: transparent)
+    fillAlpha*: byte = 0 ## the alpha of such an MCU in RGBA or BGRA (0: transparent)
     inverted*: JpegInverted = jiAuto
       ## whether four-component samples are stored inverted
     fancy*: bool = true
@@ -283,9 +285,9 @@ func outputChannels*(info: JpegInfo, output: JpegOutput): int =
     info.components
   of joGrey:
     1
-  of joRgb:
+  of joRgb, joBgr:
     3
-  of joRgba:
+  of joRgba, joBgra:
     4
   of joCmyk:
     if info.components == 4: 4 else: 0

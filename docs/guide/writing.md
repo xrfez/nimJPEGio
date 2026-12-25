@@ -48,6 +48,10 @@ echo picture.width, " x ", picture.height, ", ", picture.channels, " channels"
 # 2 x 2, 3 channels
 ```
 
+For blue-first rows, set `layout: jlBgr` or `layout: jlBgra`. BGRA alpha is
+discarded. Use `stride` in bytes for padded rows, or leave it at zero for
+tightly packed rows. See the [BGRA buffer example](reading.md#read-into-a-bgr-or-bgra-buffer).
+
 With a decoded picture, `encodeJpeg` takes the size and layout from it. This example
 makes a [thumbnail](thumbnails.md) in memory.
 

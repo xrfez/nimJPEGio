@@ -12,7 +12,7 @@
   are not whole numbers decode by replication and were not compared with
   another decoder.
 - Grey, YCbCr, RGB, CMYK and YCCK. Output is RGB by default and can be grey,
-  RGBA, stored samples or, for four-component input, CMYK.
+  RGBA, BGR, BGRA, stored samples or, for four-component input, CMYK.
 - Abbreviated image streams with tables read separately by `readJpegTables`.
 
 ## What it does not do
@@ -103,9 +103,9 @@ in size, but only `mcus` of its `mcusTotal` MCUs were decoded. The others hold
   MCU, but the scans that refine a lost block can give it wrong detail.
 
 Nothing in the result lists the good MCUs. There is only the count and the fill
-value, which good samples can equal. With `joRgba` you can tell filled pixels by
-their alpha, as long as `fillAlpha` is not 255: it is 0 by default, and good pixels
-have 255.
+value, which good samples can equal. With `joRgba` or `joBgra` you can tell filled
+pixels by their alpha, as long as `fillAlpha` is not 255. It is 0 by default, and
+good pixels have 255.
 
 An MCU counts as good when it decoded without a fault. Damage that still makes
 valid codes gives wrong samples, and restart markers can put good data in the wrong
@@ -128,8 +128,8 @@ At full size, the component planes may use up to twice `maxSamples` bytes plus
 Progressive decodes also need 128 bytes per padded source block at every scale.
 At reduced scales that store is capped at four times `maxSamples` bytes plus 8 MiB.
 
-The default `maxSamples` admits 89 megapixels in RGB, or 67 megapixels in RGBA
-or from a CMYK file. The default `maxSourceBlocks` admits 178 megapixels at
+The default `maxSamples` admits 89 megapixels in RGB or BGR, or 67 megapixels in
+RGBA, BGRA or from a CMYK file. The default `maxSourceBlocks` admits 178 megapixels at
 4:2:0 and 89 megapixels at 4:4:4, less a little for padding.
 
 ### Limits for uploads
@@ -141,7 +141,7 @@ three limits.
 For pictures of up to 20 megapixels read as RGB, set
 `JpegOptions(maxSamples: 60_000_000, maxSourceBlocks: 1_000_000, maxScans: 50)`.
 The same kind of file then takes about 230 MiB, or up to about 250 MiB for a very
-long or odd shape, whose padding counts too. For CMYK files or RGBA output, use
+long or odd shape, whose padding counts too. For CMYK files or four-channel output, use
 80,000,000 samples and 1,300,000 blocks, which allow about 330 MiB. A larger picture gives `jsTooLarge`
 at full size. At a reduced scale it is accepted while its blocks fit. A
 progressive file with more scans gives `jsBadScan`; this library writes at most 18.
