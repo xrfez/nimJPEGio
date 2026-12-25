@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Change your code
+
+- Writing refuses `JpegEncodeOptions.quality` 0 with `jsBadQuality` and writes nothing. It
+  is what options that were never set have, which until now gave a file at the worst
+  quality. This holds for every call that takes the options, also with caller tables,
+  which do not use the quality. For the worst quality, give 1.
+- `JpegStatus` has a new last value, `jsBadQuality`. An exhaustive `case` over it without
+  `else` no longer compiles. Add an `else`, or a branch for the new value. An array indexed
+  by it needs one more entry.
+
 ## 0.6.0 (2026-12-25)
 
 ### Change your code

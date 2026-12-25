@@ -17,8 +17,11 @@
 ## inverted abbreviated CMYK under jiAuto. Took a longer packed buffer. Counted only three CMYK
 ## blocks per MCU in the output reserve.
 ## Removed each of the three bounds in transformRow and read one sample too far.
+## Removed, one at a time, the quality check in planEncoding, in the picture call
+## and in writeJpegTables, made qualityStatus always accept, and made it refuse
+## negative values too.
 
-import std/[assertions, os, osproc, random, strutils]
+import std/[assertions, os, osproc, random, strutils, tempfiles]
 import nimJPEGio
 import nimJPEGio/encoder {.all.}
 import nimJPEGio/[fdct, quant, scanwriter]
@@ -443,6 +446,76 @@ block optimisedBars:
       pixels.add bars[x div 8]
   let data = encoded(pixels, 64, 48, JpegEncodeOptions(quality: 85))
   doAssert data == expected.toOpenArrayByte(0, expected.high), "optimised libjpeg bars"
+
+proc checkQualityRefused(opts: JpegEncodeOptions, note: string) =
+  ## Every call that takes options, with arguments that are otherwise good.
+  const Kept = @[7'u8, 8]
+  let pixels = newSeq[byte](3)
+  var
+    enc: JpegEncoder
+    tables: JpegTables
+    stream: seq[byte]
+    dst = Kept
+  doAssert writeJpegTables(JpegEncodeOptions(), stream) == jsOk
+  doAssert readJpegTables(stream, tables) == jsOk
+  let photo = JpegPicture(
+    status: jsOk, output: joRgb, width: 1, height: 1, channels: 3, pixels: pixels
+  )
+  template refuses(call: untyped) =
+    let status = call
+    doAssert status == jsBadQuality, note & ": " & astToStr(call) & " gave " & $status
+    doAssert dst == Kept, note & ": " & astToStr(call) & " changed dst"
+
+  refuses encodeJpeg(pixels, 1, 1, dst, opts)
+  refuses encodeJpeg(enc, pixels, 1, 1, dst, opts)
+  refuses encodeJpeg(enc, pixels, 1, 1, tables, dst, opts)
+  refuses encodeJpeg(photo, dst, opts)
+  refuses writeJpegTables(opts, dst)
+  let dir = createTempDir("jpegquality", "")
+  try:
+    let
+      existing = dir / "existing.jpg"
+      missing = dir / "missing.jpg"
+    writeFile(existing, "old")
+    for path in [existing, missing]:
+      refuses writeJpeg(path, pixels, 1, 1, opts)
+      refuses writeJpeg(path, photo, opts)
+    doAssert readFile(existing) == "old", note & ": existing file changed"
+    doAssert not fileExists(missing), note & ": file created"
+  finally:
+    removeDir(dir)
+
+block qualityZero:
+  for progressive in [false, true]:
+    for shared in [false, true]:
+      checkQualityRefused(
+        JpegEncodeOptions(quality: 0, progressive: progressive, sharedTables: shared),
+        "progressive " & $progressive & ", shared " & $shared,
+      )
+  var unset: array[2, JpegEncodeOptions]
+  checkQualityRefused(unset[1], "never set")
+
+block qualityBeforeOtherChecks:
+  # Each call has a second fault that alone gives another status.
+  let opts = JpegEncodeOptions(quality: 0, colour: jcYcck)
+  var
+    enc: JpegEncoder
+    dst: seq[byte]
+  doAssert encodeJpeg(enc, [1'u8], 0, 0, dst, opts) == jsBadQuality, "pixels"
+  doAssert encodeJpeg(enc, [1'u8], 0, 0, JpegTables(), dst, opts) == jsBadQuality,
+    "caller tables"
+  doAssert encodeJpeg(JpegPicture(output: joStored, channels: 3), dst, opts) ==
+    jsBadQuality, "picture"
+  doAssert writeJpegTables(opts, dst) == jsBadQuality, "tables"
+  doAssert dst.len == 0
+
+block qualityClamps:
+  let pixels = raster(17, 9, jlRgb)
+  for (given, used) in [(1, 1), (-1, 1), (101, 100)]:
+    let
+      a = JpegEncodeOptions(quality: given)
+      b = JpegEncodeOptions(quality: used)
+    doAssert encoded(pixels, 17, 9, a) == encoded(pixels, 17, 9, b), $given
 
 proc headerMarkers(data: openArray[byte]): set[byte] =
   doAssert data[0] == 0xff and data[1] == 0xd8

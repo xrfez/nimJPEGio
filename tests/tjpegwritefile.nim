@@ -94,7 +94,7 @@ block fileOutcomes:
       [12'u8, 34, 56, 78, 90, 123, 145, 167],
       JpegEncodeOptions(layout: jlCmyk),
     )
-    checkBytes(dir / "clamped.jpg", Rgb, JpegEncodeOptions(quality: 0))
+    checkBytes(dir / "clamped.jpg", Rgb, JpegEncodeOptions(quality: -1))
     checkReplacement(dir / "replace.jpg")
 
     checkRefusal(dir, Rgb, 0, JpegEncodeOptions(), jsBadSize)
