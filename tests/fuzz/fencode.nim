@@ -6,9 +6,7 @@
 ##   mkdir -p $W/corpus
 ##   $W/fencode -max_len=700 -len_control=0 -max_total_time=60 $W/corpus
 ##
-## Use -d=fuzzStandalone to replay files given on the command line.
-## The other builds write `-d=`: tests/tfuzztargets.nim takes every `-d:` here for its one check,
-## which is to see the libFuzzer target.
+## Use -d:fuzzStandalone to replay files given on the command line.
 
 import ../utils/encodeprobe
 

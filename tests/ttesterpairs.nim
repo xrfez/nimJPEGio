@@ -49,9 +49,18 @@ proc tester(checkout, args: string): (string, int) =
   ## The built tester itself, so its own exit code is seen (`nim c -r` turns 2 into 1).
   execCmdEx(quoteShell(checkout / "tests" / "tester".addFileExt(ExeExt)) & " " & args)
 
+proc wholeOutput(p: Process): string =
+  ## Everything `p` prints, to the end. Not `readAll`: that stops at a short read, and on
+  ## Windows a pipe gives what is there.
+  while true:
+    let part = p.outputStream.readStr(4096)
+    if part.len == 0:
+      break
+    result.add part
+
 proc finish(p: Process): (string, int) =
   ## Everything `p` printed and its exit code.
-  let output = p.outputStream.readAll
+  let output = wholeOutput(p)
   result = (output, p.waitForExit)
   p.close
 
@@ -148,7 +157,7 @@ proc startWaiting(checkout, state, who, args: string): Process =
     options = {poStdErrToStdOut},
   )
   while not fileExists(state / who & ".waits"):
-    doAssert result.running, who & " ended early:\n" & result.outputStream.readAll
+    doAssert result.running, who & " ended early:\n" & wholeOutput(result)
     sleep 20
 
 proc writeKeep(checkout: string) =

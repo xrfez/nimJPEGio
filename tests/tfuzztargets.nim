@@ -1,9 +1,21 @@
-## Guard test: every fuzz target, `tests/fuzz/f*.nim`, passes `nim check` with the switches of its
-## header's build command that the checker sees. Nothing else compiles the targets, so a change
-## in src/ could break one unnoticed. Needs no clang: nothing is built.
-## Seen to fail with a target that uses a record field which is gone, with a wrong name put into
-## a target, old or new, with a folder without a target, and, on a target that refuses to build
-## without a define of its header, without the header's switches.
+## Guard test: every fuzz target, `tests/fuzz/f*.nim`, passes `nim check` in each build that its
+## header tells of. Nothing else compiles the targets, so a change in src/ could break one
+## unnoticed. Needs no clang: nothing is built. A project without tests/fuzz passes.
+##
+## The builds of a target, each checked by itself, with the switches that the checker sees:
+## - each `nim c ...` command of the header; it goes on in the next line after a `\`, or when that
+##   line begins with a switch;
+## - the target proper: the command with the fuzzer (`-fsanitize=fuzzer` or `--noMain`). When no
+##   command has it (a task builds it), a check without any define stands for it, with the other
+##   switches of the first command: so a target that needs a define needs its command in the header;
+## - for a define that stands in the text only ("use -d:fuzzStandalone to replay files"): the target
+##   proper with that define added.
+##
+## Seen to fail with a target that uses a record field which is gone; with a wrong name put into a
+## target, old or new; with a folder without a target; on a target that refuses to build without a
+## define of its command, without that command's switches; with a wrong name in the branch of the
+## target proper, of a second command and of a define told in the text, when all the header's
+## defines went into one check.
 
 import std/[algorithm, assertions, os, osproc, sequtils, strutils]
 
@@ -17,22 +29,54 @@ const
 
 type Check = object
   target: string ## The path from the project root.
+  switches: seq[string]
   output: string
   code: int
 
-proc switches(target: string): seq[string] =
-  ## Taken from the whole header: a command may run over several lines, or be told in prose.
+proc seen(words: seq[string]): seq[string] =
+  ## The switches among `words` that the checker sees, without the text's quotes and full stops.
+  for word in words:
+    let switch = word.strip(chars = {'`', '(', ')', ',', '.', ';'})
+    if Seen.anyIt(switch.startsWith(it)):
+      result.add switch
+
+proc builds(target: string): seq[seq[string]] =
+  ## The switches of each build that the header of `target` tells of.
+  var commands: seq[seq[string]]
+  var text: seq[string]
+  var inCommand = false
   for line in lines(Root / target):
     if not line.startsWith("##"):
       break
-    for word in line.splitWhitespace:
-      if Seen.anyIt(word.startsWith(it)):
-        result.add word.strip(leading = false, chars = {',', '.'})
+    let words = line[2 .. ^1].splitWhitespace
+    if words.len > 1 and words[0] == "nim" and words[1] in ["c", "cpp", "r"]:
+      commands.add words
+      inCommand = true
+    elif inCommand and words.len > 0 and
+        (commands[^1][^1] == "\\" or words[0].startsWith("-")):
+      commands[^1].add words
+    else:
+      inCommand = false
+      text.add words
+  var proper: seq[string]
+  let fuzzers = commands.filterIt(it.anyIt("fuzzer" in it or it.startsWith("--noMain")))
+  if fuzzers.len > 0:
+    proper = fuzzers[0].seen
+  elif commands.len > 0:
+    proper = commands[0].seen.filterIt(not it.startsWith("-d:"))
+  result.add proper
+  for command in commands:
+    result.add command.seen
+  let told = commands.mapIt(it.seen).concat
+  for switch in text.seen:
+    if switch.startsWith("-d:") and switch notin told:
+      result.add proper & switch
+  result = result.deduplicate
 
 proc run(check: ptr Check) {.thread.} =
   let args =
-    @[getCurrentCompilerExe(), "check", "--hints:off", "--warnings:off"] &
-    switches(check.target) & check.target
+    @[getCurrentCompilerExe(), "check", "--hints:off", "--warnings:off"] & check.switches &
+    check.target
   (check.output, check.code) =
     execCmdEx(quoteShellCommand(args), {poStdErrToStdOut, poUsePath}, workingDir = Root)
   # ORC keeps a thread's buffer of possible cycles until a collection; a thread that ends
@@ -59,7 +103,9 @@ func firstError(output: string): string =
 proc main() =
   var checks: seq[Check]
   for file in walkFiles(Root / "tests" / "fuzz" / "f*.nim"):
-    checks.add Check(target: file.relativePath(Root))
+    let target = file.relativePath(Root)
+    for switches in target.builds:
+      checks.add Check(target: target, switches: switches)
   if checks.len == 0 and not dirExists(Root / "tests" / "fuzz"):
     quit(0) # a project without fuzz targets
   doAssert checks.len > 0, "no fuzz target in tests/fuzz"
@@ -76,7 +122,7 @@ proc main() =
       echo check.output
     # Last, one line each: the tester shows only the end of a log.
     for check in failed:
-      echo check.target, ": ", firstError(check.output)
+      echo check.target, " ", check.switches.join(" "), ": ", firstError(check.output)
     quit(1)
 
 main()

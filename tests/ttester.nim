@@ -3,23 +3,24 @@
 ## then passes keeps the failing run's output; every compile and every run gets its own temporary
 ## directory, between files, retries and testers that follow each other, and the tester removes
 ## them; only a file the tester killed is reported as timed out (one that exits 124 itself is
-## not), and it is killed, not waited for; bad options, a -r in --flags and a name that is no
-## test file are argument errors; a named file that an option leaves out is printed as SKIP; a
+## not), and it is killed, not waited for; bad options, a -r in --flags and a name that is no test
+## file are argument errors; a named file that an option leaves out is printed as SKIP; a
 ## temporary directory or a program that cannot be removed is named and costs no report; the line
 ## "All test files completed." ends a run of every file that passed, and no other; a later run
 ## removes the logs of the one before; programs are removed with their tester, and so are the
 ## compiler's build lists for them; without XDG_CACHE_HOME the cache lies in the user's own cache
-## folder; the tests are told how many files run at once. What runners do to each other is in ttesterpairs.nim, what the tasks of config.nims
-## add is in ttasks.nim.
+## folder; the tests are told how many files run at once. What runners do to each other is in
+## ttesterpairs.nim, what the tasks of config.nims add is in ttasks.nim.
 ##
 ## Seen to fail: with the last line printed for a named run, or with failures, or by
 ## --compile-only; with NIM_TEST_FLAGS set to the flags as typed; with --check-args running the
 ## tests; with the process id taken out of a program's name; with the programs not removed, or
 ## their build lists, at the end; with the temporary folder in place of the user's cache folder;
 ## with the last line printed for a run that an option narrowed; with a helper file taken for a
-## test; without the SKIP line; with the error of a directory's or a program's removal not
-## caught; with the hung file not killed; with one tester's failed build reported while the other
-## still compiled; without NIM_TEST_JOBS; with the error of the last removal not caught, which hid the check that failed.
+## test; without the SKIP line; with the error of a directory's or a program's removal not caught;
+## with the hung file not killed; with one tester's failed build reported while the other still
+## compiled; without NIM_TEST_JOBS; with the error of the last removal not caught, which hid the
+## check that failed.
 
 import std/[algorithm, monotimes, os, osproc, sequtils, streams, strutils, times]
 
@@ -29,6 +30,15 @@ proc tester(checkout, args: string): (string, int) =
 
 proc completed(output: string): bool =
   "All test files completed." in output
+
+proc wholeOutput(p: Process): string =
+  ## Everything `p` prints, to the end. Not `readAll`: that stops at a short read, and on
+  ## Windows a pipe gives what is there.
+  while true:
+    let part = p.outputStream.readStr(4096)
+    if part.len == 0:
+      break
+    result.add part
 
 proc buildTesters(checkouts: openArray[string]) =
   ## Builds the tester of each of `checkouts` as one does by hand, all at the same time.
@@ -48,7 +58,7 @@ proc buildTesters(checkouts: openArray[string]) =
     )
   var failed: seq[string]
   for p in running:
-    let output = p.outputStream.readAll
+    let output = wholeOutput(p)
     if p.waitForExit != 0:
       failed.add output
     p.close

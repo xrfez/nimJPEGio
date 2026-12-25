@@ -537,27 +537,22 @@ proc checkTasks(): Finish =
 
 proc checkAll() =
   ## The testers work side by side: most of their time they wait for the compiler. Each check
-  ## starts its own, and they finish in turn.
+  ## starts its own, and they finish in turn; no more of them at a time than the runner says.
   checkWrapper()
   checkReserve()
-  let checks = [
-    checkMended(),
-    checkBroken(),
-    checkTasks(),
-    checkEnds(),
-    checkMemory(),
-    checkForgets(),
-    checkNohup(),
-    checkTerm(),
-    checkTimeout(),
-    checkHangup(),
-    checkLate(),
-    checkBreaks(),
-    checkCompiling(),
-    checkByHand(),
-    checkNimAlone(),
+  let checks: seq[proc(): Finish {.nimcall.}] = @[
+    checkMended, checkBroken, checkTasks, checkEnds, checkMemory, checkForgets,
+    checkNohup, checkTerm, checkTimeout, checkHangup, checkLate, checkBreaks,
+    checkCompiling, checkByHand, checkNimAlone,
   ]
-  for finish in checks:
+  let jobs = max(1, parseInt(getEnv("NIM_TEST_JOBS", $(countProcessors() div 2))))
+  var waiting: seq[Finish]
+  for check in checks:
+    if waiting.len == jobs:
+      waiting[0]()
+      waiting.delete(0)
+    waiting.add check()
+  for finish in waiting:
     finish()
 
 proc main() =

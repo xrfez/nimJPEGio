@@ -8,12 +8,13 @@
 ## task's; so does `nim asan`; the log that a failed `nim test` names is there afterwards. The
 ## tester itself is guarded by ttester.nim.
 ##
-## Seen to fail: with one cache folder for all flags; with the --check-args question taken out
-## of config.nims, or its answer ignored; without -d:nimBetterRun there; with a second --flags
+## Seen to fail: with one cache folder for all flags; with the --check-args question taken out of
+## config.nims, or its answer ignored; without -d:nimBetterRun there; with a second --flags
 ## replacing the first; with the tester built as bin/tester; without --nimcache there; with the
 ## task's --flags before the caller's, in `testRelease` and in `asan`; with old logs removed
-## before --check-args leaves; with NIM_DEV_MIN_GB read when the first file starts;
-## with the error of the last removal not caught, which hid the check that failed.
+## before --check-args leaves; with a task's name compared letter by letter; with NIM_DEV_MIN_GB
+## read when the first file starts; with the error of the last removal not caught, which hid the
+## check that failed.
 
 import std/[os, osproc, sequtils, strutils, times]
 
@@ -34,7 +35,12 @@ proc checkAsanFlags(checkout: string, task: proc(args, dir: string): (string, in
     given[1] == "argument --flags:-d:extra" and
     given[2].startsWith("argument --flags:--cc:clang "),
     "the task's flags do not come last: " & $given
-  doAssert given[2].endsWith("--passL:-fsanitize=address"), $given
+  doAssert given[2].splitWhitespace.anyIt(
+    it.startsWith("--passL:") and "-fsanitize=address" in it
+  ), $given
+  # nim takes a task's name in any spelling; the names after it must not be lost.
+  let (other, otherCode) = task("as_An tquoted", checkout)
+  doAssert otherCode == 0 and "argument tquoted" in other.splitLines, other
 
 proc removeAtEnd(dir: string) =
   ## Removes `dir` in the `finally` of a check. What stays is named in one line: an error raised

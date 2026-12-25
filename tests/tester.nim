@@ -103,8 +103,8 @@ else:
 const
   project = "nimJPEGio" ## names the cache and temporary folders
   fileKb = 500 * 1024
-    ## the memory that one file is counted at. Measured in parseSSDAT with 32 cores, all its
-    ## processes together: its largest file took 482 MB to compile for release, 395 MB for
+    ## the memory that one file is counted at. Measured with 32 cores in a small library,
+    ## all processes together: its largest file took 482 MB to compile for release, 395 MB for
     ## debug, 5 MB to run. Raise it where a test of yours takes more
   killSeconds = 10 ## a killed process that is still there after this cannot be stopped
 
@@ -216,6 +216,14 @@ proc isOver(pid: int): bool =
       discard closeHandle(h)
   else:
     result = posix.kill(pid.Pid, 0) != 0 and errno == ESRCH
+    if not result:
+      # One that has ended keeps its id until its parent collects it, and in a container without
+      # an init process nobody may. Linux says so; elsewhere it counts as living.
+      try:
+        let stat = readFile("/proc/" & $pid & "/stat")
+        result = stat[stat.rfind(')') + 1 .. ^1].strip.startsWith("Z")
+      except IOError, OSError:
+        discard
 
 proc runFolder(cache: string, pid: int): string =
   ## Where the tester with the process id `pid` keeps its programs and logs.
