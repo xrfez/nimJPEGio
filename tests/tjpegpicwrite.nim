@@ -1,6 +1,6 @@
 ## Checks `encodeJpeg` and `writeJpeg` of a `JpegPicture` against the calls for
 ## a buffer of pixels, and by reading what they write.
-## Seen to fail with each of these alone: the refusal of three or four stored
+## Seen to fail with each of these alone: the refusal of two to four stored
 ## components, the check of channels against `output`, `stride` not reset, the
 ## layout check's status overwritten by the encoder's, no flip for inverted
 ## samples, and a file written after a refusal.
@@ -257,13 +257,14 @@ block refusals:
   check(filled(2, 2, 3, 12, joBgra), jsBadSize)
   check(filled(2, 2, 3, 4, joGrey), jsBadSize)
   check(filled(2, 2, 1, 12, joRgb), jsBadSize)
-  check(filled(2, 2, 2, 8, joStored), jsBadSize)
+  check(filled(2, 2, 5, 20, joStored), jsBadSize)
   check(filled(0, 2, 3, 0, joRgb), jsBadSize)
   check(filled(2, -1, 3, 12, joRgb), jsBadSize)
   check(filled(2, 2, 3, 11, joRgb), jsBufferSize)
   check(filled(2, 2, 3, 13, joRgb), jsBufferSize)
   check(filled(2, 2, 3, 0, joRgb), jsBufferSize)
   check(filled(70_000, 2, 3, 12, joRgb), jsTooLarge)
+  check(filled(2, 2, 2, 8, joStored), jsBadColour)
   check(filled(2, 2, 3, 12, joStored), jsBadColour)
   check(filled(2, 2, 4, 16, joStored), jsBadColour)
   check(filled(2, 2, 1, 4, joGrey), jsBadColour, JpegEncodeOptions(colour: jcRgb))

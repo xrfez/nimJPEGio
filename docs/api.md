@@ -252,7 +252,7 @@ proc encodeJpeg(picture: JpegPicture; dst: var seq[byte];
                 opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
 ```
 
-Appends a JPEG of a picture from `readJpeg` or `decodeJpeg`. Its width, height, `output` and `channels` say what `pixels` holds: `opts.layout` and `opts.stride` are not looked at. The other options act as in the call for a buffer of pixels. A picture that is not `ok` but has all its pixels (a cut or damaged file) is written like any other and gives `jsOk`, so check `picture.ok` first. For `joCmyk`, `picture.inverted` sets the input ink convention and `opts.inverted` controls how the new JPEG stores the inks. The orientation is not applied: pass `upright(picture)` to keep the displayed orientation. Metadata is not copied (see `copySegments`). Writes single-component `joStored` pictures as grey and returns `jsBadColour` for three or four stored components. Decode colour input as RGB, RGBA, BGR, BGRA or CMYK to write it back. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or channels that do not fit `output`, `jsBufferSize` unless `pixels` holds exactly width * height * channels bytes, and otherwise what the call for a buffer of pixels returns.
+Appends a JPEG of a picture from `readJpeg` or `decodeJpeg`. Its width, height, `output` and `channels` say what `pixels` holds: `opts.layout` and `opts.stride` are not looked at. The other options act as in the call for a buffer of pixels. A picture that is not `ok` but has all its pixels (a cut or damaged file) is written like any other and gives `jsOk`, so check `picture.ok` first. For `joCmyk`, `picture.inverted` sets the input ink convention and `opts.inverted` controls how the new JPEG stores the inks. The orientation is not applied: pass `upright(picture)` to keep the displayed orientation. Metadata is not copied (see `copySegments`). Writes single-component `joStored` pictures as grey and returns `jsBadColour` for two to four stored components. Decode colour input as RGB, RGBA, BGR, BGRA or CMYK to write it back. On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or channels that do not fit `output`, `jsBufferSize` unless `pixels` holds exactly width * height * channels bytes, and otherwise what the call for a buffer of pixels returns.
 
 Raises nothing.
 
@@ -389,7 +389,7 @@ proc orientPixels(src: openArray[byte];
                   dst: var openArray[byte]): JpegStatus
 ```
 
-Copies a packed picture with 1, 3 or 4 channels into a separate buffer. `src` and `dst` must not overlap. Orientations 0 and 1 copy the pixels in order. Orientations 5..8 swap the axes. Returns `jsBadSize` for nonpositive or overflowing dimensions, unsupported channels or an orientation outside 0..8, and `jsBufferSize` if either buffer is short. A refusal leaves `dst` untouched.
+Copies a packed picture with 1 to 4 channels into a separate buffer. `src` and `dst` must not overlap. Orientations 0 and 1 copy the pixels in order. Orientations 5..8 swap the axes. Returns `jsBadSize` for nonpositive or overflowing dimensions, unsupported channels or an orientation outside 0..8, and `jsBufferSize` if either buffer is short. A refusal leaves `dst` untouched.
 
 Raises nothing.
 
@@ -545,7 +545,7 @@ JpegStatus = enum
   jsHierarchical,           ## a differential frame or a DHP or EXP marker
   jsPrecision,              ## a sample precision other than 8 bits
   jsDnl,                    ## a zero frame height or a DNL marker, even with a nonzero frame height
-  jsComponents,             ## a component count other than 1, 3 or 4
+  jsComponents,             ## a component count other than 1 to 4
   jsBadSampling,            ## a sampling factor outside 1..4
   jsTooLarge, ## the frame exceeds a dimension, sample, block or workspace limit, or
                ## metadata or the file exceeds its byte limit
@@ -590,7 +590,8 @@ Where a marker segment lies in the caller's data.
 
 ```nim fragment
 JpegColour = enum
-  jcDefault,                ## (an option only) use the default rule; never reported in `JpegInfo`
+  jcDefault, ## As an option: use the default rule. In `JpegInfo`: no rule names a model, as with
+              ## two components.
   jcGrey,                   ## one component
   jcYCbCr,                  ## three components, luma and two chroma
   jcRgb,                    ## three components, red green blue
@@ -637,8 +638,8 @@ Pixels per unit along the stored image axes.
 
 ```nim fragment
 JpegOutput = enum
-  joStored,                 ## the components as stored: 1, 3 or 4 samples per pixel
-  joGrey,                   ## one sample per pixel
+  joStored,                 ## the components as stored: 1 to 4 samples per pixel
+  joGrey,                   ## one sample per pixel; of two components the first alone
   joRgb,                    ## red, green, blue
   joRgba,                   ## red, green, blue, alpha (255 or `fillAlpha` in filled MCUs)
   joCmyk, ## Four CMYK samples per pixel. Converts YCCK to CMYK and preserves the
@@ -714,7 +715,7 @@ State of the first EXIF header before the first scan.
 ```nim fragment
 JpegInfo = object
   width*, height*: int       ## the source picture's size in pixels
-  components*: int           ## 1, 3 or 4
+  components*: int           ## 1 to 4. Nothing says what two mean, so only `joStored` and `joGrey` read them
   precision*: int            ## bits per sample (8)
   hSamp*, vSamp*: array[4, int] ## sampling factors per component (first `components` used)
   ids*: array[4, int]        ## component identifiers as in the frame header
@@ -725,7 +726,8 @@ JpegInfo = object
   adobe*: bool               ## an Adobe APP14 segment was seen before the first scan
   adobeTransform*: int       ## its transform byte (0 when `adobe` is false)
   inverted*: bool            ## the marker convention assumes inverted samples (four components with Adobe)
-  colour*: JpegColour        ## the colour model by the default rule
+  colour*: JpegColour ## the colour model by the default rule, or `jcDefault` where no rule names one
+                      ## (two components)
   restartInterval*: int ## MCUs between restart markers in force at the first scan (0: none); a later
                         ## change governs the scans after it and is not reported
   density*: JpegDensity      ## Density from the last JFIF header before the first scan.
@@ -829,7 +831,7 @@ Raises nothing.
 func outputChannels(info: JpegInfo; output: JpegOutput): int
 ```
 
-Samples per pixel of `output` for this stream, 0 when the combination is impossible (`joCmyk` needs four components).
+Samples per pixel of `output` for this stream, 0 when the combination is impossible: `joCmyk` needs four components, and two components give only `joStored` and `joGrey`.
 
 Raises nothing.
 

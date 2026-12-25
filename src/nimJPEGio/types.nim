@@ -50,7 +50,7 @@ type
     jsHierarchical ## a differential frame or a DHP or EXP marker
     jsPrecision ## a sample precision other than 8 bits
     jsDnl ## a zero frame height or a DNL marker, even with a nonzero frame height
-    jsComponents ## a component count other than 1, 3 or 4
+    jsComponents ## a component count other than 1 to 4
     jsBadSampling ## a sampling factor outside 1..4
     jsTooLarge
       ## the frame exceeds a dimension, sample, block or workspace limit, or
@@ -80,7 +80,9 @@ type
       ## Payload after the identifier, starting at the chunk number for ICC.
 
   JpegColour* = enum ## Colour model of the stored components.
-    jcDefault ## (an option only) use the default rule; never reported in `JpegInfo`
+    jcDefault
+      ## As an option: use the default rule. In `JpegInfo`: no rule names a model, as with
+      ## two components.
     jcGrey ## one component
     jcYCbCr ## three components, luma and two chroma
     jcRgb ## three components, red green blue
@@ -103,8 +105,8 @@ type
     unit*: JpegDensityUnit ## Unit shared by both axes.
 
   JpegOutput* = enum ## Layout of the interleaved samples produced by decoding.
-    joStored ## the components as stored: 1, 3 or 4 samples per pixel
-    joGrey ## one sample per pixel
+    joStored ## the components as stored: 1 to 4 samples per pixel
+    joGrey ## one sample per pixel; of two components the first alone
     joRgb ## red, green, blue
     joRgba ## red, green, blue, alpha (255 or `fillAlpha` in filled MCUs)
     joCmyk
@@ -172,7 +174,8 @@ type
     ## leaves decode status and pixels unchanged when segment lengths are valid
     ## and the JFIF and Adobe markers that guide colour interpretation are intact.
     width*, height*: int ## the source picture's size in pixels
-    components*: int ## 1, 3 or 4
+    components*: int
+      ## 1 to 4. Nothing says what two mean, so only `joStored` and `joGrey` read them
     precision*: int ## bits per sample (8)
     hSamp*, vSamp*: array[4, int]
       ## sampling factors per component (first `components` used)
@@ -186,7 +189,9 @@ type
     adobeTransform*: int ## its transform byte (0 when `adobe` is false)
     inverted*: bool
       ## the marker convention assumes inverted samples (four components with Adobe)
-    colour*: JpegColour ## the colour model by the default rule
+    colour*: JpegColour
+      ## the colour model by the default rule, or `jcDefault` where no rule names one
+      ## (two components)
     restartInterval*: int
       ## MCUs between restart markers in force at the first scan (0: none); a later
       ## change governs the scans after it and is not reported
@@ -260,7 +265,7 @@ func describe*(s: JpegStatus): string =
   of jsHierarchical: "hierarchical JPEG is not supported"
   of jsPrecision: "only 8-bit samples are supported"
   of jsDnl: "a frame height defined by a DNL marker is not supported"
-  of jsComponents: "only 1, 3 or 4 components are supported"
+  of jsComponents: "only 1 to 4 components are supported"
   of jsBadSampling: "a sampling factor is not in 1..4"
   of jsTooLarge: "the picture, metadata or file exceeds the configured limit"
   of jsBufferSize: "the buffer size does not fit the picture"
@@ -284,15 +289,16 @@ func ok*(picture: JpegPicture): bool {.inline.} =
 
 func outputChannels*(info: JpegInfo, output: JpegOutput): int =
   ## Samples per pixel of `output` for this stream, 0 when the combination is
-  ## impossible (`joCmyk` needs four components).
+  ## impossible: `joCmyk` needs four components, and two components give only
+  ## `joStored` and `joGrey`.
   case output
   of joStored:
     info.components
   of joGrey:
     1
   of joRgb, joBgr:
-    3
+    if info.components == 2: 0 else: 3
   of joRgba, joBgra:
-    4
+    if info.components == 2: 0 else: 4
   of joCmyk:
     if info.components == 4: 4 else: 0

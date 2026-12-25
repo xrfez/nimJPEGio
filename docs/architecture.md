@@ -187,6 +187,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
 ## Tests
 - `tests/tjpegreadfixtures.nim` checks fixtures against libjpeg's samples, shared
   table streams and the default colour rule. `tests/data/jpeg/make.py` writes the fixtures.
+- `tests/tjpegtwocomp.nim` checks pictures of two components against libjpeg's samples in
+  `tests/data/jpeg/twocomp`, what they refuse, and turning, writing and copying them.
 - `tests/tjpegreadrefusals.nim` checks refusals, size caps and markers read after the frame.
 - `tests/tjpegreadhostile.nim` checks damaged and partial pictures, restart markers,
   cuts, splices and other hostile input.

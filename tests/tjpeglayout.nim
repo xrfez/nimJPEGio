@@ -247,12 +247,14 @@ block invalidGeometry:
   doAssert planLayout(ycc420(1, -1), 1, jscEighth, unrestricted).status == jsTooLarge,
     "negative source height"
   let info = ycc420(7, 5)
-  doAssert planLayout(info, 2, jscEighth, Unlimited).status == jsBadColour,
-    "invalid output"
+  for channels in [0, 5]:
+    doAssert planLayout(info, channels, jscEighth, Unlimited).status == jsBadColour,
+      "invalid output"
   var invalid = info
-  invalid.components = 2
-  doAssert planLayout(invalid, 1, jscEighth, Unlimited).status == jsComponents,
-    "invalid component count"
+  for components in [0, 5]:
+    invalid.components = components
+    doAssert planLayout(invalid, 1, jscEighth, Unlimited).status == jsComponents,
+      "invalid component count"
   invalid = info
   invalid.hSamp[0] = 5
   doAssert planLayout(invalid, 1, jscEighth, Unlimited).status == jsBadSampling,

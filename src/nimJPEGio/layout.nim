@@ -185,9 +185,9 @@ func planLayout*(
   if info.width notin 1 .. MaxFrameAxis or info.height notin 1 .. MaxFrameAxis or
       info.width > opts.maxWidth or info.height > opts.maxHeight:
     result = FramePlan(status: jsTooLarge)
-  elif info.components notin {1, 3, 4}:
+  elif info.components notin 1 .. 4:
     result = FramePlan(status: jsComponents)
-  elif channels notin {1, 3, 4}:
+  elif channels notin 1 .. 4:
     result = FramePlan(status: jsBadColour)
   else:
     result = planFrame(info, channels, scale, opts.maxSamples, maxSourceBlocks)

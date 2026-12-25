@@ -6,6 +6,7 @@
 ## channel dispatch omitted, the tail copied, or upright always applying orientation 5.
 ## Shrinking the large picture to 200 by 150 still failed an unclamped last
 ## block and orientations 5 to 8 left on the stored axes.
+## Two channels turned as four (the dispatch without them) failed "orientPixels bytes".
 
 import std/assertions
 import nimJPEGio
@@ -87,7 +88,7 @@ proc checkOrientations(w, h, channels: int) =
       doAssert turned.pixels == expected, "upright bytes: " & label
 
 block mappings:
-  for channels in [1, 3, 4]:
+  for channels in 1 .. 4:
     for w in 1 .. 40:
       for h in 1 .. 40:
         checkOrientations(w, h, channels)
@@ -102,7 +103,7 @@ block refusals:
     (0, 0, 1, 1, "zero dimensions"),
     (-3, -2, 1, 1, "negative dimensions"),
     (3, 2, 0, 1, "zero channels"),
-    (3, 2, 2, 1, "two channels"),
+    (3, 2, 5, 1, "five channels"),
     (3, 2, 1, -1, "orientation below zero"),
     (3, 2, 1, 9, "orientation above eight"),
     (high(int), 2, 1, 1, "pixel count overflow"),
@@ -164,5 +165,5 @@ block uprightPictures:
 
 block largeMappings:
   # Above the 1..40 sweep, and not a multiple of 32, so the last swapped block is short.
-  for channels in [1, 3, 4]:
+  for channels in 1 .. 4:
     checkOrientations(200, 150, channels)

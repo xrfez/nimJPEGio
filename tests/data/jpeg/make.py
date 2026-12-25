@@ -14,6 +14,9 @@ and one line per fixture in index.txt:
   name width height components colour(grey ycbcr rgb cmyk ycck) hasRgb(0/1) note
 Streams made by the small encoder below (arbitrary sampling, non-interleaved scans, fill
 bytes) are decoded by Pillow to get their expected samples, like the others.
+
+`make.py twocomp` writes only the streams of two components, into twocomp/. It needs no
+Pillow, which cannot open them: twocomp/reference.nim writes their expected samples.
 """
 import io
 import math
@@ -22,7 +25,11 @@ import random
 import struct
 import sys
 
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:
+    if sys.argv[1:] != ["twocomp"]:
+        raise
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 index = []
@@ -694,6 +701,26 @@ def encoder_set():
          "CMYK", "four components, JFIF, no Adobe", "cmyk", 4, rgb=False)
 
 
+def twocomp_set():
+    """Streams of two components, which no marker gives a meaning (PDF files hold such images)."""
+    two = lambda *spec: [(i + 1, h, v) for i, (h, v) in enumerate(spec)]
+    both = [[0, 1]]
+    streams = {
+        "two_444_33x17": encode_jpeg(33, 17, two((1, 1), (1, 1)), both, seed=1, jfif=False),
+        "two_422_35x19": encode_jpeg(35, 19, two((2, 1), (1, 1)), both, seed=2, jfif=False),
+        "two_420_35x19": encode_jpeg(35, 19, two((2, 2), (1, 1)), both, seed=3),
+        "two_first_low_35x19": encode_jpeg(35, 19, two((1, 1), (2, 2)), both, seed=4, jfif=False),
+        "two_rst2_420_60x40": encode_jpeg(60, 40, two((2, 2), (1, 1)), both, seed=5, ri=2, jfif=False),
+        "two_scans_440_35x40": encode_jpeg(35, 40, two((1, 2), (1, 1)), [[0], [1]], seed=6, jfif=False),
+        "two_prog_420_35x19": encode_prog(35, 19, two((2, 2), (1, 1)), simple_script(2, False), seed=7, jfif=False),
+    }
+    folder = os.path.join(HERE, "twocomp")
+    os.makedirs(folder, exist_ok=True)
+    for name, data in streams.items():
+        with open(os.path.join(folder, name + ".jpg"), "wb") as f:
+            f.write(data)
+
+
 def fnv(data):
     h = 0xCBF29CE484222325
     for b in data:
@@ -724,6 +751,9 @@ def scaled_digests(folder):
 
 
 if __name__ == "__main__":
+    twocomp_set()
+    if sys.argv[1:] == ["twocomp"]:
+        sys.exit()
     pillow_set()
     encoder_set()
     progressive_set()

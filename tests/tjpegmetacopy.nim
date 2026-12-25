@@ -289,7 +289,9 @@ block framing:
     (4, 12'u8, jsPrecision, "12-bit frame"),
     (6, 0'u8, jsDnl, "zero height"),
     (8, 0'u8, jsBadFrame, "zero width"),
-    (9, 2'u8, jsComponents, "two components"),
+    (9, 0'u8, jsComponents, "no components"),
+    (9, 2'u8, jsBadFrame, "two components in the length of one"),
+    (9, 5'u8, jsComponents, "five components"),
   ]:
     var sof = Frame
     sof[offset] = value

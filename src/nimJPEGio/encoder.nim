@@ -564,7 +564,7 @@ func pictureLayout(picture: JpegPicture, layout: var JpegLayout): JpegStatus =
   case picture.output
   of joStored:
     # Stored output can be written back only as grey.
-    if picture.channels in {3, 4}:
+    if picture.channels in 2 .. 4:
       result = jsBadColour
     else:
       layout = jlGrey
@@ -599,7 +599,7 @@ proc encodeJpeg*(
   ## The orientation is not applied: pass `upright(picture)` to keep the displayed
   ## orientation. Metadata is not copied (see `copySegments`).
   ## Writes single-component `joStored` pictures as grey and returns
-  ## `jsBadColour` for three or four stored components. Decode colour input as
+  ## `jsBadColour` for two to four stored components. Decode colour input as
   ## RGB, RGBA, BGR, BGRA or CMYK to write it back.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or
   ## channels that do not fit `output`, `jsBufferSize` unless `pixels` holds

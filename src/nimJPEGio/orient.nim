@@ -13,7 +13,7 @@ const BlockColumns = 32 ## Columns grouped on an axis swap, so source rows stay 
 
 func pixelBytes(width, height, channels, orientation: int): int =
   result = 0
-  if width > 0 and height > 0 and channels in [1, 3, 4] and orientation in 0 .. 8:
+  if width > 0 and height > 0 and channels in 1 .. 4 and orientation in 0 .. 8:
     if width <= high(int) div height div channels:
       result = width * height * channels
 
@@ -81,6 +81,8 @@ func turnPixels(
     case channels
     of 1:
       copyTurn[1](src, dst, w, h, blockWidth, order)
+    of 2:
+      copyTurn[2](src, dst, w, h, blockWidth, order)
     of 3:
       copyTurn[3](src, dst, w, h, blockWidth, order)
     else:
@@ -91,7 +93,7 @@ proc orientPixels*(
     width, height, channels, orientation: int,
     dst: var openArray[byte],
 ): JpegStatus =
-  ## Copies a packed picture with 1, 3 or 4 channels into a separate buffer.
+  ## Copies a packed picture with 1 to 4 channels into a separate buffer.
   ## `src` and `dst` must not overlap. Orientations 0 and 1 copy the pixels in
   ## order. Orientations 5..8 swap the axes.
   ## Returns `jsBadSize` for nonpositive or overflowing dimensions, unsupported

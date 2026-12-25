@@ -143,8 +143,10 @@ proc decodeStored*(
     jpeg: openArray[byte],
     denominator: cuint,
     onRow: proc(size: StoredSize, y: int, row: openArray[byte]),
+    fancy = true,
 ): StoredSize =
-  ## Decodes at 1/denominator with the accurate integer DCT and fancy upsampling.
+  ## Decodes at 1/denominator with the accurate integer DCT, and with fancy
+  ## upsampling or plain replication.
   ## Block smoothing is off, as in this library, which does not smooth a picture
   ## whose scans are not all there.
   ## Calls `onRow` with each borrowed row in the JPEG's colour space. Fatal
@@ -165,7 +167,7 @@ proc decodeStored*(
   raw.scaleNum = 1
   raw.scaleDenom = denominator
   raw.dctMethod = JdctIslow
-  raw.fancyUpsampling = 1
+  raw.fancyUpsampling = cint(fancy)
   raw.blockSmoothing = 0
   discard lib.api.jpeg_start_decompress(raw)
   result = StoredSize(
