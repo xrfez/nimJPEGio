@@ -269,22 +269,28 @@ proc decodeJpeg*(
   ##
   ## A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan
   ## refused after earlier ones) is still written whole and is valid as a picture.
-  ## `result.mcus` of `result.mcusTotal` MCUs are good. Every colour sample of
-  ## the others is `opts.fill`, and their alpha in RGBA or BGRA is `opts.fillAlpha`.
-  ## After damage a scan goes on at its next restart marker, so the filled MCUs can
-  ## lie anywhere. Without a restart interval the rest of the scan is lost. The scans
-  ## behind a damaged one are read too, up to a header that is refused. The first
-  ## fault gives the status.
+  ## `result.mcus` of `result.mcusTotal` MCUs are good. Each of the others is a guess
+  ## or is missing. The first fault gives the status.
   ##
-  ## Nothing in the result lists the good MCUs. There is only the count and the
-  ## fill, which good samples can equal. Good RGBA and BGRA pixels have alpha 255.
+  ## A sequential scan goes on after a bad code, as libjpeg does. The MCUs from there
+  ## to the next restart marker, or to the end of the scan, are guesses: they show what
+  ## the data then decodes to, often the picture in wrong colours or out of place. An
+  ## MCU that the data does not reach, or in which it ends, is missing: every colour
+  ## sample of it is `opts.fill`, and its alpha in RGBA or BGRA is `opts.fillAlpha`.
+  ## A progressive scan stops at a bad code, and MCUs whose DC it was to give are missing
+  ## from there on. Both go on at the next restart marker, so missing MCUs can lie
+  ## anywhere. The scans behind a damaged one are read too, up to a header that is refused.
+  ##
+  ## Nothing in the result tells the good MCUs from the guesses. There is only the
+  ## count. Both have alpha 255 in RGBA and BGRA, and their samples can equal the fill.
   ## Good means decoded without a fault. Damage that still makes valid codes gives
   ## wrong samples, and a damaged or missing restart marker can put good data in
-  ## the wrong place: both count as good.
-  ## In a sequential picture a good MCU never depends on data that was not decoded.
-  ## Its components at full size are exact. So is its chroma, except samples whose
-  ## upsampling filter would reach a block that was not decoded: those repeat the
-  ## edge. In a progressive stream an MCU is good once its DC is decoded, so it can be
+  ## the wrong place: both count as good. Data left over at the end of a scan or a
+  ## restart interval is not reported.
+  ## In a sequential picture the components of a good MCU at full size are exact. So
+  ## is its chroma, except samples whose upsampling filter reaches another MCU: they
+  ## take in the samples of a guess, and repeat the edge beside a missing one. In a
+  ## progressive stream an MCU is good once its DC is decoded, so it can be
   ## coarse. A block that the damage or a cut falls inside keeps what earlier scans
   ## gave it, but later scans that refine it can give it wrong detail.
   ## `result.written` is 0 when no picture was started.

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Change your code
+
+- A sequential picture shows what follows a bad code, as libjpeg does, where the rest of
+  the scan or restart interval was `JpegOptions.fill`. Such pixels are guesses with alpha
+  255, so `fillAlpha` no longer marks everything that is not good. `JpegResult.status`
+  and `mcus` are as before: when `mcus` is below `mcusTotal`, part of the picture is not
+  to be trusted. What the data does not reach is still filled.
+
+### Reading and writing
+
 - Read BGR and BGRA with `joBgr` and `joBgra`, and write them with `jlBgr` and
   `jlBgra`. An exhaustive `case` over `JpegOutput` or `JpegLayout` without
   `else` needs the new values.

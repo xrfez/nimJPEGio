@@ -30,7 +30,9 @@ type Huff* = object ## Index `vals` only below `nvals`, and only when `valid`.
 type
   JpegStatus* = enum ## Outcome of a JPEG or metadata operation.
     jsOk ## the operation succeeded
-    jsDamaged ## some of the scan data is invalid; `JpegResult.mcus` MCUs are good
+    jsDamaged
+      ## some of the scan data is invalid; `JpegResult.mcus` MCUs are good, and the
+      ## others are guesses or filled
     jsTruncated ## the stream ends too soon, for example inside a scan or segment
     jsNotJpeg ## the data does not start with an SOI marker
     jsBadMarker ## a marker, a segment length or an order of segments is invalid
@@ -143,8 +145,10 @@ type
       ## lower this and `maxScans` to limit entropy work, and use `peekJpeg`
       ## with the same options to check the reduced limits.
     fill*: byte = 0
-      ## the value of every colour sample of an MCU that could not be decoded
-    fillAlpha*: byte = 0 ## the alpha of such an MCU in RGBA or BGRA (0: transparent)
+      ## the value of every colour sample of a missing MCU, one that was not decoded to
+      ## its end; an MCU that a sequential scan decodes behind a bad code is shown
+    fillAlpha*: byte = 0
+      ## the alpha of a missing MCU in RGBA or BGRA (0: transparent); a guess has 255
     inverted*: JpegInverted = jiAuto
       ## whether four-component samples are stored inverted
     fancy*: bool = true
@@ -207,8 +211,9 @@ type
     written*: int
       ## bytes of the buffer holding a picture (0: the buffer was not touched)
     mcus*: int
-      ## MCUs decoded without a fault, wherever they are in the picture. After damage
-      ## they need not be the first ones, and the result does not say which they are.
+      ## MCUs decoded without a fault, wherever they are in the picture. Those shown
+      ## behind a bad code do not count, up to the next restart marker. After damage the
+      ## good ones need not be the first, and the result does not say which they are.
     mcusTotal*: int ## MCUs in the picture
 
   JpegPicture* = object ## Decoded pixels and their source metadata.
