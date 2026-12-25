@@ -3,7 +3,8 @@
 ## Run with -d:jpegChecked for bounds checks inside the decoder kernels.
 ##
 ## Seen to fail: the decoder's `dstLen < size` refusal removed ("decoded.written in 0 .. size");
-## a byte written after the output slice ("wrote past the buffer").
+## a byte written after the output slice ("wrote past the buffer"), also on the BGR and
+## BGRA path (seen only since every output is drawn: the draw is `high(JpegOutput)`).
 ## Checking JpegDecoder in place of Huff failed at compile time.
 ## Ending each prefix at size instead of size - 1 failed with an IndexDefect.
 
@@ -180,7 +181,7 @@ proc main*() =
     let data = mutate(r, pool, pool[r.next pool.len])
     exercise(data)
     let opts = JpegOptions(
-      output: JpegOutput(r.next(5)),
+      output: JpegOutput(r.next(ord(high(JpegOutput)) + 1)),
       colour: JpegColour(
         if r.next(8) == 0:
           r.next(6)

@@ -84,8 +84,7 @@ func rowBytes(width: int, layout: JpegLayout): int =
 
 proc options(input: var Input, width: int): JpegEncodeOptions =
   let
-    layout =
-      [jlGrey, jlRgb, jlRgb, jlRgb, jlRgba, jlRgba, jlGrey, jlCmyk][input.next() mod 8]
+    layout = JpegLayout(input.next() mod (ord(high(JpegLayout)) + 1))
     row = rowBytes(width, layout)
     kind = input.next()
     stride =
