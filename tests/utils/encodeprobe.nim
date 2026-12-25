@@ -179,6 +179,8 @@ func faults(c: Case): set[JpegStatus] =
   ## The statuses the documentation gives for what is wrong with the call. A call
   ## with several faults may report any of them; one with none succeeds.
   result = {}
+  if c.opts.quality == 0:
+    return {jsBadQuality} # before any other check
   let
     stride = c.opts.stride
     perPixel = channels(c.opts.layout)
@@ -358,7 +360,10 @@ proc checkPictures(enc: var JpegEncoder, c: Case, output: openArray[byte]): Jpeg
 proc checkTables(c: Case) =
   var written = Written(dst: c.before)
   written.status = writeJpegTables(c.opts, written.dst)
-  if colourFits(c.opts):
+  if c.opts.quality == 0:
+    doAssert written.status == jsBadQuality, "tables status: " & $written.status
+    doAssert written.dst == c.before, "refused tables changed dst"
+  elif colourFits(c.opts):
     doAssert written.status == jsOk, "tables refused: " & $written.status
     doAssert written.appended(c.before).len > 0
   else:

@@ -26,7 +26,10 @@ type
     stride*: int = 0
       ## bytes from one row to the next. 0: tightly packed, and the pixels must be
       ## exactly the picture. Otherwise a longer buffer is allowed
-    quality*: int = 75 ## libjpeg quality, clamped to 1..100
+    quality*: int = 75
+      ## libjpeg quality. Values below 0 count as 1 and values above 100 as 100.
+      ## 0 is what options that were never set have (an element of a new array,
+      ## say): every call that takes the options returns `jsBadQuality` for it.
     colour*: JpegColour = jcDefault
       ## With `jcDefault`, stores grey for `jlGrey`, YCbCr for RGB(A) and BGR(A),
       ## and CMYK for `jlCmyk`.
@@ -70,3 +73,8 @@ type
       ## The first row in the buffer is the bottom row of the picture, as in most
       ## Windows bitmaps. Works with every layout and `stride`. The calls that
       ## take a `JpegPicture` ignore it, as its rows run from the top down
+
+func qualityStatus*(opts: JpegEncodeOptions): JpegStatus {.raises: [].} =
+  ## `jsBadQuality` for options that were never set. Every writer asks this before
+  ## its other checks.
+  if opts.quality == 0: jsBadQuality else: jsOk

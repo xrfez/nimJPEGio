@@ -139,7 +139,9 @@ func planEncoding(
 ): JpegStatus =
   let colour = storedColour(opts)
   var density: JfifDensity
-  if colour == jcDefault:
+  if opts.qualityStatus != jsOk:
+    result = jsBadQuality
+  elif colour == jcDefault:
     result = jsBadColour
   elif min(width, height) <= 0:
     result = jsBadSize
@@ -492,7 +494,8 @@ proc encodeJpeg*(
   ## padded. With `opts.bottomUp` the bottom row of the picture comes first and its top row
   ## last; the length stays the same.
   ## All pixels are read before `dst` grows, so they may be a view of `dst`.
-  ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides
+  ## On failure `dst` is unchanged. Returns `jsBadQuality` for quality 0, before
+  ## any other check, `jsBadSize` for nonpositive sides
   ## or a nonzero stride shorter than a row, `jsBufferSize` for input of the
   ## wrong length (see above),
   ## `jsTooLarge` for sides above 65535 or sizes that cannot fit in an int,
@@ -524,7 +527,8 @@ proc encodeJpeg*(
   ## Appends an abbreviated image that uses quantisation tables from `tables`.
   ## Supply the same tables when decoding. The image omits APP, COM and DQT
   ## markers, and follows the shared-table rules for density and ink inversion.
-  ## The `quality`, `huffman` and `sharedTables` options do not affect this overload.
+  ## The `quality`, `huffman` and `sharedTables` options do not affect this overload,
+  ## but quality 0 still returns `jsBadQuality`, as such options were never set.
   ##
   ## The encoder uses the supplied Huffman tables and writes local definitions
   ## for any table without a needed code. When no Huffman tables are supplied,
@@ -612,14 +616,17 @@ proc encodeJpeg*(
   ## Writes single-component `joStored` pictures as grey and returns
   ## `jsBadColour` for two to four stored components. Decode colour input as
   ## RGB, RGBA, BGR, BGRA or CMYK to write it back.
-  ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides or
+  ## On failure `dst` is unchanged. Returns `jsBadQuality` for quality 0, before
+  ## any other check, `jsBadSize` for nonpositive sides or
   ## channels that do not fit `output`, `jsBufferSize` unless `pixels` holds
   ## exactly width * height * channels bytes, and otherwise what the call for a
   ## buffer of pixels returns.
   var used = opts
   used.stride = 0
   used.bottomUp = false
-  result = pictureLayout(picture, used.layout)
+  result = used.qualityStatus
+  if result == jsOk:
+    result = pictureLayout(picture, used.layout)
   if result == jsOk:
     var p: EncodePlan
     result =
@@ -638,7 +645,8 @@ proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
   ## includes the Huffman tables too. YCbCr and YCCK use a second table slot.
   ## The stream follows the Huffman choice in both encoding modes.
   ## Applies the same density and segment rules as `encodeJpeg`. Valid metadata
-  ## options affect only image streams. Returns `jsBadColour` for unsupported
+  ## options affect only image streams. Returns `jsBadQuality` for quality 0,
+  ## `jsBadColour` for unsupported
   ## layouts or stored colour models and `jsBadMetadata` for refused metadata.
   ## On failure `dst` is unchanged.
   result = segments.writeJpegTables(opts, dst)

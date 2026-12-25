@@ -50,7 +50,7 @@ proc main*() =
       scanModes.incl outcome.progressive
       rowOrders.incl outcome.bottomUp
   doAssert seen[jsOk] > Count div 3, "too few successes: " & $seen[jsOk]
-  for status in [jsBadSize, jsTooLarge, jsBufferSize, jsBadColour]:
+  for status in [jsBadSize, jsTooLarge, jsBufferSize, jsBadColour, jsBadQuality]:
     doAssert seen[status] > Count div 100, "too few of " & $status
   doAssert {jcRgb, jcCmyk, jcYcck} <= colours,
     "missing stored RGB, CMYK or YCCK coverage"

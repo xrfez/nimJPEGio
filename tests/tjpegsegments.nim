@@ -401,7 +401,7 @@ block headerFacts:
         "header facts for " & $colour & " " & $sampling
 
 block clampedDqt:
-  for q in [0, -5, 101]:
+  for q in [-1, -5, 101]:
     var data: seq[byte]
     doAssert writeJpegTables(JpegEncodeOptions(quality: q), data) == jsOk
     let expected =

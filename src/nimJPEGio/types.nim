@@ -63,6 +63,9 @@ type
     jsRowState
       ## `nextRows` was called without a picture from `startRows`, with `data` of another
       ## length, or with a buffer that shares memory with `data`
+    jsBadQuality
+      ## `JpegEncodeOptions.quality` is 0, as in options that were never set, so
+      ## nothing is written
 
   JpegSegmentKind* = enum
     ## Kind of marker segment, identified by its marker and payload prefix.
@@ -287,6 +290,7 @@ func describe*(s: JpegStatus): string =
   of jsAbsent: "the stream does not hold what was asked for"
   of jsBadMetadata: "the pieces of the metadata are missing, repeated or not valid"
   of jsRowState: "the call for rows does not fit the picture that was started"
+  of jsBadQuality: "quality 0 is refused: options that were never set have it"
 
 func ok*(r: JpegResult): bool {.inline.} =
   ## True for `jsOk`, including a successful header peek or an incomplete progressive script.

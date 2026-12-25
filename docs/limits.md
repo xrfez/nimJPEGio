@@ -107,6 +107,7 @@ a power loss.
 | `jsAbsent` | The requested metadata is absent. | Use a default if the metadata is optional. |
 | `jsBadMetadata` | Metadata is invalid, incomplete, repeated or incompatible with the selected write options. | Validate the segments and density, or omit the metadata if it is optional. |
 | `jsRowState` | `nextRows` was called before `startRows` or after it refused the picture, with `data` of another length, or with a buffer that shares memory with `data`. Nothing was written or lost. | Check the status of `startRows`. Pass the same `data` to every call and a buffer of its own. A picture that was started can go on with the next call. |
+| `jsBadQuality` | `JpegEncodeOptions.quality` is 0, which options that were never set have (an element of a new array, or a function that never sets its result). Nothing was written. | Start the options with `JpegEncodeOptions()`, or set `quality` to 1 to 100. |
 
 The decoder does not return `jsAbsent` or `jsBadMetadata`. An
 exhaustive `case` on `JpegStatus` still needs branches for them.
