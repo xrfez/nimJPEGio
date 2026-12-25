@@ -184,6 +184,10 @@ proc compareFile(path: string, scale: JpegScale) =
   stdout.writeLine OursPrefix, toJson(ours)
   stdout.flushFile()
   if ours.inputError.len == 0:
+    when defined(compareFailAfterOurs):
+      # Test seam: tcompare builds the tool with this define to check that a failure
+      # after our record still ends the worker as coFailed.
+      raise newException(IOError, "injected failure after our record")
     let lib = libjpeg.load()
     if lib == nil:
       quit("No compatible libjpeg v62 with the memory API found", 2)
