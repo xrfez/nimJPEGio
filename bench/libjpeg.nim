@@ -108,8 +108,9 @@ proc malloc(size: csize_t): pointer {.importc, cdecl, header: "<stdlib.h>".}
 proc free(data: pointer) {.importc, cdecl, header: "<stdlib.h>".}
 
 proc load*(): LibJpeg =
-  ## Loads LIBJPEG, or the platform's standard LP64 v62 library name.
-  ## Returns nil if the library or its memory API is unavailable.
+  ## Loads the library named by LIBJPEG, or `libjpeg.so.62` when LIBJPEG is unset. That is
+  ## the LP64 v62 name on Linux. On macOS the library is `libjpeg.62.dylib`, so set LIBJPEG
+  ## to its full path. Returns nil if the library or its memory API is unavailable.
   result = nil
   when sizeof(pointer) == 8 and sizeof(clong) == 8:
     let handle = loadLib(getEnv("LIBJPEG", DefaultLibrary))
