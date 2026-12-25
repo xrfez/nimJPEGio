@@ -122,7 +122,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `scanheader` reads the component and table selectors of a scan header, counts the scan's
   MCUs, and gives and marks the blocks each component has in an MCU, for interleaved and
   single-component scans. Imports `decoderstate` and `types`.
-- `sequential` validates and decodes sequential scans. It fills missing Huffman
+- `sequential` validates and decodes sequential scans. The loop over a scan's MCUs works
+  on a cursor: it can stop before any MCU and go on from there with the same result.
+  `runScan` runs it to the end of the scan in one go. The module fills missing Huffman
   slots 0 and 1 from the standard tables in the current image's decoder tables.
   Later DHT definitions replace those entries. Imports `bitreader`, `blocks`,
   `decoderstate`, `idct`, `reducedidct`, `scanheader`, `tables`, and `types`.
@@ -196,6 +198,8 @@ beside them. `-d:jpegChecked` turns the checks back on.
   next restart marker, interval by interval at every scale.
 - `tests/tjpegbadcode.nim` checks that a sequential scan goes on behind a bad code, with
   the samples of a stream in which the fault is written as what libjpeg takes it for.
+- `tests/tjpegscancursor.nim` checks that a sequential scan decoded in pieces gives what
+  it gives in one go, for sound and damaged streams.
 - `tests/tjpegprogresync.nim` checks the same as `tjpegresync` for progressive scans, and that the scans
   behind a damaged one are used in both kinds of picture.
 - `tests/tjpegreadprogressive.nim` checks progressive scans.

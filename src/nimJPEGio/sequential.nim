@@ -9,9 +9,21 @@ import ./[bitreader, blocks, decoderstate, idct, reducedidct, scanheader, tables
 privateAccess(JpegDecoder)
 privateAccess(JpegTables)
 
-type SequentialScan = object
-  sel: ScanSelectors
-  qt: array[4, array[64, uint16]]
+type
+  SequentialScan = object
+    sel: ScanSelectors
+    qt: array[4, array[64, uint16]]
+
+  ScanCursor = object
+    ## Where the decode of a scan stands: always between two MCUs, with the restart
+    ## marker between them already passed.
+    scan: SequentialScan
+    total, interval: int ## MCUs in the scan and between restart markers
+    r: BitReader
+    pred: array[4, int64]
+    m: int ## the next MCU, at or past `total` once the scan has ended
+    due: int ## the first MCU of the next interval
+    fault: JpegStatus ## the scan's first fault
 
 proc parseSequentialScan(
     d: var JpegDecoder, data: openArray[byte], scan: var SequentialScan
@@ -70,41 +82,65 @@ proc decodeMcu(
     result = if r.fault == jsOk: good else: guess
     markMcu(d, scan.sel, m, result) # only once the whole MCU decoded
 
-proc decodeSequentialScan(
-    d: var JpegDecoder, data: openArray[byte], scan: SequentialScan
-): JpegStatus =
-  ## Decodes the scan's MCUs into the component planes. It goes on after a bad code, and
-  ## where the data of an interval ends too soon at the next restart marker. The result is
-  ## the first fault.
-  let total = mcuCount(d, scan.sel)
-  let interval = if d.ri > 0: d.ri else: total
-  let count = (total + interval - 1) div interval
-  var r = BitReader(pos: d.sosB)
-  var pred: array[4, int64]
-  var coef: array[64, int32]
-  var m = 0
-  var due = interval # the first MCU of the next interval
-  result = jsOk
-  while m < total:
-    if decodeMcu(d, data, scan, m, r, pred, coef) == missing:
-      m = due # the rest of the interval is lost
-    else:
-      inc m
-    if result == jsOk:
-      result = r.fault
-    if m == due and m < total:
-      m = nextInterval(r, data, m div interval, count, result) * interval
-      due = m + interval
-      pred = [0'i64, 0, 0, 0]
-  d.pos = min(r.pos, data.len)
-
-proc runScan*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
-  ## Parses the scan header at `d.sosA ..< d.sosB` and decodes the scan.
-  var scan: SequentialScan
-  result = parseSequentialScan(d, data, scan)
-  if result != jsOk:
-    return
+proc startScan(d: var JpegDecoder, scan: SequentialScan): ScanCursor =
+  ## Marks the accepted scan's components as sent and stands before its first MCU.
   d.started = true
   for i in 0 ..< scan.sel.ns:
     d.comps[scan.sel.sc[i]].scanned = true
-  result = decodeSequentialScan(d, data, scan)
+  let total = mcuCount(d, scan.sel)
+  let interval = if d.ri > 0: d.ri else: total
+  result = ScanCursor(
+    scan: scan,
+    total: total,
+    interval: interval,
+    r: BitReader(pos: d.sosB),
+    due: interval,
+    fault: jsOk,
+  )
+
+proc decodeUntil(
+    d: var JpegDecoder, data: openArray[byte], cursor: var ScanCursor, limit: int
+): bool =
+  ## Decodes the scan's MCUs before `limit` into the component planes and returns whether
+  ## the scan has ended. `data` is the same in every call for one cursor.
+  ##
+  ## It goes on after a bad code, and where the data of an interval ends too soon at the
+  ## next restart marker. That can lie past `limit`: the cursor then stays there, and a
+  ## call with a limit it has reached decodes nothing. `d.pos` moves when the scan ends.
+  let stop = min(limit, cursor.total)
+  if cursor.m < stop:
+    let count = (cursor.total + cursor.interval - 1) div cursor.interval
+    # The loop works on copies, which the compiler can keep in registers.
+    var r = cursor.r
+    var pred = cursor.pred
+    var m = cursor.m
+    var coef: array[64, int32]
+    while m < stop:
+      if decodeMcu(d, data, cursor.scan, m, r, pred, coef) == missing:
+        m = cursor.due # the rest of the interval is lost
+      else:
+        inc m
+      if cursor.fault == jsOk:
+        cursor.fault = r.fault
+      if m == cursor.due and m < cursor.total:
+        m =
+          nextInterval(r, data, m div cursor.interval, count, cursor.fault) *
+          cursor.interval
+        cursor.due = m + cursor.interval
+        pred = [0'i64, 0, 0, 0]
+    cursor.r = r
+    cursor.pred = pred
+    cursor.m = m
+    if m >= cursor.total:
+      d.pos = min(r.pos, data.len)
+  result = cursor.m >= cursor.total
+
+proc runScan*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
+  ## Parses the scan header at `d.sosA ..< d.sosB` and decodes the scan. The result is
+  ## its first fault.
+  var scan: SequentialScan
+  result = parseSequentialScan(d, data, scan)
+  if result == jsOk:
+    var cursor = startScan(d, scan)
+    discard decodeUntil(d, data, cursor, cursor.total)
+    result = cursor.fault
