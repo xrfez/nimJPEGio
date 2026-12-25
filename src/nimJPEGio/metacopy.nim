@@ -252,7 +252,9 @@ proc stripMetadata*(
   ## The source and destination can be the same file. An atomic rename
   ## installs the completed file, retaining existing permission bits and
   ## following destination symlinks to their referent. A new file gets the
-  ## permissions `writeFile` would give it.
+  ## permissions `writeFile` would give it. A read-only destination is
+  ## replaced on Linux and macOS, where its folder decides, and raises
+  ## `IOError` on Windows.
   result = editFile(srcPath, dstPath, [], maxBytes, true)
 
 proc replaceMetadata*(

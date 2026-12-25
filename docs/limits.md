@@ -61,8 +61,11 @@ a power loss.
 
 - An existing target keeps its permissions. On Linux and macOS a read-only target
   is replaced, on Windows it raises `IOError`. A new file gets the usual ones.
-- The result is a new file in all else: its owner, times, access control lists and
-  extended attributes are not copied from the old target.
+- The result is a new file: its owner, group, times, access control lists and
+  extended attributes are not copied from the old target. A photo shared through
+  its group may lose that sharing.
+- The target must be a regular file or absent. Anything else at that path, such as
+  a pipe, is replaced by the new file; a directory raises `IOError`.
 - When the target is a symbolic link, the file it points to is replaced and the
   link stays. Other hard links to the target keep the old contents.
 - On Windows a target that another program holds open can raise `IOError`. It then

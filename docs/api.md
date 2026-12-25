@@ -298,7 +298,7 @@ Raises nothing.
 proc stripMetadata(srcPath, dstPath: string; maxBytes = 1 shl 28): JpegStatus
 ```
 
-Strips a JPEG file using the same preservation rules as the byte overload. The input and output each have a `maxBytes` limit. A negative limit or excess size returns `jsTooLarge`. File errors raise `IOError` and name the path. On failure, an existing destination keeps its contents and an absent destination stays absent. The source and destination can be the same file. An atomic rename installs the completed file, retaining existing permission bits and following destination symlinks to their referent. A new file gets the permissions `writeFile` would give it.
+Strips a JPEG file using the same preservation rules as the byte overload. The input and output each have a `maxBytes` limit. A negative limit or excess size returns `jsTooLarge`. File errors raise `IOError` and name the path. On failure, an existing destination keeps its contents and an absent destination stays absent. The source and destination can be the same file. An atomic rename installs the completed file, retaining existing permission bits and following destination symlinks to their referent. A new file gets the permissions `writeFile` would give it. A read-only destination is replaced on Linux and macOS, where its folder decides, and raises `IOError` on Windows.
 
 Raises: IOError.
 

@@ -9,8 +9,8 @@ copied byte for byte. The output keeps JFIF density, Adobe colour markers, a
 complete ICC profile and only the EXIF orientation needed to display the
 image as before. Damaged ICC chunk sets are dropped.
 
-This program writes a clean copy of every photo in `photos` to `shared` and
-names those it leaves out.
+This program writes a clean copy of every `.jpg` and `.jpeg` photo in `photos` to
+`shared` and names those it leaves out. Other files in `photos` are passed over.
 
 ```nim
 import std/[os, strutils]
