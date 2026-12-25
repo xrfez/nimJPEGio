@@ -1,7 +1,8 @@
 ## Worker records at each scale and the report from the real comparison tool.
 ## Seen to fail with the path sort removed, a half record left to raise ValueError,
 ## and the files printed in reverse order. The cut-file damaged label assertions fail if
-## the label is removed from the comparison summary.
+## the label is removed from the comparison summary. Seen to fail with compareFile moved
+## out of the handler: the injected failure after our record then exits 1, not 3.
 ## Not on Windows: the comparison uses a POSIX shell and links to the fixtures.
 
 import std/[assertions, os, osproc, strtabs, strutils, tempfiles]
@@ -84,31 +85,42 @@ proc wideFrame(data: string): string =
   result[sof + 7] = chr(255)
   result[sof + 8] = chr(221)
 
+proc buildTool(root, output: string, defines: seq[string] = @[]) =
+  let build = execCmdEx(
+    quoteShellCommand(
+      @[getCurrentCompilerExe(), "c", "--hints:off", "--warnings:off"] & defines &
+        @[
+          "--nimcache:" & output & ".cache",
+          "-o:" & output,
+          root / "tools" / "compare.nim",
+        ]
+    )
+  )
+  doAssert build.exitCode == 0, build.output
+
 block realTool:
   let
     dir = createTempDir("tcompare-tool", "")
     root = currentSourcePath().parentDir.parentDir
     tool = dir / "compare"
+    faulty = dir / "compare-faulty"
   defer:
     removeDir(dir)
-  let build = execCmdEx(
-    quoteShellCommand(
-      [
-        getCurrentCompilerExe(),
-        "c",
-        "--hints:off",
-        "--warnings:off",
-        "--nimcache:" & dir / "cache",
-        "-o:" & tool,
-        root / "tools" / "compare.nim",
-      ]
-    )
-  )
-  doAssert build.exitCode == 0, build.output
+  buildTool(root, tool)
 
   let exception =
     execCmdEx(quoteShellCommand([tool, "--compare-file", "missing.jpg", "bad"]))
   doAssert exception.exitCode == 3, exception.output
+
+  # Built with the seam that fails after our record: the handler must end the worker
+  # with exit 3 and the outcome coFailed, not a crash or a refusal.
+  buildTool(root, faulty, @["-d:compareFailAfterOurs"])
+  let picture = jpegPaths(root / "tests" / "data" / "jpeg")[0]
+  let halfway = execCmdEx(quoteShellCommand([faulty, "--compare-file", picture, "0"]))
+  doAssert halfway.exitCode == 3, halfway.output
+  doAssert halfway.output.startsWith("ours "), halfway.output
+  doAssert readReply(halfway.output, halfway.exitCode).outcome == coFailed,
+    halfway.output
 
   let command = quoteShellCommand([tool, dir, "--scales"])
   let missing = execCmdEx(command, env = {"LIBJPEG": dir / "missing.so"}.newStringTable)
