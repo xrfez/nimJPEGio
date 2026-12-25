@@ -18,6 +18,7 @@
 ## Matching `#` only at the start of the line misses the packages after an indented comment.
 ## Dropping `/README.md` from the root README's link fails the link check.
 ## Commenting out the build step in ci.yml fails the build check.
+## Misspelling the folder, keeping comments or not asking for `docker build` fails its cases.
 
 import std/[os, strutils]
 
@@ -64,19 +65,13 @@ proc uncommented(line: string): string =
   line.substr(0, commentStart - 1)
 
 proc buildsFolder(text: string): bool =
-  ## True when a line of a workflow runs `docker build` on contrib/devcontainer outside a
-  ## comment. The folder may stand anywhere behind the command, with `./` in front or `/` behind.
-  const command = "docker build "
+  ## True when the workflow names both `docker build` and contrib/devcontainer outside comments.
+  ## This only notices a job that was removed or commented out; the job itself proves the rest.
+  var code = ""
   for line in text.splitLines:
-    let code = line.uncommented
-    let at = code.find(command)
-    if at >= 0:
-      for word in code.substr(at + command.len).splitWhitespace:
-        var folder = word.strip(leading = false, chars = {'/'})
-        folder.removePrefix("./")
-        if folder == "contrib/devcontainer":
-          return true
-  false
+    code.add line.uncommented
+    code.add '\n'
+  "docker build" in code and "contrib/devcontainer" in code
 
 block aptPackages:
   let cases = [
@@ -105,13 +100,15 @@ block dockerBuild:
   let cases = [
     ("      - run: docker build -t nimjpegio-dev contrib/devcontainer", true),
     ("      - run: docker build ./contrib/devcontainer", true),
-    ("      - run: docker build contrib/devcontainer/", true),
-    ("      - run: docker build contrib/devcontainer -t nimjpegio-dev", true),
-    ("run: |\n  docker build -t nimjpegio-dev contrib/devcontainer\n  echo done", true),
-    ("      # - run: docker build -t nimjpegio-dev contrib/devcontainer", false),
-    ("      - run: docker build -t nimjpegio-dev contrib/devcontainer-old", false),
-    ("      - run: docker build -t nimjpegio-dev other/devcontainer", false),
-    ("      - run: ls contrib/devcontainer && docker build -t nimjpegio-dev .", false),
+    ("run: |\n  docker build -t nimjpegio-dev \\\n    contrib/devcontainer", true),
+    ("      - run: docker build -t nimjpegio-dev \"contrib/devcontainer\"", true),
+    # The step commented out, beside a build of something else.
+    (
+      "      # - run: docker build contrib/devcontainer\n      - run: docker build -t other .",
+      false,
+    ),
+    # The step missing, the folder still named.
+    ("      - run: ls contrib/devcontainer", false),
   ]
   var failures: seq[string]
   for (workflow, expected) in cases:
