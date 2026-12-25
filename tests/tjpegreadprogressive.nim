@@ -28,12 +28,19 @@
 ## empty header the count was read past the end of the data (an IndexDefect).
 ## Damaged scans: with a failed MCU skipped alone, and not with all its interval, 500
 ## damaged scans took some 60 times as long as one ("500 scans").
+## Dequantising a block: without the upper limit, without the lower one, with the products
+## moved in zigzag order or the last eight not moved, a coefficient differed ("stored");
+## with the test of the AC coefficients starting at place 2 or ending before place 63 a
+## block with one AC coefficient passed for flat ("lone AC"). Without the check of the
+## length under `-d:jpegChecked` a store of 65 places was accepted.
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
 ## and `-d:release`: `nim c -r [-d:jpegChecked|-d:release|-d:danger] tests/tjpegreadprogressive.nim`.
 
 import std/[os, sequtils, times]
 import nimJPEGio
+import nimJPEGio/progressive {.all.}
+import nimJPEGio/tables
 import utils/jpegread
 
 proc meanDiff(a, b: openArray[byte]): float =
@@ -42,8 +49,61 @@ proc meanDiff(a, b: openArray[byte]): float =
     t += abs(int(a[i]) - int(b[i]))
   result = t / a.len
 
+proc checkDequant(store: array[64, int16], steps: array[64, uint16], what: string) =
+  ## Compares one block with exact products, limited and moved one at a time.
+  var coef: array[64, int32]
+  for c in coef.mitems:
+    c = low(int32) # no result: shows a place that is not written
+  let flat = dequantBlock(store, steps, coef)
+  for k, i in Zigzag:
+    let expected = clamp(int64(store[k]) * int64(steps[k]), -65536, 65536)
+    doAssert int64(coef[i]) == expected,
+      what & ": stored " & $store[k] & " step " & $steps[k] & " at " & $k & ": " &
+        $coef[i]
+  doAssert flat == store[1 .. 63].allIt(it == 0), what & ": flat is " & $flat
+
 proc main*() =
   ## Runs the progressive scan-rule, cut, restart and limit checks.
+  block dequantised_extremes:
+    # Every pair visits every place of the block. The products 65535, 65536 and 65538 of
+    # both signs stand on either side of the limit; -32768 * 65535 is the largest.
+    const
+      Stored16 = [-32768'i16, -32767, -257, -2, -1, 0, 1, 2, 257, 32767]
+      Steps = [1'u16, 2, 255, 256, 32767, 32768, 32769, 65535]
+      Pairs = Stored16.len * Steps.len
+    for shift in 0 ..< Pairs:
+      var
+        store: array[64, int16]
+        steps: array[64, uint16]
+      for k in 0 ..< 64:
+        let pair = (k + shift) mod Pairs
+        store[k] = Stored16[pair mod Stored16.len]
+        steps[k] = Steps[pair div Stored16.len]
+      checkDequant(store, steps, "mixed")
+
+  block dequantised_lone_ac:
+    var steps: array[64, uint16]
+    for k in 0 ..< 64:
+      steps[k] = uint16(k + 1)
+    for dc in [0'i16, 1, -32768]:
+      var store: array[64, int16]
+      store[0] = dc
+      checkDequant(store, steps, "DC alone")
+      for k in 1 .. 63:
+        for value in [1'i16, -1, 256, 32767, -32768]:
+          store[k] = value
+          checkDequant(store, steps, "lone AC at " & $k)
+        store[k] = 0
+
+  when defined(jpegChecked):
+    block dequantised_length:
+      var
+        steps: array[64, uint16]
+        coef: array[64, int32]
+      for length in [65, 63]:
+        doAssertRaises AssertionDefect:
+          discard dequantBlock(newSeq[int16](length), steps, coef)
+
   # ---------------------------------------------------------------- progressive
 
   block progressive_scan_script_rules:

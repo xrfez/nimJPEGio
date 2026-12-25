@@ -228,12 +228,26 @@ proc dequantBlock(
     store: openArray[int16], q: array[64, uint16], coef: var array[64, int32]
 ): bool =
   ## The 64 coefficients of a block (zigzag order, `store.len == 64`) dequantised into `coef`
-  ## (natural order, limited to +-2^16); true when every AC coefficient is zero. The
-  ## products are below 2^31 (a 16-bit value times a 16-bit one).
+  ## (natural order, limited to +-2^16); true when every AC coefficient is zero.
   const Lim = 1'i32 shl 16
-  var any = 0'i16
+  when defined(jpegChecked):
+    assert store.len == 64, "dequantBlock requires the 64 coefficients of one block"
+
+  # The caller tests that the store holds the whole block before it cuts these 64 out.
+  # The other arrays have 64 places and Zigzag holds 0..63 once each. A product is at most
+  # 2^15 * (2^16 - 1) in magnitude, below 2^31, so int32 holds it for every input.
+  var
+    scan: array[64, int32]
+    any = 0'i16
+  # One loop per step: GCC emits packed instructions for each but the move.
   for k in 0 ..< 64:
-    coef[int(Zigzag[k])] = min(max(int32(store[k]) * int32(q[k]), -Lim), Lim)
+    scan[k] = int32(store[k]) * int32(q[k])
+  for k in 0 ..< 64:
+    scan[k] = min(max(scan[k], -Lim), Lim)
+  # The move stays scalar. GCC unrolls an inner loop of eight, but not one of 64.
+  for first in countup(0, 56, 8):
+    for k in first ..< first + 8:
+      coef[int(Zigzag[k])] = scan[k]
   for k in 1 ..< 64:
     any = any or store[k]
   result = any == 0
