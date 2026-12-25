@@ -22,7 +22,8 @@
 
 import std/[assertions, importutils, sequtils]
 import nimJPEGio
-import nimJPEGio/huffcode
+import nimJPEGio/[decoderstate, huffcode]
+import nimJPEGio/decoder {.all.}
 import utils/jpegread
 
 privateAccess(JpegDecoder)
@@ -273,6 +274,18 @@ proc check(
           where & ": " & $r.mcus & " good MCUs, not " & $mcus
         doAssert got == want, where & ": picture differs"
 
+proc nothingMissing(s: Source, data: seq[byte], note: string) =
+  ## Every MCU is decoded or guessed, and nothing behind the last scan is read. Only a store
+  ## of all rows still has the state of each at the end.
+  var whole: JpegDecoder
+  var pixels = newSeq[byte](outputSize(peekJpeg(data).info, JpegOptions()))
+  let r =
+    decodeImpl(whole, data, JpegTables(), pixels, JpegOptions(), wholeStore = true)
+  doAssert r.written == pixels.len
+  doAssert whole.rowValid.len == whole.mcusY and whole.rowValid.allIt(it),
+    note & ": a row counts as missing"
+  doAssert not whole.eoi, note & ": read on behind a whole picture"
+
 func goodMcus(s: Source, scan: int, faults: openArray[int]): int =
   ## The MCUs without a block between a fault and the next marker.
   var good = newSeqWith(Mcus, true)
@@ -307,8 +320,7 @@ proc goesOn(s: Source, rng: var Lcg) =
             s.goodMcus(scan, faults),
             note,
           )
-          doAssert dec.rowValid.allIt(it), note & ": a row counts as missing"
-          doAssert not dec.eoi, note & ": read on behind a whole picture"
+          s.nothingMissing(s.stream(wrong, oddTable = fault == dcSymbol), note)
 
 proc filledFrom(s: Source, data: seq[byte], first: int, note: string) =
   ## The MCUs from `first` on are filled, and those before it are opaque.

@@ -10,11 +10,11 @@ privateAccess(JpegDecoder)
 privateAccess(JpegTables)
 
 type
-  SequentialScan = object
-    sel: ScanSelectors
+  SequentialScan* = object ## An accepted scan header.
+    sel*: ScanSelectors
     qt: array[4, array[64, uint16]]
 
-  ScanCursor = object
+  ScanCursor* = object
     ## Where the decode of a scan stands: always between two MCUs, with the restart
     ## marker between them already passed.
     scan: SequentialScan
@@ -23,12 +23,13 @@ type
     pred: array[4, int64]
     m: int ## the next MCU, at or past `total` once the scan has ended
     due: int ## the first MCU of the next interval
-    fault: JpegStatus ## the scan's first fault
+    fault*: JpegStatus ## the scan's first fault
 
-proc parseSequentialScan(
+proc parseSequentialScan*(
     d: var JpegDecoder, data: openArray[byte], scan: var SequentialScan
 ): JpegStatus =
-  ## Validates the scan header and resolves its component and table selectors.
+  ## Validates the scan header at `d.sosA ..< d.sosB` and resolves its component and table
+  ## selectors. It needs no planes or states, and reading a header again gives the same.
   result = readSelectors(d, data, scan.sel)
   if result != jsOk:
     return
@@ -85,7 +86,7 @@ proc decodeMcu(
     result = if r.fault == jsOk: good else: guess
     markMcu(d, scan.sel, row, m, result) # only once the whole MCU decoded
 
-proc startScan(d: var JpegDecoder, scan: SequentialScan): ScanCursor =
+proc startScan*(d: var JpegDecoder, scan: SequentialScan): ScanCursor =
   ## Marks the accepted scan's components as sent and stands before its first MCU.
   d.started = true
   for i in 0 ..< scan.sel.ns:
@@ -101,7 +102,7 @@ proc startScan(d: var JpegDecoder, scan: SequentialScan): ScanCursor =
     fault: jsOk,
   )
 
-proc decodeUntil(
+proc decodeUntil*(
     d: var JpegDecoder, data: openArray[byte], cursor: var ScanCursor, limit: int
 ): bool =
   ## Decodes the scan's MCUs before `limit` into the component planes and returns whether
@@ -114,8 +115,9 @@ proc decodeUntil(
   let stop = min(limit, cursor.total)
   if cursor.m < stop:
     let count = (cursor.total + cursor.interval - 1) div cursor.interval
-    # The loop works on copies: 0.5% fewer instructions than through `cursor`. Only `m` can
-    # stay in a register, because the block reader takes the address of the others.
+    # The reader, the predictors and the place are copies: 0.5% fewer instructions than
+    # through `cursor`. Only `m` can stay in a register, because the block reader takes the
+    # address of the others. `due`, `fault` and `total` are read through the cursor.
     var r = cursor.r
     var pred = cursor.pred
     var m = cursor.m
@@ -146,8 +148,9 @@ proc decodeUntil(
   result = cursor.m >= cursor.total
 
 proc runScan*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
-  ## Parses the scan header at `d.sosA ..< d.sosB` and decodes the scan. The result is
-  ## its first fault.
+  ## Parses the scan header at `d.sosA ..< d.sosB` and decodes the scan, for which the
+  ## store holds every row. The result is why the header was refused, or the scan's first
+  ## fault.
   var scan: SequentialScan
   result = parseSequentialScan(d, data, scan)
   if result == jsOk:

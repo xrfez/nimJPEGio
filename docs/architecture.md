@@ -18,9 +18,10 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `encodeoptions` defines the writer's input layout, chroma sampling, Huffman mode
   and options. Construct write settings with `JpegEncodeOptions()` to initialize
   their defaults. Imports `types`.
-- `decoder` peeks at headers, drives sequential and progressive decoding, and provides the
-  output size and pixel density helpers. Imports `decoderstate`, `layout`, `markers`, `output`,
-  `progressive`, `segmentwalk`, `sequential`, and `types`.
+- `decoder` peeks at headers, sizes the store, drives sequential and progressive decoding
+  down the picture (see "From the scan to the rows"), and provides the output size and pixel
+  density helpers. Imports `decoderstate`, `layout`, `markers`, `output`, `progressive`,
+  `scanheader`, `segmentwalk`, `sequential`, and `types`.
 - `layout` computes scaled plane geometry, resident buffer sizes and reduced-decode
   limits without allocating. Its `RowBand` says which rows of the picture a store holds and
   in which slot each lies (see "Rows and slots"). Imports `types`.
@@ -137,7 +138,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `upsampling` scales component planes to rows at the selected output width. It refuses a
   row made of one that the plane does not hold. Imports `decoderstate` and `layout`.
 - `colour` converts rows between colour models. It has no decoder imports.
-- `output` goes down the picture by MCU rows. It finds the state of each MCU of a row (good,
+- `output` works on one MCU row at a time. It finds the state of each MCU of a row (good,
   a guess or missing), then upsamples, converts and packs the picture rows that are ready,
   each at its destination offset, and fills the missing MCUs in them. Imports `colour`,
   `decoderstate`, `layout`, `types`, and `upsampling`.
@@ -164,15 +165,34 @@ Component geometry (`ch`, `bh`, `mcusY`) describes the full picture. The residen
 a component size its sample plane and block states, and the MCU rows held size the states
 of MCUs. A store is a ring of K MCU rows: row b of the picture lies in slot b mod K, and
 so do its block rows and sample rows in the bands of each component. `holds` and `slot` of
-`RowBand` are the only place with this rule. The decoder holds all MCU rows, so every row
-lies in the slot of its own number. The coefficients of a progressive picture are always
-stored for the whole picture and have no slots.
+`RowBand` are the only place with this rule. When all MCU rows are held, every row lies in
+the slot of its own number. The coefficients of a progressive picture are always stored for
+the whole picture and have no slots.
 
 `takeMcuRow` gives a row its slot and resets its block states. A row that is not held is
 not decoded, judged, transformed or written, and an output row made of one is refused.
 Smooth enlarging picks neighbours up to the edge of the picture before it looks for their
 slots. The last picture row of an MCU row then needs the next MCU row, so `output` writes
 it only when that row has been judged.
+
+## From the scan to the rows
+
+`decoder` reads the header of the first scan before it sizes the store. K is
+
+- 1 for a sequential picture whose first scan holds every component, and 2 where a component
+  is enlarged up and down with the triangle filter (at most `mcusY`);
+- `mcusY` for every other picture, because a later scan returns to the first row, and for a
+  call whose input and output overlap, because the ring writes rows while the scan is read.
+
+`PictureRows` says how far a picture has come. `startPicture` chooses and sizes the store.
+With all rows held it also decodes every scan. `readyMcuRow` takes the next MCU row, decodes
+the scan up to its end, judges it, and says which picture rows are ready. `emitRows` writes
+them. They have to be written before the next call, which gives the oldest slot to the next
+row. After damage the scan can go on whole rows further down: the rows between are taken and
+judged like the others, and stay missing. `finalStatus` gives the verdict once every row is
+judged. Good MCUs are counted when their row is judged, since its flags do not outlast it.
+
+`decodeImpl` can be told to hold all rows. The tests compare the two stores that way.
 
 ## Layers and import rules
 
@@ -222,6 +242,12 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegrowslot.nim` checks that a store of a few MCU rows, filled and written band by
   band, gives the bytes and counts of the whole picture for many samplings, sound and
   damaged, and that rows it does not hold are refused.
+- `tests/tjpegrowring.nim` checks that decoding with one or two MCU rows in memory gives the
+  bytes and the result of a store of all rows, for every sequential fixture and many
+  samplings, sound, cut and damaged. It also checks overlapping input and output, which
+  pictures use the ring, what memory a decode takes, and the driver row by row.
+- `tests/utils/samplings.nim` makes the sequential streams of many samplings, sound and
+  damaged, that the two tests above share.
 - `tests/tjpegprogresync.nim` checks the same as `tjpegresync` for progressive scans, and that the scans
   behind a damaged one are used in both kinds of picture.
 - `tests/tjpegreadprogressive.nim` checks progressive scans.
