@@ -251,7 +251,8 @@ proc stripMetadata*(
   ## contents and an absent destination stays absent.
   ## The source and destination can be the same file. An atomic rename
   ## installs the completed file, retaining existing permission bits and
-  ## following destination symlinks to their referent.
+  ## following destination symlinks to their referent. A new file gets the
+  ## permissions `writeFile` would give it.
   result = editFile(srcPath, dstPath, [], maxBytes, true)
 
 proc replaceMetadata*(

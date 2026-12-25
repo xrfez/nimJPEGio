@@ -1,16 +1,19 @@
 ## Publishes a completed file by renaming a temporary sibling.
 
-import std/[os, strutils]
+import std/[os, strutils, tempfiles]
 when defined(windows):
-  import std/[tempfiles, widestrs, winlean]
+  import std/[widestrs, winlean]
 else:
-  import std/posix
+  import std/[options, posix]
 
 {.push raises: [OSError].}
 
 func sibling(path, name: string): string =
   # Keep the directory spelling, including any ".." reached through a link.
   result = path[0 ..< path.len - path.splitPath.tail.len] & name
+
+proc freshSibling(path: string): string =
+  result = sibling(path, genTempPath(".jpeg-", ".tmp", ".").extractFilename)
 
 proc destination(path: string): string =
   result = path
@@ -41,7 +44,7 @@ when defined(windows):
 
   proc createSibling(dest: string): tuple[handle: FileHandle, path: string] =
     while true:
-      result.path = sibling(dest, genTempPath(".jpeg-", ".tmp", ".").extractFilename)
+      result.path = freshSibling(dest)
       result.handle = createFileW(
         newWideCString(result.path),
         GENERIC_WRITE,
@@ -78,11 +81,32 @@ else:
 
   proc renameFile(src, dst: cstring): cint {.importc: "rename", header: "<stdio.h>".}
 
-  proc createSibling(dest: string): tuple[handle: FileHandle, path: string] =
-    result.path = sibling(dest, ".jpeg-XXXXXX")
-    result.handle = mkstemp(result.path.cstring)
-    if result.handle < 0:
-      raiseOSError(osLastError(), result.path)
+  proc existingMode(dest: string): Option[Mode] =
+    var info: Stat
+    if stat(dest.cstring, info) == 0:
+      result = some(info.st_mode and Mode(0o7777))
+    else:
+      let err = osLastError()
+      if err != OSErrorCode(ENOENT):
+        raiseOSError(err, "reading destination permissions")
+      result = none(Mode)
+
+  proc createSibling(
+      dest: string, replacing: bool
+  ): tuple[handle: FileHandle, path: string] =
+    # A replaced file may be private, so its copy is too until it has the same mode.
+    # The system cuts the mode of a new file by the umask, as for any other file.
+    let mode = Mode(if replacing: 0o600 else: 0o666)
+    while true:
+      result.path = freshSibling(dest)
+      result.handle = posix.open(
+        result.path.cstring, O_WRONLY or O_CREAT or O_EXCL or O_CLOEXEC, mode
+      )
+      if result.handle >= 0:
+        break
+      let err = osLastError()
+      if err != OSErrorCode(EEXIST):
+        raiseOSError(err, result.path)
 
   proc writeChunk(handle: FileHandle, data: pointer, size: int): int =
     result = posix.write(handle, data, size)
@@ -93,16 +117,9 @@ else:
     if posix.close(handle) != 0:
       raiseOSError(osLastError(), "closing the temporary file")
 
-  proc keepPermissions(handle: FileHandle, dest: string) =
-    var info: Stat
-    if stat(dest.cstring, info) == 0:
-      # The file has already been written, so writing cannot clear special mode bits.
-      if fchmod(handle, info.st_mode and Mode(0o7777)) != 0:
-        raiseOSError(osLastError(), "setting the temporary file permissions")
-    else:
-      let err = osLastError()
-      if err != OSErrorCode(ENOENT):
-        raiseOSError(err, "reading destination permissions")
+  proc setMode(handle: FileHandle, mode: Mode) =
+    if fchmod(handle, mode) != 0:
+      raiseOSError(osLastError(), "setting the temporary file permissions")
 
   proc publish(temp, dest: string) =
     if renameFile(temp.cstring, dest.cstring) != 0:
@@ -124,13 +141,18 @@ proc writeAtomically*(path: string, data: openArray[byte]) {.raises: [IOError].}
     let dest = destination(path)
     when defined(windows):
       checkWritable(dest)
-    let temp = createSibling(dest)
+      let temp = createSibling(dest)
+    else:
+      let kept = existingMode(dest)
+      let temp = createSibling(dest, kept.isSome)
     var published = false
     try:
       try:
         writeAll(temp.handle, data)
-        when defined(posix):
-          keepPermissions(temp.handle, dest)
+        when not defined(windows):
+          if kept.isSome:
+            # Set after the writing, which would clear special mode bits.
+            setMode(temp.handle, kept.get)
       finally:
         closeChecked(temp.handle)
       publish(temp.path, dest)

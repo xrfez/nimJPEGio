@@ -1,25 +1,83 @@
-## Exercises file overloads against the byte overloads and checks rollback
-## with both existing and absent destinations, including a partial write.
-## A refusal stub failed the parity check. Removing the input, output or
-## replacement size check failed the corresponding refusal. Writing despite a
-## refusal changed the target. Renaming over the symlink replaced the link,
-## and removing the hop limit hung on a cycle. Skipping the permission copy
-## changed the target's mode. Ignoring a short write, failed close or failed
-## rename returned success. Removing cleanup left a sibling behind. Omitting
-## either NUL check accepted the invalid path. Under Wine, dropping the
-## read-only check replaced the read-only destination.
+## Exercises the calls for files against the calls for bytes and checks that a
+## refusal or an error leaves existing and absent targets alone.
+## Seen to fail, each with one line of the library changed:
+## - bytes: writing nothing, swapping strip and replace, also writing the source,
+##   not replacing an existing target, skipping one with the source's path or a
+##   second name of the source, deleting the target before reading.
+## - links: not following them, following one hop or only links to existing files,
+##   losing the folder of a relative link, copying over the target instead of
+##   renaming. Without the hop limit a cycle hangs.
+## - permissions: creating every file with 0600 or with 0666, not copying the mode,
+##   adding a write bit, refusing or skipping a read-only target.
+## - refusals: ignoring the limit for the input, the result or the segments, limits
+##   off by one, ignoring a missing SOI, a cut or invalid segments, writing despite
+##   a refusal, leaving a temporary file.
+## - errors: a message without the path, creating the missing folder, ignoring a
+##   failed rename, either NUL check removed, writing in place in a folder that
+##   takes no new file, touching the target when the source cannot be read.
+## - system calls: not trying again after EEXIST, opening without O_EXCL or
+##   O_CLOEXEC, ignoring a failed stat, fchmod or close or a short write, not
+##   removing the temporary file, removing the target with it.
+## - Windows, under Wine: ignoring the read-only attribute or a failed rename, not
+##   replacing an existing target, changing a letter outside ASCII, not removing
+##   the temporary file, writing in place when the rename fails.
 
 import std/[algorithm, assertions, os, sequtils, strutils, tempfiles]
 import nimJPEGio
 
 when defined(windows):
   import std/winlean
+elif defined(linux):
+  import std/posix
 
 when defined(linux):
-  {.passL: "-Wl,--wrap=write -Wl,--wrap=close".}
+  {.passL: "-Wl,--wrap=open,--wrap=stat,--wrap=write,--wrap=fchmod,--wrap=close".}
+
+  type Fault = enum
+    noFault
+    nameTaken
+    statFails
+    shortWrite
+    chmodFails
+    closeFails
+
   var
-    shortenWrite, failClose: bool
+    fault: Fault ## strikes once, at the next call of its kind
     writtenFd = -1.cint
+    openFlags: cint
+    writtenMode: Mode
+
+  proc strikes(kind: Fault): bool {.raises: [].} =
+    result = fault == kind
+    if result:
+      fault = noFault
+
+  proc realOpen(
+    path: cstring, flags: cint, mode: Mode
+  ): cint {.importc: "__real_open", cdecl, raises: [].}
+
+  proc wrapOpen(
+      path: cstring, flags: cint, mode: Mode
+  ): cint {.exportc: "__wrap_open", cdecl, raises: [].} =
+    if strikes(nameTaken):
+      errno = EEXIST
+      result = -1
+    else:
+      openFlags = flags
+      result = realOpen(path, flags, mode)
+
+  proc realStat(
+    path: cstring, info: pointer
+  ): cint {.importc: "__real_stat", cdecl, raises: [].}
+
+  proc wrapStat(
+      path: cstring, info: pointer
+  ): cint {.exportc: "__wrap_stat", cdecl, raises: [].} =
+    if strikes(statFails):
+      errno = EIO
+      result = -1
+    else:
+      result = realStat(path, info)
 
   proc realWrite(
     fd: cint, data: pointer, count: int
@@ -28,22 +86,36 @@ when defined(linux):
   proc wrapWrite(
       fd: cint, data: pointer, count: int
   ): int {.exportc: "__wrap_write", cdecl, raises: [].} =
-    if failClose:
+    if fault == closeFails:
       writtenFd = fd
+    var info: Stat
+    if fstat(fd, info) == 0:
+      writtenMode = info.st_mode and Mode(0o777)
     let requested =
-      if shortenWrite:
+      if strikes(shortWrite):
         count div 2
       else:
         count
-    shortenWrite = false
     result = realWrite(fd, data, requested)
+
+  proc realFchmod(
+    fd: cint, mode: Mode
+  ): cint {.importc: "__real_fchmod", cdecl, raises: [].}
+
+  proc wrapFchmod(
+      fd: cint, mode: Mode
+  ): cint {.exportc: "__wrap_fchmod", cdecl, raises: [].} =
+    if strikes(chmodFails):
+      errno = EPERM
+      result = -1
+    else:
+      result = realFchmod(fd, mode)
 
   proc realClose(fd: cint): cint {.importc: "__real_close", cdecl, raises: [].}
 
   proc wrapClose(fd: cint): cint {.exportc: "__wrap_close", cdecl, raises: [].} =
     result = realClose(fd)
-    if failClose and fd == writtenFd:
-      failClose = false
+    if fd == writtenFd and strikes(closeFails):
       writtenFd = -1
       result = -1
 
@@ -101,6 +173,11 @@ for strip in [true, false]:
         "distinct missing target"
       doAssert bytes(dst) == expected, "file bytes differ from memory edit"
       doAssert bytes(src) == original, "distinct source changed"
+      let ordinary = dir / "ordinary.jpg"
+      writeFile(ordinary, Old)
+      doAssert getFilePermissions(dst) == getFilePermissions(ordinary),
+        "a new file has unusual permissions"
+      removeFile(ordinary)
       writeFile(dst, Old)
       doAssert edit(src, dst, strip, comment) == jsOk, "distinct existing target"
       doAssert bytes(dst) == expected, "existing target bytes differ from memory edit"
@@ -151,10 +228,13 @@ for strip in [true, false]:
       let saved = getFilePermissions(dst)
       when defined(posix):
         let readOnly = {fpUserRead, fpGroupRead}
-        setFilePermissions(dst, readOnly)
-        doAssert edit(src, dst, strip, comment) == jsOk, "read-only POSIX target"
-        doAssert getFilePermissions(dst) == readOnly, "target permissions changed"
-        doAssert bytes(dst) == expected, "read-only target bytes differ"
+        for kept in [readOnly, readOnly + {fpUserWrite}]:
+          writeFile(dst, Old)
+          setFilePermissions(dst, kept)
+          doAssert edit(src, dst, strip, comment) == jsOk, "restricted POSIX target"
+          doAssert getFilePermissions(dst) == kept, "target permissions changed"
+          doAssert bytes(dst) == expected, "restricted target bytes differ"
+          setFilePermissions(dst, saved)
       elif defined(windows):
         writeFile(dst, Old)
         setFilePermissions(dst, saved - {fpUserWrite})
@@ -169,7 +249,7 @@ for strip in [true, false]:
         (original, original.len - 1, jsTooLarge),
         (original, -1, jsTooLarge),
         (@[1'u8, 2, 3], 100, jsNotJpeg),
-        (original[0 .. 2], 100, jsTruncated),
+        (original[0 .. 1], 100, jsTruncated),
       ]:
         writeFile(src, input)
         writeFile(dst, Old)
@@ -195,12 +275,21 @@ for strip in [true, false]:
           doAssert replaceMetadata(
             src, target, newSeq[byte](expected.len + 1), expected.len
           ) == jsTooLarge, "replacement segments exceeded the limit"
+        var whole: seq[byte] = @[]
+        doAssert replaceMetadata(expected, whole, longer) == jsOk
+        for target in [dst, missing]:
+          doAssert replaceMetadata(src, target, longer, whole.len - 1) == jsTooLarge,
+            "planned size is too small"
         doAssert readFile(dst) == Old and not fileExists(missing),
           "refusal changed target"
         doAssert entries(dir) == before, "refusal left a temporary file"
+        doAssert replaceMetadata(src, dst, longer, whole.len) == jsOk,
+          "planned size is too large"
+        doAssert bytes(dst) == whole, "bytes at the exact limit differ"
 
     block fileErrors:
       writeFile(src, original)
+      writeFile(dst, Old)
       let
         absentSource = dir / "missing source.jpg"
         missingParent = dir / "missing folder" / "target.jpg"
@@ -215,6 +304,11 @@ for strip in [true, false]:
       for target in [missingParent, directory, dst & "\0suffix"]:
         expectIo target:
           discard edit(src, target, strip, comment)
+      when defined(linux):
+        # Opens, then fails to read: the message of the read itself names no path.
+        const unreadable = "/proc/self/mem"
+        expectIo unreadable:
+          discard edit(unreadable, dst, strip, comment)
       let invalidSource = src & "\0suffix"
       expectIo invalidSource:
         discard edit(invalidSource, dst, strip, comment)
@@ -240,20 +334,29 @@ for strip in [true, false]:
             setFilePermissions(locked, {fpUserRead, fpUserWrite, fpUserExec})
 
     when defined(linux):
+      block temporaryFile:
+        fault = nameTaken
+        doAssert edit(src, dst, strip, comment) == jsOk, "temporary name taken once"
+        doAssert fault == noFault, "taken name was not exercised"
+        doAssert (openFlags and O_EXCL) != 0, "temporary file could open another's file"
+        doAssert (openFlags and O_CLOEXEC) != 0,
+          "temporary file leaks to child processes"
+        doAssert writtenMode == Mode(0o600), "copy was readable by others while written"
+        writeFile(dst, Old)
+
       block interruptedWrite:
         let before = entries(dir)
-        for target in [dst, missing]:
-          shortenWrite = true
-          expectIo target:
-            discard edit(src, target, strip, comment)
-          doAssert not shortenWrite, "short write was not exercised"
-          failClose = true
-          expectIo target:
-            discard edit(src, target, strip, comment)
-          doAssert not failClose, "failed close was not exercised"
-          doAssert readFile(dst) == Old and not fileExists(missing),
-            "write error changed target"
-          doAssert entries(dir) == before, "write error left a temporary file"
+        for kind in [statFails, shortWrite, chmodFails, closeFails]:
+          for target in [dst, missing]:
+            # A new file keeps the mode it was created with.
+            if kind != chmodFails or target == dst:
+              fault = kind
+              expectIo target:
+                discard edit(src, target, strip, comment)
+              doAssert fault == noFault, $kind & " was not exercised"
+              doAssert readFile(dst) == Old and not fileExists(missing),
+                $kind & " changed target"
+              doAssert entries(dir) == before, $kind & " left a temporary file"
 
     when defined(windows):
       block lockedTarget:
