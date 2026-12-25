@@ -71,6 +71,19 @@ proc endGroups(sig: cint) {.noconv, stackTrace: off.} =
       discard posix.kill(Pid(-pid), SIGTERM)
   exitnow(128 + sig)
 
+proc become() {.noreturn.} =
+  ## This program run as `ttesterprocs --lead|--join <command> [args]`: becomes that command, with
+  ## no signal held back, and with --lead as the leader of a process group of its own. On Linux
+  ## osproc sees to neither before Nim 2.4.
+  if paramStr(1) == "--lead":
+    discard setpgid(0, 0)
+  var none, before: Sigset
+  discard sigemptyset(none)
+  discard sigprocmask(SIG_SETMASK, none, before) # `start` holds the signals back
+  let args = allocCStringArray(commandLineParams()[1 .. ^1])
+  discard execvp(args[0], args)
+  exitnow(127)
+
 proc start(
     home, command: string,
     args: openArray[string],
@@ -93,21 +106,25 @@ proc start(
   ]:
     createDir(home / folder)
     env[name] = home / folder
-  var options = {poStdErrToStdOut}
-  if leads:
-    options.incl poDaemon
   # Held back until `endGroups` knows the new group.
   var stops, before: Sigset
   discard sigemptyset(stops)
   for sig in [SIGHUP, SIGINT, SIGTERM]:
     discard sigaddset(stops, sig)
   discard sigprocmask(SIG_BLOCK, stops, before)
-  result = Started(
-    p: startProcess(command, workingDir = fx, args = args, env = env, options = options),
-    home: home,
+  let how = if leads: "--lead" else: "--join"
+  let p = startProcess(
+    getAppFilename(),
+    workingDir = fx,
+    args = @[how, command] & @args,
+    env = env,
+    options = {poStdErrToStdOut},
   )
+  result = Started(p: p, home: home)
   started.add result.p
   if leads:
+    while getpgid(p.processID.Pid) != p.processID.Pid and p.running:
+      sleep 1
     leaders[leaders.find(0)] = result.p.processID.cint
   discard sigprocmask(SIG_SETMASK, before, stops)
 
@@ -557,7 +574,7 @@ proc checkAll() =
 
 proc main() =
   for sig in [SIGHUP, SIGINT, SIGTERM]:
-    discard posix.signal(sig, endGroups)
+    posix.signal(sig, endGroups) # returns nothing before Nim 2.4
   when defined(linux):
     doAssert prctl(36, 1) == 0 # PR_SET_CHILD_SUBREAPER: see the head
   createDir(tests)
@@ -600,4 +617,6 @@ proc main() =
       # must not hide the failure: a broken tester's files still write there
       echo "left ", fx, " (", e.msg.splitLines[0], ")"
 
+if paramCount() > 1 and paramStr(1) in ["--lead", "--join"]:
+  become()
 main()

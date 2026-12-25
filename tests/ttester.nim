@@ -9,8 +9,9 @@
 ## "All test files completed." ends a run of every file that passed, and no other; a later run
 ## removes the logs of the one before; programs are removed with their tester, and so are the
 ## compiler's build lists for them; without XDG_CACHE_HOME the cache lies in the user's own cache
-## folder; the tests are told how many files run at once. What runners do to each other is in
-## ttesterpairs.nim, what the tasks of config.nims add is in ttasks.nim.
+## folder; the tests are told how many files run at once; a tester that has ended counts as gone
+## also when nobody has collected it. What runners do to each other is in ttesterpairs.nim, what
+## the tasks of config.nims add is in ttasks.nim.
 ##
 ## Seen to fail: with the last line printed for a named run, or with failures, or by
 ## --compile-only; with NIM_TEST_FLAGS set to the flags as typed; with --check-args running the
@@ -19,8 +20,8 @@
 ## with the last line printed for a run that an option narrowed; with a helper file taken for a
 ## test; without the SKIP line; with the error of a directory's or a program's removal not caught;
 ## with the hung file not killed; with one tester's failed build reported while the other still
-## compiled; without NIM_TEST_JOBS; with the error of the last removal not caught, which hid the
-## check that failed.
+## compiled; without NIM_TEST_JOBS; with an uncollected process taken for a living tester; with
+## the error of the last removal not caught, which hid the check that failed.
 
 import std/[algorithm, monotimes, os, osproc, sequtils, streams, strutils, times]
 
@@ -228,6 +229,23 @@ proc checkUsersCache(checkout, home: string) =
   doAssert code == 0, o
   doAssert toSeq(walkDirs(caches)).len == 1, "no cache " & caches
 
+proc checkUncollected(checkout, cache, flags: string) =
+  ## The run folder of a tester that has ended but that its parent has not asked for: Linux keeps
+  ## its process id, and the next run with the same `flags` removes the folder all the same.
+  when defined(linux):
+    let ended = startProcess("true", options = {poUsePath})
+    let stat = "/proc" / $ended.processID / "stat"
+    while not readFile(stat).rsplit(')', 1)[^1].startsWith(" Z"):
+      sleep 5
+    let folder = cache / "run-" & $ended.processID
+    createDir(folder)
+    let (o, code) = tester(checkout, "tquoted --compile-only " & flags)
+    let kept = dirExists(folder)
+    discard ended.waitForExit # only now: asked earlier, it would be collected
+    ended.close
+    doAssert code == 0, o
+    doAssert not kept, "the folder of a tester that has ended was kept: " & folder
+
 proc checkArguments(checkout: string) =
   ## Argument errors: exit 2 with the option or name in question, nothing compiled or run.
   writeFile(checkout / "tests" / "helper.nim", "")
@@ -251,12 +269,15 @@ proc removeAtEnd(dir: string) =
     echo "LEFT   ", dir, " (", e.msg.splitLines.join(" "), ")"
 
 proc main() =
-  let fx = getTempDir() / "nimJPEGio-ttester-" & $getCurrentProcessId()
+  let given = getTempDir() / "nimJPEGio-ttester-" & $getCurrentProcessId()
+  removeDir(given)
+  createDir(given)
+  # Links in it resolved, as getAppFilename() does: on macOS the temporary folder is behind one.
+  let fx = expandFilename(given)
   let tests = fx / "tests"
   let spaced = fx / "dir with space"
   let state = fx / "state"
   let other = fx / "other checkout"
-  removeDir(fx)
   for d in [tests, spaced, state, other / "tests"]:
     createDir(d)
   for name in ["cdirs", "dirs", "programs"]:
@@ -300,6 +321,7 @@ proc main() =
     doAssert not fileExists(secondRun[0] / "tflaky.fail.log"),
       "a stale failure log was kept"
     checkNothingShared(state)
+    checkUncollected(fx, caches[0], pathFlag)
     for n in ["ta", "tb", "tflaky"]: # done with; the runs below take every file
       removeFile(tests / n & ".nim")
     # Written only now, so the runs above do not pick it up. It fails when it runs, so exit 0

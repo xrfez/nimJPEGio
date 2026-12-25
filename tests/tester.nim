@@ -140,11 +140,16 @@ proc catchStopSignals() =
         noteStop(2) # SIGINT
     )
   else:
+    # `sigaction`, not `signal`: that one returns nothing before Nim 2.4.
+    var act, before: Sigaction
+    act.sa_handler = noteStop
+    act.sa_flags = SA_RESTART
+    discard sigemptyset(act.sa_mask)
     for sig in [SIGHUP, SIGINT, SIGTERM]:
-      let before = posix.signal(sig, noteStop)
+      discard sigaction(sig, act, before)
       # `nohup` starts a run with SIGHUP ignored, for it to outlive its terminal.
-      if sig == SIGHUP and before == SIG_IGN:
-        discard posix.signal(sig, SIG_IGN)
+      if sig == SIGHUP and before.sa_handler == SIG_IGN:
+        discard sigaction(sig, before)
 
 proc exitWith(code: int) {.noreturn.} =
   ## Ends this program with `code` as it is: on POSIX `quit` makes 127 of anything above.

@@ -15,16 +15,16 @@
 ## target, old or new; with a folder without a target; on a target that refuses to build without a
 ## define of its command, without that command's switches; with a wrong name in the branch of the
 ## target proper, of a second command and of a define told in the text, when all the header's
-## defines went into one check.
+## defines went into one check; with `-d=` in a command not read as `-d:`.
 
 import std/[algorithm, assertions, os, osproc, sequtils, strutils]
 
 const
   Root = currentSourcePath().parentDir.parentDir
   Seen = [
-    "-d:", "--define:", "-p:", "--path:", "--cc:", "--mm:", "--threads:", "--panics:",
-    "--noMain:",
-  ] ## How the switches begin that change what the checker sees.
+    "-d", "--define", "-p", "--path", "--cc", "--mm", "--threads", "--panics",
+    "--noMain",
+  ] ## The switches that change what the checker sees.
   MostJobs = 8
 
 type Check = object
@@ -37,8 +37,11 @@ proc seen(words: seq[string]): seq[string] =
   ## The switches among `words` that the checker sees, without the text's quotes and full stops.
   for word in words:
     let switch = word.strip(chars = {'`', '(', ')', ',', '.', ';'})
-    if Seen.anyIt(switch.startsWith(it)):
-      result.add switch
+    for name in Seen:
+      # nim takes `-d:x`, `-d=x` and `--define:x` for the same.
+      if switch.startsWith(name & ":") or switch.startsWith(name & "="):
+        let short = if name == "--define": "-d" else: name
+        result.add short & ":" & switch[name.len + 1 .. ^1]
 
 proc builds(target: string): seq[seq[string]] =
   ## The switches of each build that the header of `target` tells of.

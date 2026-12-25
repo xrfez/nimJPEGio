@@ -1,10 +1,9 @@
-## Guard test for the test tasks of config.nims, run on a copy beside a copy of
-## tests/tester.nim and throwaway test files: `nim test` passes names and options on, a value
-## with a space too, exits 1 when a file fails and 2 for an unknown name or a wrong
-## NIM_DEV_MIN_GB, and does not link an
-## unchanged tester again; the tester and its compiler cache lie in the checkout's bin/, under
-## names no other build uses; `nim testRelease` runs the named file as release and as danger,
-## each from a program and a cache folder of its own, with the caller's --flags before the
+## Guard test for the test tasks of config.nims, run on a copy beside a copy of tests/tester.nim
+## and throwaway test files: `nim test` passes names and options on, a value with a space too,
+## exits 1 when a file fails and 2 for an unknown name or a wrong NIM_DEV_MIN_GB, and does not
+## link an unchanged tester again; the tester and its compiler cache lie in the checkout's bin/,
+## under names no other build uses; `nim testRelease` runs the named file as release and as
+## danger, each from a program and a cache folder of its own, with the caller's --flags before the
 ## task's; so does `nim asan`; the log that a failed `nim test` names is there afterwards. The
 ## tester itself is guarded by ttester.nim.
 ##
