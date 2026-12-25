@@ -147,6 +147,162 @@ proc testFirstScanInfo() =
       doAssert r.status == jsDamaged, name & ": late DRI did not govern the next scan"
       doAssert r.info.restartInterval == 0, name & ": decode reported a late DRI"
 
+proc caps() =
+  let base = fixture("ycc444_17x33_q75")
+  let sof = sofAt(base)
+  var big = @base
+  big[sof + 5] = 0xFF
+  big[sof + 6] = 0xFF
+  big[sof + 7] = 0xFF
+  big[sof + 8] = 0xFF
+  # 65535 x 65535: refused at the header by the default limits, with no allocation
+  doAssert peekJpeg(big).status == jsTooLarge
+  doAssert decode(big, Stored, 100)[0].status == jsTooLarge
+  # a caller who allows it still gets no allocation: the buffer is too small
+  let huge = JpegOptions(output: joStored, maxSamples: 1 shl 40)
+  let (r, _) = decode(big, huge, 100)
+  doAssert r.status == jsBufferSize and r.written == 0
+  # width, height and sample limits of the caller
+  doAssert peekJpeg(base, JpegOptions(output: joStored, maxWidth: 16)).status ==
+    jsTooLarge
+  doAssert peekJpeg(base, JpegOptions(output: joStored, maxHeight: 32)).status ==
+    jsTooLarge
+  doAssert peekJpeg(base, JpegOptions(output: joStored, maxSamples: 17 * 33 * 3 - 1)).status ==
+    jsTooLarge
+  doAssert peekJpeg(
+    base,
+    JpegOptions(output: joStored, maxWidth: 17, maxHeight: 33, maxSamples: 17 * 33 * 3),
+  ).status == jsOk
+  doAssert decode(base, JpegOptions(output: joStored, maxSamples: 10), 17 * 33 * 3)[0].status ==
+    jsTooLarge
+  # a 1 x 1 picture with 4 x 4 sampling under a tiny sample limit still decodes
+  let tiny = fixture("ycc420_1x1_q75")
+  doAssert decode(tiny, JpegOptions(output: joStored, maxSamples: 3), 3)[0].ok
+  # 65535 x 1 at 4 x 4 sampling: the output fits, the padded planes do not
+  var thin = @base
+  for i, v in [0, 1, 0xFF, 0xFF]:
+    thin[sof + 5 + i] = byte(v)
+  for i in 0 ..< 3:
+    thin[sof + 11 + 3 * i] = 0x44
+  let narrow = JpegOptions(output: joStored, maxSamples: 1 shl 18)
+  doAssert peekJpeg(thin, narrow).status == jsTooLarge, "peek skips the plane cap"
+  doAssert decode(thin, narrow, 65535 * 3)[0].status == jsTooLarge
+
+proc status(d: openArray[byte], opts = Stored): JpegStatus =
+  let (r, _) = decode(d, opts, 64 * 48 * 3)
+  doAssert r.written == 0 or r.status in {jsOk, jsDamaged, jsTruncated}
+  result = r.status
+
+proc frameRefusals(base: seq[byte]) =
+  let sof = sofAt(base)
+  doAssert status([]) == jsNotJpeg
+  doAssert status([0x47'u8, 0x49, 0x46, 0x38, 0x39, 0x61]) == jsNotJpeg
+  doAssert status(base.toOpenArray(0, 1)) == jsNoFrame
+  doAssert status([0xFF'u8, 0xD8, 0xFF, 0xD9]) == jsNoFrame
+  # frame kinds (the SOF marker byte)
+  # a baseline scan header (Ss 0, Se 63) is not a progressive one
+  doAssert status(patched(base, sof + 1, 0xC2)) == jsBadScan
+  for (m, s) in [
+    (0xC3, jsLossless),
+    (0xCB, jsLossless),
+    (0xC9, jsArithmetic),
+    (0xCA, jsArithmetic),
+    (0xC5, jsHierarchical),
+    (0xC6, jsHierarchical),
+    (0xC7, jsHierarchical),
+    (0xCD, jsHierarchical),
+    (0xCE, jsHierarchical),
+    (0xCF, jsHierarchical),
+    (0xC8, jsBadMarker),
+  ]:
+    doAssert status(patched(base, sof + 1, byte(m))) == s, "SOF " & toHex(m, 2)
+  doAssert peekJpeg(patched(base, sof + 1, 0xC2)).info.progressive
+  doAssert peekJpeg(patched(base, sof + 1, 0xC2)).status == jsOk
+  doAssert peekJpeg(patched(base, sof + 1, 0xC9)).status == jsArithmetic
+  # precision, sizes, components, sampling (the frame body starts at sof + 4)
+  doAssert status(patched(base, sof + 4, 12)) == jsPrecision
+  doAssert status(patched(base, sof + 4, 16)) == jsPrecision
+  doAssert status(patched(base, sof + 4, 0)) == jsPrecision
+  var z = patched(base, sof + 5, 0)
+  z[sof + 6] = 0
+  doAssert status(z) == jsDnl
+  z = patched(base, sof + 7, 0)
+  z[sof + 8] = 0
+  doAssert status(z) == jsBadFrame
+  doAssert status(patched(base, sof + 9, 2)) == jsBadFrame # two, in the length of three
+  doAssert status(patched(base, sof + 9, 0)) == jsComponents
+  doAssert status(patched(base, sof + 9, 5)) == jsComponents
+  doAssert status(patched(base, sof + 11, 0x05)) == jsBadSampling
+    # 0 x 5 for the first component
+  doAssert status(patched(base, sof + 11, 0x50)) == jsBadSampling
+  doAssert status(patched(base, sof + 11, 0x00)) == jsBadSampling
+  doAssert status(patched(base, sof + 14, 0x15)) == jsBadSampling
+  doAssert status(patched(base, sof + 12, 2)) == jsMissingTable
+    # quantisation table 2 is never defined
+  doAssert status(patched(base, sof + 12, 4)) == jsBadFrame
+  doAssert status(patched(base, sof + 13, 1)) == jsBadFrame # a repeated component id
+  # a frame header whose length does not match its component count
+  var longer = @base
+  longer.insert(0'u8, sof + 20)
+  longer[sof + 3] = longer[sof + 3] + 1
+  doAssert status(longer) == jsBadFrame
+
+proc scanRefusals(base: seq[byte]) =
+  # a DNL marker
+  var dnl = @base
+  dnl[sosAt(base) + 1] = 0xDC
+  doAssert status(dnl) == jsDnl
+  # a second SOI, a reserved marker
+  var soi = @base
+  soi[sosAt(base) + 1] = 0xD8
+  doAssert status(soi) == jsBadMarker
+  var res = @base
+  res[sosAt(base) + 1] = 0x05
+  doAssert status(res) == jsBadMarker
+  # a scan before the frame
+  let noFrame = dropSegment(base, 0xC0)
+  doAssert status(noFrame) == jsNoFrame
+  # a stream with a frame and no scan
+  let noScan = base[0 ..< sosAt(base)] & @[0xFF'u8, 0xD9]
+  doAssert status(noScan) == jsNoScan
+  # a scan header: a component that is not in the frame, a repeated one, a short list
+  let sos = sosAt(base)
+  doAssert status(patched(base, sos + 5, 9)) == jsBadScan
+  doAssert status(patched(base, sos + 7, 1)) == jsBadScan
+  doAssert status(patched(base, sos + 4, 4)) == jsBadScan
+  doAssert status(patched(base, sos + 4, 0)) == jsBadScan
+  doAssert status(patched(base, sos + 6, 0x40)) == jsBadScan # Huffman table 4
+  doAssert status(patched(base, sos + 6, 0x20)) == jsMissingTable # table 2 never defined
+  # missing quantisation table
+  doAssert status(dropSegment(base, 0xDB)) == jsMissingTable
+
+proc outputRefusals(base: seq[byte]) =
+  # colour model and output that do not fit
+  doAssert status(base, JpegOptions(output: joStored, colour: jcCmyk)) == jsBadColour
+  doAssert status(base, JpegOptions(output: joStored, colour: jcGrey)) == jsBadColour
+  doAssert status(base, JpegOptions(output: joCmyk)) == jsBadColour
+  doAssert status(
+    fixture("grey_7x5_q75"), JpegOptions(output: joStored, colour: jcYCbCr)
+  ) == jsBadColour
+  doAssert status(
+    fixture("cmyk_17x9_q50"), JpegOptions(output: joStored, colour: jcRgb)
+  ) == jsBadColour
+  # a buffer too small, with nothing written
+  let (small, mem) = decode(base, Stored, 64 * 48 * 3 - 1)
+  doAssert small.status == jsBufferSize and small.written == 0
+  for b in mem:
+    doAssert b == 0
+
+proc tableRefusals(base: seq[byte]) =
+  # a bad DHT inside the image, over-subscribed
+  var dht = @base
+  for (m, s, e) in segments(base):
+    if m == 0xC4:
+      dht[s + 5] = 3
+      break
+  doAssert status(dht) in {jsBadTable}
+  doAssert describe(jsBadTable).len > 0
+
 proc main*() =
   ## Checks JPEG header and decode refusals, including their reported status.
   # ---------------------------------------------------------------- refusals
@@ -160,157 +316,12 @@ proc main*() =
     let base = fixture("ycc420_64x48_q75")
     let sof = sofAt(base)
     doAssert sof > 0
-    proc status(d: openArray[byte], opts = Stored): JpegStatus =
-      let (r, _) = decode(d, opts, 64 * 48 * 3)
-      doAssert r.written == 0 or r.status in {jsOk, jsDamaged, jsTruncated}
-      result = r.status
+    frameRefusals(base)
+    scanRefusals(base)
+    outputRefusals(base)
+    tableRefusals(base)
 
-    doAssert status([]) == jsNotJpeg
-    doAssert status([0x47'u8, 0x49, 0x46, 0x38, 0x39, 0x61]) == jsNotJpeg
-    doAssert status(base.toOpenArray(0, 1)) == jsNoFrame
-    doAssert status([0xFF'u8, 0xD8, 0xFF, 0xD9]) == jsNoFrame
-    # frame kinds (the SOF marker byte)
-    # a baseline scan header (Ss 0, Se 63) is not a progressive one
-    doAssert status(patched(base, sof + 1, 0xC2)) == jsBadScan
-    for (m, s) in [
-      (0xC3, jsLossless),
-      (0xCB, jsLossless),
-      (0xC9, jsArithmetic),
-      (0xCA, jsArithmetic),
-      (0xC5, jsHierarchical),
-      (0xC6, jsHierarchical),
-      (0xC7, jsHierarchical),
-      (0xCD, jsHierarchical),
-      (0xCE, jsHierarchical),
-      (0xCF, jsHierarchical),
-      (0xC8, jsBadMarker),
-    ]:
-      doAssert status(patched(base, sof + 1, byte(m))) == s, "SOF " & toHex(m, 2)
-    doAssert peekJpeg(patched(base, sof + 1, 0xC2)).info.progressive
-    doAssert peekJpeg(patched(base, sof + 1, 0xC2)).status == jsOk
-    doAssert peekJpeg(patched(base, sof + 1, 0xC9)).status == jsArithmetic
-    # precision, sizes, components, sampling (the frame body starts at sof + 4)
-    doAssert status(patched(base, sof + 4, 12)) == jsPrecision
-    doAssert status(patched(base, sof + 4, 16)) == jsPrecision
-    doAssert status(patched(base, sof + 4, 0)) == jsPrecision
-    var z = patched(base, sof + 5, 0)
-    z[sof + 6] = 0
-    doAssert status(z) == jsDnl
-    z = patched(base, sof + 7, 0)
-    z[sof + 8] = 0
-    doAssert status(z) == jsBadFrame
-    doAssert status(patched(base, sof + 9, 2)) == jsBadFrame
-      # two, in the length of three
-    doAssert status(patched(base, sof + 9, 0)) == jsComponents
-    doAssert status(patched(base, sof + 9, 5)) == jsComponents
-    doAssert status(patched(base, sof + 11, 0x05)) == jsBadSampling
-      # 0 x 5 for the first component
-    doAssert status(patched(base, sof + 11, 0x50)) == jsBadSampling
-    doAssert status(patched(base, sof + 11, 0x00)) == jsBadSampling
-    doAssert status(patched(base, sof + 14, 0x15)) == jsBadSampling
-    doAssert status(patched(base, sof + 12, 2)) == jsMissingTable
-      # quantisation table 2 is never defined
-    doAssert status(patched(base, sof + 12, 4)) == jsBadFrame
-    doAssert status(patched(base, sof + 13, 1)) == jsBadFrame # a repeated component id
-    # a frame header whose length does not match its component count
-    var longer = @base
-    longer.insert(0'u8, sof + 20)
-    longer[sof + 3] = longer[sof + 3] + 1
-    doAssert status(longer) == jsBadFrame
-    # a DNL marker
-    var dnl = @base
-    dnl[sosAt(base) + 1] = 0xDC
-    doAssert status(dnl) == jsDnl
-    # a second SOI, a reserved marker
-    var soi = @base
-    soi[sosAt(base) + 1] = 0xD8
-    doAssert status(soi) == jsBadMarker
-    var res = @base
-    res[sosAt(base) + 1] = 0x05
-    doAssert status(res) == jsBadMarker
-    # a scan before the frame
-    let noFrame = dropSegment(base, 0xC0)
-    doAssert status(noFrame) == jsNoFrame
-    # a stream with a frame and no scan
-    let noScan = base[0 ..< sosAt(base)] & @[0xFF'u8, 0xD9]
-    doAssert status(noScan) == jsNoScan
-    # a scan header: a component that is not in the frame, a repeated one, a short list
-    let sos = sosAt(base)
-    doAssert status(patched(base, sos + 5, 9)) == jsBadScan
-    doAssert status(patched(base, sos + 7, 1)) == jsBadScan
-    doAssert status(patched(base, sos + 4, 4)) == jsBadScan
-    doAssert status(patched(base, sos + 4, 0)) == jsBadScan
-    doAssert status(patched(base, sos + 6, 0x40)) == jsBadScan # Huffman table 4
-    doAssert status(patched(base, sos + 6, 0x20)) == jsMissingTable
-      # table 2 never defined
-    # missing quantisation table
-    doAssert status(dropSegment(base, 0xDB)) == jsMissingTable
-    # colour model and output that do not fit
-    doAssert status(base, JpegOptions(output: joStored, colour: jcCmyk)) == jsBadColour
-    doAssert status(base, JpegOptions(output: joStored, colour: jcGrey)) == jsBadColour
-    doAssert status(base, JpegOptions(output: joCmyk)) == jsBadColour
-    doAssert status(
-      fixture("grey_7x5_q75"), JpegOptions(output: joStored, colour: jcYCbCr)
-    ) == jsBadColour
-    doAssert status(
-      fixture("cmyk_17x9_q50"), JpegOptions(output: joStored, colour: jcRgb)
-    ) == jsBadColour
-    # a buffer too small, with nothing written
-    let (small, mem) = decode(base, Stored, 64 * 48 * 3 - 1)
-    doAssert small.status == jsBufferSize and small.written == 0
-    for b in mem:
-      doAssert b == 0
-    # a bad DHT inside the image, over-subscribed
-    var dht = @base
-    for (m, s, e) in segments(base):
-      if m == 0xC4:
-        dht[s + 5] = 3
-        break
-    doAssert status(dht) in {jsBadTable}
-    doAssert describe(jsBadTable).len > 0
-
-  block caps:
-    let base = fixture("ycc444_17x33_q75")
-    let sof = sofAt(base)
-    var big = @base
-    big[sof + 5] = 0xFF
-    big[sof + 6] = 0xFF
-    big[sof + 7] = 0xFF
-    big[sof + 8] = 0xFF
-    # 65535 x 65535: refused at the header by the default limits, with no allocation
-    doAssert peekJpeg(big).status == jsTooLarge
-    doAssert decode(big, Stored, 100)[0].status == jsTooLarge
-    # a caller who allows it still gets no allocation: the buffer is too small
-    let huge = JpegOptions(output: joStored, maxSamples: 1 shl 40)
-    let (r, _) = decode(big, huge, 100)
-    doAssert r.status == jsBufferSize and r.written == 0
-    # width, height and sample limits of the caller
-    doAssert peekJpeg(base, JpegOptions(output: joStored, maxWidth: 16)).status ==
-      jsTooLarge
-    doAssert peekJpeg(base, JpegOptions(output: joStored, maxHeight: 32)).status ==
-      jsTooLarge
-    doAssert peekJpeg(base, JpegOptions(output: joStored, maxSamples: 17 * 33 * 3 - 1)).status ==
-      jsTooLarge
-    doAssert peekJpeg(
-      base,
-      JpegOptions(
-        output: joStored, maxWidth: 17, maxHeight: 33, maxSamples: 17 * 33 * 3
-      ),
-    ).status == jsOk
-    doAssert decode(base, JpegOptions(output: joStored, maxSamples: 10), 17 * 33 * 3)[0].status ==
-      jsTooLarge
-    # a 1 x 1 picture with 4 x 4 sampling under a tiny sample limit still decodes
-    let tiny = fixture("ycc420_1x1_q75")
-    doAssert decode(tiny, JpegOptions(output: joStored, maxSamples: 3), 3)[0].ok
-    # 65535 x 1 at 4 x 4 sampling: the output fits, the padded planes do not
-    var thin = @base
-    for i, v in [0, 1, 0xFF, 0xFF]:
-      thin[sof + 5 + i] = byte(v)
-    for i in 0 ..< 3:
-      thin[sof + 11 + 3 * i] = 0x44
-    let narrow = JpegOptions(output: joStored, maxSamples: 1 shl 18)
-    doAssert peekJpeg(thin, narrow).status == jsTooLarge, "peek skips the plane cap"
-    doAssert decode(thin, narrow, 65535 * 3)[0].status == jsTooLarge
+  caps()
 
   echo "tjpegreadrefusals: ok"
 
