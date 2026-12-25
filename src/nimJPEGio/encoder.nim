@@ -488,9 +488,9 @@ proc encodeJpeg*(
   ## With `opts.stride` 0, `pixels` must hold exactly width * height * channels
   ## bytes: a longer buffer is often a picture of another layout, which would be
   ## written skewed. Pass part of a larger buffer as a view (`toOpenArray`). With
-  ## a stride, `pixels` needs at least the rows, and the last row in the buffer need not
-  ## be padded: with `opts.bottomUp` that is the top row of the picture. `opts.bottomUp`
-  ## says that the bottom row of the picture comes first and changes nothing about the length.
+  ## a stride, `pixels` needs at least the rows, and the last row in the buffer need not be
+  ## padded. With `opts.bottomUp` the bottom row of the picture comes first and its top row
+  ## last; the length stays the same.
   ## All pixels are read before `dst` grows, so they may be a view of `dst`.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides
   ## or a nonzero stride shorter than a row, `jsBufferSize` for input of the
