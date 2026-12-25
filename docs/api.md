@@ -180,7 +180,7 @@ JpegEncodeOptions {.requiresInit.} = object
                                    ## amounts, and `jiAuto` inverts only when writing the Adobe marker.
                                    ## With `jiNo` in a complete stream or `jiYes` with `sharedTables`, pass the
                                    ## same value in the reader's `JpegOptions.inverted` to interpret the inks.
-                                   ## The markers cannot signal those choices. Grey and RGB(A) input ignore it.
+                                   ## The markers cannot signal those choices. Grey, RGB(A) and BGR(A) input ignore it.
   density*: JpegDensity = (x: 1.0, y: 1.0, unit: juNone) ## JFIF density, rounded to whole numbers. Both sides must be finite and
                                                          ## round to 1..65535, and the unit must be known. Stored RGB, CMYK, YCCK
                                                          ## and `sharedTables` require the default (unitless 1 by 1).

@@ -6,10 +6,10 @@
 ##
 ## Writing
 ## =======
-## `encodeJpeg` appends a JPEG from interleaved grey, RGB, RGBA or
+## `encodeJpeg` appends a JPEG from interleaved grey, RGB, RGBA, BGR, BGRA or
 ## CMYK pixels. `encodeJpeg` and `writeJpeg` also take a `JpegPicture`, whose
-## size and layout they use. Grey and YCbCr streams carry JFIF. RGB and RGBA default to
-## YCbCr. The defaults are baseline, quality 75, 4:2:0 sampling and optimised
+## size and layout they use. Grey and YCbCr streams carry JFIF. RGB, RGBA, BGR and BGRA
+## default to YCbCr. The defaults are baseline, quality 75, 4:2:0 sampling and optimised
 ## Huffman tables. Set `progressive: true` for libjpeg's default progressive
 ## scan script, which builds Huffman tables from the picture for each coded scan.
 ## Use `colour: jcRgb` for stored RGB. Stored RGB and CMYK use full-size
@@ -135,8 +135,8 @@
 ## ======
 ## A decode gives interleaved 8-bit samples, row after row, in the `pixels` of a
 ## `JpegPicture` or in a buffer the caller owns. They are RGB unless
-## `JpegOptions.output` asks for grey, RGBA (alpha 255), CMYK or the components as
-## stored (`joStored`, chroma upsampled to full size, no colour conversion).
+## `JpegOptions.output` asks for grey, RGBA or BGRA (alpha 255), BGR, CMYK or the
+## components as stored (`joStored`, chroma upsampled to full size, no colour conversion).
 ## In a partly decoded picture the alpha of the filled MCUs is
 ## `JpegOptions.fillAlpha` (0, transparent, by default).
 ## For display, apply the EXIF orientation reported by `JpegInfo.orientation`.
