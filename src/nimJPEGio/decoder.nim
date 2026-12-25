@@ -1,6 +1,7 @@
 ## JPEG header peeking and decoding into interleaved rows.
 
 import std/importutils
+from std/algorithm import fill
 import
   ./[decoderstate, layout, markers, output, progressive, segmentwalk, sequential, types]
 
@@ -155,23 +156,45 @@ proc admitPicture(d: var JpegDecoder, data: openArray[byte], dstLen: int): JpegS
         if needed == 0 or dstLen < needed: # 0: more than any buffer holds
           result = jsBufferSize
 
-proc allocatePicture(d: var JpegDecoder) =
-  ## Sizes the admitted picture's planes and resets the block and progressive scan state.
+proc holdMcuRows(d: var JpegDecoder, band: RowBand) =
+  ## Says which MCU rows the planes and states hold, for the picture and each component.
+  d.mcuRows = band
+  for i in 0 ..< d.ncomp:
+    d.comps[i].resident = residentRows(band, d.comps[i].v, d.comps[i].side)
+
+proc takeMcuRow(d: var JpegDecoder, row: int) =
+  ## Gives MCU row `row` its slot in the planes and states. If it is not held yet, the row
+  ## `mcuRows.count` above it loses that slot. Its blocks are missing until they are
+  ## decoded, but those that only pad the picture are good: no scan needs to send them.
+  ## Rows are taken from the top, each once.
+  if not d.mcuRows.holds(row):
+    let count = d.mcuRows.count
+    holdMcuRows(d, RowBand(first: row - count + 1, count: count))
+  for i in 0 ..< d.ncomp:
+    let c = addr d.comps[i]
+    for y in row * c.v ..< (row + 1) * c.v:
+      let start = c.resident.blocks.slot(y) * c.gridW
+      let sent = if y < c.bh: c.bw else: 0
+      d.states[i].toOpenArray(start, start + sent - 1).fill(missing)
+      d.states[i].toOpenArray(start + sent, start + c.gridW - 1).fill(good)
+
+proc allocatePicture(d: var JpegDecoder, held: int) =
+  ## Sizes planes and states for `held` MCU rows of the admitted picture, takes the first
+  ## ones and resets the progressive scan state. Relies on `held in 1 .. d.mcusY`. A
+  ## progressive picture and one of several scans need all rows at once, and so do
+  ## `allDone` and `emit`.
   d.inverted =
     case d.opts.inverted
     of jiAuto: d.info.inverted
     of jiYes: true
     of jiNo: false
-  d.firstMcuRow = 0
-  d.heldMcuRows = d.mcusY
+  holdMcuRows(d, RowBand(first: 0, count: held))
   for i in 0 ..< d.ncomp:
     let c = addr d.comps[i]
-    c.resident = residentRows(d.heldMcuRows, c.v, c.side)
     d.planes[i].setLen(int(c.resident.sampleCount(c.stride)))
     d.states[i].setLen(int(c.resident.flagCount(c.gridW)))
-    for y in 0 ..< c.resident.blocks:
-      for x in 0 ..< c.gridW:
-        d.states[i][y * c.gridW + x] = if x >= c.bw or y >= c.bh: good else: missing
+  for row in 0 ..< held:
+    takeMcuRow(d, row)
   if d.info.progressive:
     # Each padded source block holds 64 coefficients, zeroed between pictures.
     for i in 0 ..< d.ncomp:
@@ -204,8 +227,7 @@ proc reset(d: var JpegDecoder, tables: JpegTables, opts: JpegOptions) =
   d.mcuH = 0
   d.mcusX = 0
   d.mcusY = 0
-  d.firstMcuRow = 0
-  d.heldMcuRows = 0
+  d.mcuRows = RowBand()
   d.comps = default(array[4, Comp])
   d.model = jcGrey
   d.peeking = false
@@ -271,7 +293,7 @@ proc decodeImpl(
     d.pos = 2
     var status = admitPicture(d, data, dst.len)
     if status == jsOk:
-      allocatePicture(d)
+      allocatePicture(d, d.mcusY)
       status = decodeScans(d, data)
     result = finishDecode(d, dst, status)
   else:

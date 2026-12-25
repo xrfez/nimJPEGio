@@ -8,14 +8,14 @@ type
     guess ## samples decoded behind a fault: they are shown and do not count
     good ## samples decoded without a fault
 
-  Comp* = object ## Frame geometry and the resident row counts for one component.
+  Comp* = object ## Frame geometry and the resident rows of one component.
     id*, h*, v*, tq*: int
     bw*, bh*: int ## source blocks in a non-interleaved scan
     gridW*, gridH*: int ## source blocks padded to whole MCUs
     side*: int ## samples along one side of a transformed block
     cw*, ch*: int ## visible samples
     stride*: int ## samples across a padded row
-    resident*: PlaneRows
+    resident*: PlaneRows ## the rows in its store; the fields above speak of the picture
     scanned*: bool
 
   JpegDecoder* = object
@@ -33,7 +33,7 @@ type
     outW, outH: int ## picture size in output pixels
     mcuW, mcuH: int ## one whole MCU in output pixels
     comps: array[4, Comp]
-    firstMcuRow, heldMcuRows: int ## band shared by all component stores
+    mcuRows: RowBand ## the MCU rows that every store below but `coefs` holds
     planes: array[4, seq[byte]]
     states: array[4, seq[BlockState]] ## of each component's blocks, padding included
     model: JpegColour
