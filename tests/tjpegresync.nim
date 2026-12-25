@@ -1,7 +1,8 @@
 ## A sequential picture with restart markers goes on after damage: every other interval
 ## equals the sound decode, the lost ones hold the fill, one of bad codes shows what those
-## decode to, and status and count are exact, at every scale. Damaged and emptied intervals; markers with every other number, missing,
-## twice and astray; other markers, cut data, and seeded random damage.
+## decode to, and status and count are exact, at every scale. Damaged and emptied
+## intervals; markers with every other number, missing, twice and astray; other markers,
+## cut data, and seeded random damage.
 ##
 ## `slots` in the checks names, for each interval of the picture, the interval of the sound
 ## stream whose data belongs there, or `Lost`, or `Guessed`.

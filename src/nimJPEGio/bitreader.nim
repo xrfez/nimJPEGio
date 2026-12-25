@@ -18,8 +18,9 @@ type BitReader* = object
     ## the first fault noted since the reader started, at the scan or a restart marker
 
 # The bit reader runs without the compiler's overflow and bounds checks.
-# `refill` leaves at least 57 bits; a symbol takes at most 16 and a value at
-# most 15 of them; every table index is masked or tested (`idx < nvals`).
+# `refill` leaves at least 57 bits; a symbol takes at most 16 of them, a bad code
+# (`skipBadCode`) 17, and a value at most 15; every table index is masked or tested
+# (`idx < nvals`).
 # `-d:jpegChecked` builds it with the checks on.
 when not defined(jpegChecked):
   {.push overflowChecks: off, boundChecks: off.}

@@ -30,8 +30,8 @@ These limits fit pictures of up to 20 megapixels read as RGB. A larger picture g
 pixel and reaches the limit at 15 megapixels. Choose values that fit your memory and
 the number of decodes running at once: see [limits for uploads](../limits.md#limits-for-uploads).
 
-A partial picture has its full size, and the parts that could not be decoded are
-black unless you set `fill`. Label it as partial if you show it. See
+A partial picture has its full size. Parts of it can be missing, which are black unless
+you set `fill`, and parts can be wrong. Label it as partial if you show it. See
 [partial pictures](../limits.md#partial-pictures).
 
 `readJpeg` raises `IOError` when the file cannot be opened or read. Faults in the JPEG
@@ -59,7 +59,7 @@ not trust, pass the limits above and cap the length while you receive them.
 ## Read into a BGR or BGRA buffer
 
 Set `output: joBgr` for blue, green, red byte order or `output: joBgra` for
-blue, green, red, alpha. Both give tightly packed rows. BGRA gives good pixels
+blue, green, red, alpha. Both give tightly packed rows. BGRA gives decoded pixels
 alpha 255 and uses `fillAlpha` for filled pixels, just like RGBA.
 
 This example sizes a BGRA buffer, decodes into it and writes it back as JPEG.
