@@ -3,7 +3,7 @@
 ## tested only by the decode: "peek skips the plane cap"), a missing table.
 ## Seen to fail (each by breaking the decoder, running this file, restoring it): the
 ## sample limit removed from the frame header (the 65535 x 65535 stream
-## was accepted).
+## was accepted; a colour file read as grey, whose output fits, was accepted too).
 ## Stopping the peek at SOF missed the moved Adobe segment. Parsing post-SOF
 ## tables stopped the peek before Adobe, and forwarding a post-SOF error
 ## refused a cut segment. Removing the length checks caused bounds errors or
@@ -168,6 +168,9 @@ proc caps() =
   doAssert peekJpeg(base, JpegOptions(output: joStored, maxHeight: 32)).status ==
     jsTooLarge
   doAssert peekJpeg(base, JpegOptions(output: joStored, maxSamples: 17 * 33 * 3 - 1)).status ==
+    jsTooLarge
+  # a colour file read as grey: the output fits the limit, the source does not
+  doAssert peekJpeg(base, JpegOptions(output: joGrey, maxSamples: 17 * 33)).status ==
     jsTooLarge
   doAssert peekJpeg(
     base,
