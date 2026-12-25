@@ -7,7 +7,8 @@
 ## Writing
 ## =======
 ## `encodeJpeg` appends a JPEG from interleaved grey, RGB, RGBA, BGR, BGRA or
-## CMYK pixels. `encodeJpeg` and `writeJpeg` also take a `JpegPicture`, whose
+## CMYK pixels. Set `stride` for padded rows and `bottomUp` when the bottom row
+## comes first. `encodeJpeg` and `writeJpeg` also take a `JpegPicture`, whose
 ## size and layout they use. Grey and YCbCr streams carry JFIF. RGB, RGBA, BGR and BGRA
 ## default to YCbCr. The defaults are baseline, quality 75, 4:2:0 sampling and optimised
 ## Huffman tables. Set `progressive: true` for libjpeg's default progressive

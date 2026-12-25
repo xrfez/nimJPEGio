@@ -25,7 +25,7 @@ type
     width, height, channels, rowBytes, stride: int
     padded, lines, mcuRows: int
     restart: uint16
-    bgr, adobe, invert: bool
+    bgr, adobe, invert, bottomUp: bool
     density: JfifDensity
 
   ProgressiveScan = object
@@ -209,6 +209,7 @@ func planEncoding(
           of jiYes: true
           of jiNo: false
         ,
+        bottomUp: opts.bottomUp,
       )
       result = jsOk
 
@@ -225,11 +226,20 @@ proc prepareWorkspace(enc: var JpegEncoder, p: EncodePlan) =
     enc.components[i].blocks.setLen(int(blocks))
     enc.rows[i].setLen(int(int64(p.padded) * p.lines))
 
+func rowStart(p: EncodePlan, y: int): int =
+  ## Where row `y` of the picture, counted from the top, begins in the pixels.
+  let stored =
+    if p.bottomUp:
+      p.height - 1 - y
+    else:
+      y
+  result = int(int64(stored) * p.stride)
+
 proc readRows(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan, my: int) =
   for line in 0 ..< p.lines:
     let
       y = min(my * p.lines + line, p.height - 1)
-      start = int(int64(y) * p.stride)
+      start = p.rowStart(y)
       pos = line * p.padded
     template row(i: int): untyped =
       enc.rows[i].toOpenArray(pos, pos + p.padded - 1)
@@ -479,7 +489,8 @@ proc encodeJpeg*(
   ## bytes: a longer buffer is often a picture of another layout, which would be
   ## written skewed. Pass part of a larger buffer as a view (`toOpenArray`). With
   ## a stride, `pixels` needs at least the rows, the last one not necessarily
-  ## padded.
+  ## padded. `opts.bottomUp` says that the bottom row of the picture comes first
+  ## and changes nothing about the length.
   ## All pixels are read before `dst` grows, so they may be a view of `dst`.
   ## On failure `dst` is unchanged. Returns `jsBadSize` for nonpositive sides
   ## or a nonzero stride shorter than a row, `jsBufferSize` for input of the
@@ -589,9 +600,9 @@ proc encodeJpeg*(
     opts: JpegEncodeOptions = JpegEncodeOptions(),
 ): JpegStatus =
   ## Appends a JPEG of a picture from `readJpeg` or `decodeJpeg`. Its width,
-  ## height, `output` and `channels` say what `pixels` holds: `opts.layout` and
-  ## `opts.stride` are not looked at. The other options act as in the call for a
-  ## buffer of pixels.
+  ## height, `output` and `channels` say what `pixels` holds: `opts.layout`,
+  ## `opts.stride` and `opts.bottomUp` are not looked at, and the first row is the
+  ## top one. The other options act as in the call for a buffer of pixels.
   ## A picture that is not `ok` but has all its pixels (a cut or damaged file) is
   ## written like any other and gives `jsOk`, so check `picture.ok` first.
   ## For `joCmyk`, `picture.inverted` sets the input ink convention and
@@ -607,6 +618,7 @@ proc encodeJpeg*(
   ## buffer of pixels returns.
   var used = opts
   used.stride = 0
+  used.bottomUp = false
   result = pictureLayout(picture, used.layout)
   if result == jsOk:
     var p: EncodePlan

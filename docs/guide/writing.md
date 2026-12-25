@@ -52,6 +52,33 @@ For blue-first rows, set `layout: jlBgr` or `layout: jlBgra`. BGRA alpha is
 discarded. Use `stride` in bytes for padded rows, or leave it at zero for
 tightly packed rows. See the [BGRA buffer example](reading.md#read-into-a-bgr-or-bgra-buffer).
 
+## Write a Windows bitmap
+
+Most Windows bitmaps hold blue-first rows, each padded to a multiple of four bytes,
+with the bottom row of the picture first. Set `bottomUp: true` for that order.
+A bitmap with a negative height has its top row first: leave `bottomUp` out.
+This example writes a bitmap of 2 by 2 pixels, red and green above blue and white.
+
+```nim
+import nimJPEGio
+
+const width = 2
+const height = 2
+let stride = (width * 3 + 3) div 4 * 4  # 8: six bytes of pixels, two of padding
+let bitmap = [
+  255'u8, 0, 0,  255, 255, 255,  0, 0,  # the bottom row: blue, white
+  0, 0, 255,  0, 255, 0,  0, 0,         # the top row: red, green
+]
+let opts = JpegEncodeOptions(layout: jlBgr, stride: stride, bottomUp: true)
+let status = writeJpeg("bitmap.jpg", bitmap, width, height, opts)
+if not status.ok: quit describe(status)
+```
+
+`encodeJpeg` takes the same options. A `JpegPicture` always has its top row first, so
+the calls that take one ignore `bottomUp`, `stride` and `layout`.
+
+## Encode a decoded picture
+
 With a decoded picture, `encodeJpeg` takes the size and layout from it. This example
 makes a [thumbnail](thumbnails.md) in memory.
 

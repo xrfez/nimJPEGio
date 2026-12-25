@@ -21,7 +21,8 @@ proc writeJpeg*(
   ## Encodes pixels in memory, then writes a JPEG file at `path`, replacing
   ## any existing file. Returns `jsOk` on success. An encoding refusal returns
   ## the encoder's status and leaves the path untouched. `pixels` follows
-  ## the length rule of `encodeJpeg`.
+  ## the length rule of `encodeJpeg`, and `opts.stride` and `opts.bottomUp` say
+  ## how its rows are stored.
   ## Raises `IOError` if the file cannot be opened or written. A failed write
   ## can leave a partial file. An error the system reports only when the file
   ## is closed (a network disk, say) is not seen. Writing can block on the disk.
@@ -39,7 +40,8 @@ proc writeJpeg*(
 ): JpegStatus {.raises: [IOError].} =
   ## Writes a picture from `readJpeg` or `decodeJpeg` to a JPEG file, replacing
   ## any existing file. Its size and pixel layout come from the picture, under
-  ## the rules of `encodeJpeg` for a `JpegPicture`: check `picture.ok` first, as a
+  ## the rules of `encodeJpeg` for a `JpegPicture`: `opts.layout`, `opts.stride`
+  ## and `opts.bottomUp` are not looked at. Check `picture.ok` first, as a
   ## partial picture is written too.
   ## For `joCmyk`, `picture.inverted` sets the input ink convention and
   ## `opts.inverted` controls how the new JPEG stores the inks.
