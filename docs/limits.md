@@ -101,7 +101,7 @@ a power loss.
 | `jsComponents` | The frame has no components or more than four. | Obtain a copy with a supported component layout. |
 | `jsBadSampling` | A sampling factor is outside 1 to 4. | Check the frame header or obtain a valid copy. |
 | `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. For file and metadata reading, check `maxBytes`. For writing, keep each side at most 65535 and shorten a metadata payload that is too long for its `add` call. |
-| `jsBufferSize` | A caller-supplied buffer is too short, or tightly packed pixels for the encoder are longer than the picture. | Size decode output with `outputSize`. For encoding, set `layout` to what the pixels are and give exactly the picture, or set `stride`. For orientation, size both buffers for the full picture. |
+| `jsBufferSize` | A caller-supplied buffer is too short (for `nextRows`: below one row), or tightly packed pixels for the encoder are longer than the picture. | Size decode output with `outputSize`. For encoding, set `layout` to what the pixels are and give exactly the picture, or set `stride`. For orientation, size both buffers for the full picture. |
 | `jsBadColour` | The colour model or output is incompatible with the components, or the writer cannot encode the requested model. An image of two components gives this for every output but `joStored` and `joGrey`, and for every `JpegOptions.colour` but `jcDefault`. | Match the output or writer options to the input layout. When `info.components` is 2, decode with `joStored` or `joGrey`. |
 | `jsBadSize` | Dimensions, stride, channel count or orientation are invalid for the operation. | Check the arguments to `encodeJpeg` or `orientPixels`, or the sizes of a `JpegPicture` you filled. When decoding, set `JpegOptions.stride` to at least the bytes of a row, or to 0. |
 | `jsAbsent` | The requested metadata is absent. | Use a default if the metadata is optional. |
@@ -172,11 +172,13 @@ A sequential picture whose first scan holds every component is decoded
 with one row of MCUs in memory, or two where `fancy` enlarges its chroma up and down. Beside
 the input and the pixels, a 4:2:0 picture 6000 pixels wide then takes less than 0.5 MiB,
 whatever its height. The limits count the whole picture all the same.
+With `startRows` and `nextRows` the pixels need no more than the rows you ask for: see
+[read a picture larger than memory](guide/large-pictures.md).
 
 Progressive pictures, sequential ones of several scans, and a decode whose input and output
-share memory hold the component planes of the whole picture. At full size these may use up
-to twice `maxSamples` bytes plus 4 MiB. Reduced decodes allocate planes at the chosen scale
-with whole-MCU padding.
+share memory hold the component planes of the whole picture, read by rows or not. At full
+size these may use up to twice `maxSamples` bytes plus 4 MiB. Reduced decodes allocate
+planes at the chosen scale with whole-MCU padding.
 Progressive decodes also need 128 bytes per padded source block at every scale.
 At reduced scales that store is capped at four times `maxSamples` bytes plus 8 MiB.
 
@@ -187,7 +189,8 @@ the rows. A buffer you size with `outputSize` and a stride can therefore be larg
 
 The default `maxSamples` admits 89 megapixels in RGB or BGR, or 67 megapixels in
 RGBA, BGRA or from a CMYK file. The default `maxSourceBlocks` admits 178 megapixels at
-4:2:0 and 89 megapixels at 4:4:4, less a little for padding.
+4:2:0 and 89 megapixels at 4:4:4, less a little for padding. A picture read by rows
+counts whole too: raise `maxSamples` for a larger one.
 
 ### Limits for uploads
 
@@ -223,5 +226,6 @@ A 32-bit program gets `jsTooLarge` when writing progressive pictures over about
 | Giving `readJpegTables` only the quantisation half (DQT) of a file's shared tables. Sequential tiles are then read with the standard Huffman tables, which can give wrong pixels with `jsOk`. | Give both halves, DQT and DHT. |
 | Decoding abbreviated YCCK tiles without naming the model. They have no Adobe marker, so they are read as plain CMYK. | Set `JpegOptions.colour` to `jcYcck`. |
 | Displaying the pixels of `readJpeg` or `decodeJpeg(bytes)` directly and ignoring EXIF orientation. | Display `upright(picture)` with its returned dimensions. |
+| Ending a loop over `nextRows` at the first status that is not `jsOk`. A damaged picture then lacks its last rows. | Go on until `written` is 0, and look at the status then. |
 | Treating a nonempty pixel buffer as a complete picture after `jsTruncated`. | Check the status before accepting the pixels. If you allow partial output, flag it as partial. |
 | Sharing one `JpegDecoder` across two threads. | Keep a separate `JpegDecoder` for each thread. |

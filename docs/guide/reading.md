@@ -56,6 +56,9 @@ echo picture.width, " x ", picture.height
 `decodeJpeg` takes the same options as `readJpeg`, but no `maxBytes`. For bytes you do
 not trust, pass the limits above and cap the length while you receive them.
 
+When the pixels of a picture do not fit in memory, or you want them in parts,
+[read it a few rows at a time](large-pictures.md).
+
 ## Read into a BGR or BGRA buffer
 
 Set `output: joBgr` for blue, green, red byte order or `output: joBgra` for
