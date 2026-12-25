@@ -1,7 +1,8 @@
-## `upsampling` scales component planes to full-width rows. Imports `decoderstate`.
+## `upsampling` scales component planes to full-width rows. Imports
+## `decoderstate` and `layout`.
 
 from std/bitops import fastLog2
-import ./decoderstate
+import ./[decoderstate, layout]
 
 {.push raises: [].}
 
@@ -12,14 +13,19 @@ const
   KindH1V2* = 3 ## triangle filter, 2:1 down
   KindRepeat* = 4 ## replication through a map
 
-# The rows, with the compiler's checks on. `rowStart` is the one place where a row becomes
-# an offset in a plane; `sourceRows` serves the triangle kinds.
+# The rows, with the compiler's checks on. `sourceRows` picks rows of the picture and stops
+# at the picture's edge. `rowStart` then finds them in the plane, which may hold only some
+# of the picture's rows; `holds` says whether it does.
 
 func fits(c: Comp, size: int): bool {.inline.} =
-  ## Whether a plane of `size` samples holds the full component, including padding.
-  ## A quotient, because the product of a hostile geometry could overflow.
-  c.side in 1 .. c.stride and c.resident.samples <= size div c.stride and
-    c.cw in 1 .. c.stride and c.ch in 1 .. c.resident.samples
+  ## Whether a plane of `size` samples has all the slots of the component, padding
+  ## included. A quotient, because the product of a hostile geometry could overflow.
+  c.side in 1 .. c.stride and c.resident.samples.count <= size div c.stride and
+    c.cw in 1 .. c.stride and c.ch >= 1
+
+func holds(c: Comp, row: int): bool {.inline.} =
+  ## Whether the plane holds row `row` of the component now.
+  c.resident.samples.holds(row)
 
 func sourceRows(c: Comp, y: int, halved: bool): tuple[near, far: int] {.inline.} =
   ## The rows of the component that output row `y` (0 or more) is made of. With `halved`
@@ -40,8 +46,8 @@ func sourceRows(c: Comp, y: int, halved: bool): tuple[near, far: int] {.inline.}
     result = (near, near)
 
 func rowStart(c: Comp, row: int): int {.inline.} =
-  ## Where row `row` of the component starts in its plane.
-  row * c.stride
+  ## Where row `row` of the component starts in its plane, if the plane holds it.
+  c.resident.samples.slot(row) * c.stride
 
 func h1v2Bias(y: int): int {.inline.} =
   ## What `KindH1V2` adds before it divides by 4: 1 and 2 on alternate rows, as libjpeg does,
@@ -117,46 +123,52 @@ proc upsampleRow*(
 ): bool =
   ## Row `y` at output width into `dst`: `w` samples, or `2 * c.cw` for the kinds that
   ## double the width. `mcuH` is the height of a whole MCU in output pixels. Returns
-  ## false when nothing was written (the caller then clears the row).
+  ## false when nothing was written (the caller then clears the row), as for a row made of
+  ## one that the plane does not hold.
   ## Everything the kernels index is tested here first, in a way that cannot overflow. The
   ## kinds that double the width are for components at least 3 samples wide (the caller
   ## chooses), as in libjpeg.
   if not c.fits(plane.len) or y < 0 or w < 1 or w > dst.len:
     return false
-  # With row < resident.samples and n <= stride, the view ends no later than
-  # (row + 1) * stride <= resident.samples * stride <= plane.len.
-  template samples(row, n: int): untyped =
-    plane.toOpenArray(c.rowStart(row), c.rowStart(row) + n - 1)
+  # A slot is below samples.count. With n <= stride the view ends no later than
+  # (slot + 1) * stride <= samples.count * stride <= plane.len.
+  template samples(start, n: int): untyped =
+    plane.toOpenArray(start, start + n - 1)
 
   case kind
   of KindCopy:
-    result = y < c.resident.samples and w <= c.stride
+    result = c.holds(y) and w <= c.stride
     if result:
-      copyRow(samples(y, w), dst)
+      copyRow(samples(c.rowStart(y), w), dst)
   of KindH2V1:
-    result = c.cw >= 3 and 2 * c.cw <= dst.len
+    let (row, _) = c.sourceRows(y, halved = false)
+    result = c.cw >= 3 and 2 * c.cw <= dst.len and c.holds(row)
     if result:
-      let (row, _) = c.sourceRows(y, halved = false)
-      h2v1Row(samples(row, c.cw), dst)
+      h2v1Row(samples(c.rowStart(row), c.cw), dst)
   of KindH2V2:
-    result = c.cw >= 3 and 2 * c.cw <= dst.len
+    let (near, far) = c.sourceRows(y, halved = true)
+    result = c.cw >= 3 and 2 * c.cw <= dst.len and c.holds(near) and c.holds(far)
     if result:
-      let (near, far) = c.sourceRows(y, halved = true)
-      h2v2Row(samples(near, c.cw), samples(far, c.cw), dst)
+      h2v2Row(samples(c.rowStart(near), c.cw), samples(c.rowStart(far), c.cw), dst)
   of KindH1V2:
-    result = w <= c.stride
+    let (near, far) = c.sourceRows(y, halved = true)
+    result = w <= c.stride and c.holds(near) and c.holds(far)
     if result:
-      let (near, far) = c.sourceRows(y, halved = true)
-      h1v2Row(samples(near, w), samples(far, w), dst, uint16(h1v2Bias(y)))
+      h1v2Row(
+        samples(c.rowStart(near), w),
+        samples(c.rowStart(far), w),
+        dst,
+        uint16(h1v2Bias(y)),
+      )
   else:
     let row =
       if mcuH >= 1:
         min((y * c.v * c.side) div mcuH, c.ch - 1)
       else:
         -1
-    result = xmap.len >= w and row >= 0
+    result = xmap.len >= w and c.holds(row)
     if result:
-      repeatRow(samples(row, c.stride), xmap.toOpenArray(0, w - 1), dst)
+      repeatRow(samples(c.rowStart(row), c.stride), xmap.toOpenArray(0, w - 1), dst)
 
 proc upsampleGuarded*(
     c: Comp,
@@ -172,19 +184,28 @@ proc upsampleGuarded*(
   ## shown. Plain checked code: such pictures are rare.
   if not c.fits(plane.len) or y < 0 or
       dst.len < (if kind == KindH1V2: c.cw else: 2 * c.cw) or
-      blocks.len < c.gridW * c.resident.blocks:
+      blocks.len < c.gridW * c.resident.blocks.count:
+    return false
+  let rows = c.sourceRows(y, halved = kind != KindH2V1)
+  if not c.holds(rows.near) or not c.holds(rows.far):
     return false
   result = true
-  let (near, far) = c.sourceRows(y, halved = kind != KindH2V1)
   # The transform side is a power of two. Compute the shift once per row.
   let shift = fastLog2(c.side)
-  template ok(x, row: int): bool =
-    x >= 0 and x < c.cw and blocks[(row shr shift) * c.gridW + (x shr shift)] != missing
 
-  template at(x, row: int): int =
-    int(plane[c.rowStart(row) + x])
+  # Where the samples of a row start in the plane, and the states of its blocks in theirs.
+  func starts(row: int): tuple[samples, states: int] =
+    (c.rowStart(row), c.resident.blocks.slot(row shr shift) * c.gridW)
 
-  template atOr(x, row, own: int): int =
+  let near = starts(rows.near)
+  let far = starts(rows.far)
+  template ok(x: int, row: tuple[samples, states: int]): bool =
+    x >= 0 and x < c.cw and blocks[row.states + (x shr shift)] != missing
+
+  template at(x: int, row: tuple[samples, states: int]): int =
+    int(plane[row.samples + x])
+
+  template atOr(x: int, row: tuple[samples, states: int], own: int): int =
     (if ok(x, row): at(x, row) else: own)
 
   case kind

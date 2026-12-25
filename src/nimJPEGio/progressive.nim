@@ -1,9 +1,13 @@
 ## `progressive` validates scan scripts, assembles coefficient planes, and transforms
 ## the completed blocks. Imports `bitreader`, `blocks`, `decoderstate`, `idct`,
-## `reducedidct`, `scanheader`, `tables`, and `types`.
+## `layout`, `reducedidct`, `scanheader`, `tables`, and `types`.
 
 import std/importutils
-import ./[bitreader, blocks, decoderstate, idct, reducedidct, scanheader, tables, types]
+import
+  ./[
+    bitreader, blocks, decoderstate, idct, layout, reducedidct, scanheader, tables,
+    types,
+  ]
 
 {.push raises: [].}
 
@@ -12,6 +16,7 @@ privateAccess(JpegTables)
 
 type ProgressiveScan = object
   sel: ScanSelectors
+  row: ScanRow ## the row of the MCU that is decoded now
   ss, se, ah, al: int
 
 proc progressiveComplete*(d: JpegDecoder): bool =
@@ -96,7 +101,8 @@ proc decodeAcBand(
 
 proc storeIndex(d: JpegDecoder, ci, x, y: int): int {.inline.} =
   ## Where the coefficients of block `x`, `y` of component `ci` begin, or -1 when the
-  ## store does not hold them.
+  ## store does not hold them. That store has every block of the picture, so its rows are
+  ## the picture's and not slots.
   let gridW = d.comps[ci].gridW
   result = (y * gridW + x) * 64
   if x >= gridW or y >= d.comps[ci].gridH or result < 0 or result + 64 > d.coefs[ci].len:
@@ -115,7 +121,7 @@ proc decodeDcMcu(
   var si = 0
   while si < scan.sel.ns and result:
     let ci = scan.sel.sc[si]
-    let at = mcuBlocks(d, scan.sel, si, m)
+    let at = mcuBlocks(d, scan.sel, scan.row, si, m)
     for y in at.y ..< at.y + at.h:
       for x in at.x ..< at.x + at.w:
         if result:
@@ -141,8 +147,7 @@ proc decodeAcMcu(
 ): bool {.inline.} =
   ## Decodes the band of the one block that MCU `m` of an AC scan is.
   let ci = scan.sel.sc[0]
-  let at = mcuBlocks(d, scan.sel, 0, m)
-  let base = storeIndex(d, ci, at.x, at.y)
+  let base = storeIndex(d, ci, m - scan.row.first, scan.row.y[0])
   result = base >= 0
   if result:
     let table = scan.sel.acSel[0]
@@ -178,12 +183,12 @@ proc decodeMcu(
       decodeAcMcu(d, data, scan, m, r, eobrun)
   if r.overrun or not decoded:
     noteFault(r)
-  elif isDc and scan.ah == 0:
-    markMcu(d, scan.sel, m, good) # a block counts once its DC is known
+  elif isDc and scan.ah == 0 and scan.row.held:
+    markMcu(d, scan.sel, scan.row, m, good) # a block counts once its DC is known
   result = r.fault # none before this MCU: the scan leaves an interval at its first fault
 
 proc decodeProgressiveScan(
-    d: var JpegDecoder, data: openArray[byte], scan: ProgressiveScan
+    d: var JpegDecoder, data: openArray[byte], scan: var ProgressiveScan
 ): JpegStatus =
   ## Decodes the scan's MCUs into the coefficient store. After damage it goes on at the
   ## next restart marker; the result is the first fault.
@@ -197,6 +202,8 @@ proc decodeProgressiveScan(
   var due = interval # the first MCU of the next interval
   result = jsOk
   while m < total:
+    if m >= scan.row.stop:
+      scan.row = scanRow(d, scan.sel, m)
     let status = decodeMcu(d, data, scan, m, r, pred, eobrun)
     if status == jsOk:
       inc m
@@ -257,19 +264,23 @@ when not defined(jpegChecked):
 
 proc finishProgressive*(d: var JpegDecoder) =
   ## The inverse transform of every block whose DC is known, from the coefficient
-  ## store and the quantisation tables as the component's first scan used them.
+  ## store and the quantisation tables as the component's first scan used them, in the
+  ## rows that the planes hold.
   var coef: array[64, int32]
   for ci in 0 ..< d.ncomp:
     let c = d.comps[ci]
-    if d.pquantSet[ci] and c.gridW * c.gridH <= d.states[ci].len:
-      for by in 0 ..< min(c.bh, c.gridH):
+    let rows = c.resident.blocks
+    if d.pquantSet[ci] and c.gridW * rows.count <= d.states[ci].len:
+      for by in rows.first ..< min(c.bh, rows.first + rows.count):
+        let slot = rows.slot(by)
+        let states = slot * c.gridW
+        let samples = slot * c.side * c.stride
         for bx in 0 ..< min(c.bw, c.gridW):
-          let index = by * c.gridW + bx
-          let base = index * 64
-          if d.states[ci][index] != missing and base + 64 <= d.coefs[ci].len:
+          let base = (by * c.gridW + bx) * 64
+          if d.states[ci][states + bx] != missing and base + 64 <= d.coefs[ci].len:
             let acZero =
               dequantBlock(d.coefs[ci].toOpenArray(base, base + 63), d.pquant[ci], coef)
-            let offset = (by * c.stride + bx) * c.side
+            let offset = samples + bx * c.side
             if c.side == 8:
               idct(coef, d.planes[ci], offset, c.stride, acZero)
             else:

@@ -22,7 +22,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   output size and pixel density helpers. Imports `decoderstate`, `layout`, `markers`, `output`,
   `progressive`, `segmentwalk`, `sequential`, and `types`.
 - `layout` computes scaled plane geometry, resident buffer sizes and reduced-decode
-  limits without allocating. Imports `types`.
+  limits without allocating. Its `RowBand` says which rows of the picture a store holds and
+  in which slot each lies (see "Rows and slots"). Imports `types`.
 - `tables` holds the shared T.81 Annex K Huffman specifications, builds Huffman
   tables and reads quantisation tables. It builds the four standard decode tables
   at compile time. Imports `types`.
@@ -121,21 +122,25 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `blocks` reads sequential and progressive coefficients from the entropy stream. Imports `bitreader`, `tables`, and `types`.
 - `scanheader` reads the component and table selectors of a scan header, counts the scan's
   MCUs, and gives and marks the blocks each component has in an MCU, for interleaved and
-  single-component scans. Imports `decoderstate` and `types`.
+  single-component scans. It works out once for each row of MCUs where the store holds it.
+  Imports `decoderstate`, `layout` and `types`.
 - `sequential` validates and decodes sequential scans. The loop over a scan's MCUs works
-  on a cursor: it can stop before any MCU and go on from there with the same result.
+  on a cursor: it can stop before any MCU and go on from there with the same result. It
+  also stops before a row that the store does not hold.
   `runScan` runs it to the end of the scan in one go. The module fills missing Huffman
   slots 0 and 1 from the standard tables in the current image's decoder tables.
   Later DHT definitions replace those entries. Imports `bitreader`, `blocks`,
   `decoderstate`, `idct`, `reducedidct`, `scanheader`, `tables`, and `types`.
 - `progressive` validates scan scripts, assembles coefficient planes, and transforms the completed
-  blocks. Imports `bitreader`, `blocks`, `decoderstate`, `idct`, `reducedidct`,
+  blocks. Imports `bitreader`, `blocks`, `decoderstate`, `idct`, `layout`, `reducedidct`,
   `scanheader`, `tables`, and `types`.
-- `upsampling` scales component planes to rows at the selected output width. Imports `decoderstate`.
+- `upsampling` scales component planes to rows at the selected output width. It refuses a
+  row made of one that the plane does not hold. Imports `decoderstate` and `layout`.
 - `colour` converts rows between colour models. It has no decoder imports.
-- `output` finds the state of each MCU (good, a guess or missing), then upsamples, converts,
-  packs, and fills the missing ones in each output row at its destination offset. Imports `colour`,
-  `decoderstate`, `types`, and `upsampling`.
+- `output` goes down the picture by MCU rows. It finds the state of each MCU of a row (good,
+  a guess or missing), then upsamples, converts and packs the picture rows that are ready,
+  each at its destination offset, and fills the missing MCUs in them. Imports `colour`,
+  `decoderstate`, `layout`, `types`, and `upsampling`.
 
 Reader and writer modules can import their own layer, shared modules and the
 standard library. The shared modules are `types`, `tables`, `dctconsts`,
@@ -147,13 +152,27 @@ standard library.
 The frame header gives the source MCU grid for all scales. At a reduced scale,
 `layout` checks the sample, source-block and progressive coefficient-store limits
 for both the header peek and the decode. Scan traversal and validity use source
-block coordinates. Component geometry describes the full picture. Resident row
-counts size the sample planes and the states of blocks and MCUs. The
-decoder holds all MCU rows starting at row zero. Each inverse transform writes at its component's output block
+block coordinates. Each inverse transform writes at its component's output block
 side. At reduced scales, the sample limit bounds plane size because each plane fits
 within the output dimensions plus up to 15 samples of MCU padding on each axis. Components sampled at half the maximum on both axes use twice the reduced side,
 so their rows copy directly. Output rows and the filled areas of missing MCUs use
 the selected scale. Progressive scans retain all 64 coefficients per padded block.
+
+## Rows and slots
+
+Component geometry (`ch`, `bh`, `mcusY`) describes the full picture. The resident rows of
+a component size its sample plane and block states, and the MCU rows held size the states
+of MCUs. A store is a ring of K MCU rows: row b of the picture lies in slot b mod K, and
+so do its block rows and sample rows in the bands of each component. `holds` and `slot` of
+`RowBand` are the only place with this rule. The decoder holds all MCU rows, so every row
+lies in the slot of its own number. The coefficients of a progressive picture are always
+stored for the whole picture and have no slots.
+
+`takeMcuRow` gives a row its slot and resets its block states. A row that is not held is
+not decoded, judged, transformed or written, and an output row made of one is refused.
+Smooth enlarging picks neighbours up to the edge of the picture before it looks for their
+slots. The last picture row of an MCU row then needs the next MCU row, so `output` writes
+it only when that row has been judged.
 
 ## Layers and import rules
 
@@ -200,6 +219,9 @@ beside them. `-d:jpegChecked` turns the checks back on.
   the samples of a stream in which the fault is written as what libjpeg takes it for.
 - `tests/tjpegscancursor.nim` checks that a sequential scan decoded in pieces gives what
   it gives in one go, for sound and damaged streams.
+- `tests/tjpegrowslot.nim` checks that a store of a few MCU rows, filled and written band by
+  band, gives the bytes and counts of the whole picture for many samplings, sound and
+  damaged, and that rows it does not hold are refused.
 - `tests/tjpegprogresync.nim` checks the same as `tjpegresync` for progressive scans, and that the scans
   behind a damaged one are used in both kinds of picture.
 - `tests/tjpegreadprogressive.nim` checks progressive scans.

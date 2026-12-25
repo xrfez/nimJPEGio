@@ -46,18 +46,21 @@ proc decodeMcu(
     d: var JpegDecoder,
     data: openArray[byte],
     scan: SequentialScan,
+    row: ScanRow,
     m: int,
     r: var BitReader,
     pred: var array[4, int64],
     coef: var array[64, int32],
 ): BlockState {.inline.} =
-  ## Decodes MCU `m` into the component planes and marks its blocks, unless the data ends
-  ## inside it: then it is missing. Behind a bad code everything up to the next restart
-  ## marker is a guess. The reader has the fault. `coef` is all zeros before and after.
+  ## Decodes MCU `m` of `row`, which the store holds, into the component planes and marks
+  ## its blocks. If the data ends inside it, the blocks stay missing, as they were, though
+  ## the planes may hold samples of them. Behind a bad code everything up to the next
+  ## restart marker is a guess. The reader has the fault. `coef` is all zeros before and
+  ## after.
   for si in 0 ..< scan.sel.ns:
     let ci = scan.sel.sc[si]
-    let at = mcuBlocks(d, scan.sel, si, m)
-    for y in at.y ..< at.y + at.h:
+    let at = mcuBlocks(d, scan.sel, row, si, m)
+    for y in row.slot[si] ..< row.slot[si] + at.h:
       for x in at.x ..< at.x + at.w:
         let k = readCoefBlock(
           r,
@@ -80,7 +83,7 @@ proc decodeMcu(
     result = missing
   else:
     result = if r.fault == jsOk: good else: guess
-    markMcu(d, scan.sel, m, result) # only once the whole MCU decoded
+    markMcu(d, scan.sel, row, m, result) # only once the whole MCU decoded
 
 proc startScan(d: var JpegDecoder, scan: SequentialScan): ScanCursor =
   ## Marks the accepted scan's components as sent and stands before its first MCU.
@@ -102,7 +105,8 @@ proc decodeUntil(
     d: var JpegDecoder, data: openArray[byte], cursor: var ScanCursor, limit: int
 ): bool =
   ## Decodes the scan's MCUs before `limit` into the component planes and returns whether
-  ## the scan has ended. `data` is the same in every call for one cursor.
+  ## the scan has ended. `data` is the same in every call for one cursor. It stops too
+  ## before a row of MCUs that the store does not hold.
   ##
   ## It goes on after a bad code, and where the data of an interval ends too soon at the
   ## next restart marker. That can lie past `limit`: the cursor then stays there, and a
@@ -110,13 +114,19 @@ proc decodeUntil(
   let stop = min(limit, cursor.total)
   if cursor.m < stop:
     let count = (cursor.total + cursor.interval - 1) div cursor.interval
-    # The loop works on copies, which the compiler can keep in registers.
+    # The loop works on copies: 0.5% fewer instructions than through `cursor`. Only `m` can
+    # stay in a register, because the block reader takes the address of the others.
     var r = cursor.r
     var pred = cursor.pred
     var m = cursor.m
+    var row = scanRow(d, cursor.scan.sel, m)
     var coef: array[64, int32]
     while m < stop:
-      if decodeMcu(d, data, cursor.scan, m, r, pred, coef) == missing:
+      if m >= row.stop: # by one, or by an interval that was lost
+        row = scanRow(d, cursor.scan.sel, m)
+      if not row.held:
+        break # its slot holds the samples of another row
+      if decodeMcu(d, data, cursor.scan, row, m, r, pred, coef) == missing:
         m = cursor.due # the rest of the interval is lost
       else:
         inc m

@@ -64,7 +64,7 @@ proc checkFullSize(name: string) =
     doAssert (p.stride, p.rows, p.side) == (c.stride, c.gridH * c.side, 8),
       "fixture padding: " & name
     doAssert (p.gridW, p.gridH) == (c.gridW, c.gridH), "fixture block grid: " & name
-    doAssert (c.resident.samples, c.resident.blocks) == (p.rows, p.gridH),
+    doAssert (c.resident.samples.count, c.resident.blocks.count) == (p.rows, p.gridH),
       "fixture resident rows: " & name
     let blocks = p.gridW * p.gridH
     doAssert decoder.states[i].len == blocks and
@@ -165,9 +165,9 @@ func checkResidentRows(hmax, vmax, h, v: int, scale: JpegScale) =
         p = plan.planes[i]
         blocks = held * info.vSamp[i]
         columns = mcusX * int64(info.hSamp[i])
-        rows = residentRows(held, info.vSamp[i], p.side)
-      doAssert rows.blocks == blocks, "resident block rows"
-      doAssert rows.samples == blocks * p.side, "resident sample rows"
+        rows = residentRows(RowBand(count: held), info.vSamp[i], p.side)
+      doAssert rows.blocks.count == blocks, "resident block rows"
+      doAssert rows.samples.count == blocks * p.side, "resident sample rows"
       doAssert rows.flagCount(p.gridW) == int64(blocks) * columns,
         "resident block flag count"
       doAssert rows.sampleCount(p.stride) == int64(blocks * p.side * p.side) * columns,

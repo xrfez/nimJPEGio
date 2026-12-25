@@ -16,8 +16,14 @@ type
     width*, height*: int ## Visible samples.
     stride*, rows*: int ## Padded samples.
 
-  PlaneRows* = object ## Resident rows of one component.
-    samples*, blocks*: int ## Rows of samples and rows of block states.
+  RowBand* = object
+    ## The rows `first ..< first + count` of a picture, held in a store of `count` rows.
+    ## The store is a ring, so a band can move down the picture without moving its rows.
+    first*, count*: int
+
+  PlaneRows* = object
+    ## Resident rows of one component. Both bands hold the same whole MCU rows.
+    samples*, blocks*: RowBand ## Rows of samples and rows of block states.
 
   FramePlan* = object ## Geometry and buffer sizes, valid when status is jsOk.
     status*: JpegStatus
@@ -26,19 +32,33 @@ type
     mcusX*, mcusY*: int ## Source MCU grid.
     planes*: array[4, PlanePlan]
 
-func residentRows*(mcuRows, v, side: int): PlaneRows {.inline.} =
-  ## Sizes a contiguous band for a component with vertical sampling factor `v`
-  ## and transform side `side`. The arguments come from validated frame geometry.
-  let blocks = mcuRows * v
-  PlaneRows(samples: blocks * side, blocks: blocks)
+func holds*(band: RowBand, row: int): bool {.inline.} =
+  ## Whether the store holds `row` now. If not, its slot belongs to another row.
+  row >= band.first and row - band.first < band.count
+
+func slot*(band: RowBand, row: int): int {.inline.} =
+  ## The place in the store of row `row` of the picture, which the band holds. Relies on
+  ## `row >= 0` and a band that is not empty; the slot is then always inside the store.
+  ## In the bands of `PlaneRows` the rows of one MCU row have slots one after the other.
+  row mod band.count
+
+func times(band: RowBand, n: int): RowBand {.inline.} =
+  ## The band in rows of which `n` make one of its own.
+  RowBand(first: band.first * n, count: band.count * n)
+
+func residentRows*(mcuRows: RowBand, v, side: int): PlaneRows {.inline.} =
+  ## The rows that a band of MCU rows holds of a component with vertical sampling factor
+  ## `v` and transform side `side`. The arguments come from validated frame geometry.
+  let blocks = mcuRows.times(v)
+  PlaneRows(samples: blocks.times(side), blocks: blocks)
 
 func sampleCount*(rows: PlaneRows, stride: int): int64 {.inline.} =
   ## Sample bytes in the band, including horizontal padding.
-  int64(rows.samples) * int64(stride)
+  int64(rows.samples.count) * int64(stride)
 
 func flagCount*(rows: PlaneRows, gridW: int): int64 {.inline.} =
   ## Block states in the band, padding included, of one byte each.
-  int64(rows.blocks) * int64(gridW)
+  int64(rows.blocks.count) * int64(gridW)
 
 func divisor*(scale: JpegScale): int {.inline.} =
   ## Divisor of an output axis at this scale.
@@ -137,7 +157,7 @@ func planFrame(
       let p = planeLayout(info, i, hmax, vmax, mcusX, mcusY, baseSide)
       result.planes[i] = p
       sourceBlocks += int64(p.gridW) * int64(p.gridH)
-      let held = residentRows(int(mcusY), info.vSamp[i], p.side)
+      let held = residentRows(RowBand(count: int(mcusY)), info.vSamp[i], p.side)
       planeBytes += held.sampleCount(p.stride)
       blockFlags += held.flagCount(p.gridW)
     let

@@ -1,12 +1,19 @@
 ## `output` writes rows to the caller's buffer and fills the MCUs that are missing.
-## Imports `colour`, `decoderstate`, `types`, and `upsampling`.
+## Imports `colour`, `decoderstate`, `layout`, `types`, and `upsampling`.
 
 import std/importutils
-import ./[colour, decoderstate, types, upsampling]
+import ./[colour, decoderstate, layout, types, upsampling]
 
 {.push raises: [].}
 
 privateAccess(JpegDecoder)
+
+type RowPlan = object ## How the rows of the components become picture rows.
+  kinds: array[4, int] ## one of upsampling's kinds for each component
+  reachesOver: bool
+    ## a component is enlarged up and down with the triangle filter: the first and the last
+    ## picture row of an MCU row then take samples from the MCU row beside it
+  chans, stride: int ## bytes of a pixel, and from one row to the next
 
 # The row interleavers. Each is its own proc over `openArray` rows and a `var openArray`
 # output, with the checks off (the caller `pack` has tested every length): a loop that
@@ -124,42 +131,52 @@ proc markMcuRow(
     mcus: var openArray[BlockState],
 ) =
   ## Gives each MCU of one row the worst state among its blocks, in every component.
+  var starts: array[4, int] # of the row's blocks in each component's states
+  for i, c in comps:
+    starts[i] = c.resident.blocks.slot(mcuRow * c.v) * c.gridW
   for mx in 0 ..< mcus.len:
     var state = good
     for i, c in comps:
       for by in 0 ..< c.v:
         for bx in 0 ..< c.h:
-          state = min(state, blocks[i][(mcuRow * c.v + by) * c.gridW + mx * c.h + bx])
+          state = min(state, blocks[i][starts[i] + by * c.gridW + mx * c.h + bx])
     mcus[mx] = state
 
-proc markMcus(d: var JpegDecoder, anyMissing: var bool): int =
-  ## Finds the state of every MCU and whether one is missing. Returns how many are good.
-  # Interpolation can need flags from neighbouring MCU rows.
-  d.mcuStates.setLen(d.mcusX * d.heldMcuRows)
-  d.rowValid.setLen(d.heldMcuRows)
+func mcusOf(d: JpegDecoder, mcuRow: int): Slice[int] {.inline.} =
+  ## The places in `mcuStates` of the MCUs of a row that the store holds.
+  let first = d.mcuRows.slot(mcuRow) * d.mcusX
+  first .. first + d.mcusX - 1
+
+proc judgeMcuRow(d: var JpegDecoder, mcuRow: int): int =
+  ## Finds the state of every MCU of a row, once its last scan is decoded, and returns how
+  ## many are good. Before that no picture row that `mcuRow` has a part in can be written.
+  ## A row that the store does not hold has none.
   result = 0
-  anyMissing = false
-  for my in 0 ..< d.heldMcuRows:
-    let first = my * d.mcusX
+  if d.mcuRows.holds(mcuRow):
+    let mcus = d.mcusOf(mcuRow)
     markMcuRow(
       d.comps.toOpenArray(0, d.ncomp - 1),
       d.states,
-      my,
-      d.mcuStates.toOpenArray(first, first + d.mcusX - 1),
+      mcuRow,
+      d.mcuStates.toOpenArray(mcus.a, mcus.b),
     )
-    d.rowValid[my] = true
-    for mx in first ..< first + d.mcusX:
-      case d.mcuStates[mx]
+    var valid = true
+    for i in mcus:
+      case d.mcuStates[i]
       of missing:
-        d.rowValid[my] = false
+        valid = false
       of guess:
         discard
       of good:
         inc result
-    anyMissing = anyMissing or not d.rowValid[my]
+    d.rowValid[d.mcuRows.slot(mcuRow)] = valid
 
-proc prepareRows(d: var JpegDecoder): array[4, int] =
-  ## Compare samples per MCU with output pixels per MCU before edge rounding.
+proc prepareRows(d: var JpegDecoder): RowPlan =
+  ## Sizes the buffers of the output for the MCU rows held, and chooses how each component
+  ## is enlarged and where the rows go.
+  d.mcuStates.setLen(d.mcusX * d.mcuRows.count)
+  d.rowValid.setLen(d.mcuRows.count)
+  # Compare samples per MCU with output pixels per MCU before edge rounding.
   # libjpeg drops the triangle filter when a block becomes one sample, so do the same.
   let fancy = d.opts.fancy and d.opts.scale != jscEighth
   for i in 0 ..< d.ncomp:
@@ -168,34 +185,43 @@ proc prepareRows(d: var JpegDecoder): array[4, int] =
     let sh = c.v * c.side
     d.rows[i].setLen(d.outW + c.side)
     if sw == d.mcuW and sh == d.mcuH:
-      result[i] = KindCopy
+      result.kinds[i] = KindCopy
     elif fancy and d.mcuW == 2 * sw and d.mcuH == sh and c.cw > 2:
-      result[i] = KindH2V1
+      result.kinds[i] = KindH2V1
     elif fancy and d.mcuW == 2 * sw and d.mcuH == 2 * sh and c.cw > 2:
-      result[i] = KindH2V2
+      result.kinds[i] = KindH2V2
     elif fancy and d.mcuW == sw and d.mcuH == 2 * sh:
-      result[i] = KindH1V2
+      result.kinds[i] = KindH1V2
     else:
-      result[i] = KindRepeat
+      result.kinds[i] = KindRepeat
       d.xmaps[i].setLen(d.outW)
       for x in 0 ..< d.outW:
         d.xmaps[i][x] = int32(min((x * sw) div d.mcuW, c.cw - 1))
+  result.reachesOver = KindH2V2 in result.kinds or KindH1V2 in result.kinds
+  result.chans = outputChannels(d.info, d.opts.output)
+  result.stride =
+    if d.opts.stride == 0:
+      d.outW * result.chans
+    else:
+      d.opts.stride
 
 proc emitRow(
     d: var JpegDecoder,
     kinds: array[4, int],
-    anyMissing: bool,
+    nearMissing: bool,
     y: int,
     dst: var openArray[byte],
     offset: int,
 ) =
+  ## Writes picture row `y` to `dst` at `offset`. `nearMissing` says whether an MCU is
+  ## missing in a row of MCUs that smooth enlarging takes samples of this row from.
   let w = d.outW
   let n = d.ncomp
   let model = d.model
   let output = d.opts.output
   for i in 0 ..< n:
     var wrote = false
-    if anyMissing and kinds[i] >= KindH2V1 and kinds[i] <= KindH1V2:
+    if nearMissing and kinds[i] >= KindH2V1 and kinds[i] <= KindH1V2:
       wrote =
         upsampleGuarded(d.comps[i], d.planes[i], d.states[i], y, kinds[i], d.rows[i])
     else:
@@ -238,34 +264,70 @@ proc fillMissingMcus(
             dst[offset + x * chans + j] =
               if alpha and j == 3: opts.fillAlpha else: opts.fill
 
-proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
-  ## Writes the picture at the selected scale and returns the number of good MCUs.
-  ## Relies on `dst` holding every row at the distance and in the order of the options.
-  let w = d.outW
-  let chans = outputChannels(d.info, d.opts.output)
-  let stride =
-    if d.opts.stride == 0:
-      w * chans
-    else:
-      d.opts.stride
-  var anyMissing: bool
-  result = markMcus(d, anyMissing)
-  let kinds = prepareRows(d)
-  for my in 0 ..< d.heldMcuRows:
-    let firstY = (d.firstMcuRow + my) * d.mcuH
-    let whole = d.rowValid[my]
-    for y in firstY ..< min(firstY + d.mcuH, d.outH):
+func readyRows(d: JpegDecoder, plan: RowPlan, judged: int): int =
+  ## How many picture rows, from the top, can be written once the first `judged` MCU rows
+  ## are judged. The last one waits for the next MCU row if it takes samples from there.
+  result = min(judged * d.mcuH, d.outH)
+  if result in 1 ..< d.outH and plan.reachesOver:
+    dec result
+
+proc emitMcuRow(
+    d: var JpegDecoder,
+    plan: RowPlan,
+    mcuRow: int,
+    rows: Slice[int],
+    dst: var openArray[byte],
+) =
+  ## Writes the picture rows `rows`, which lie in MCU row `mcuRow` and are ready. Writes
+  ## nothing if the store does not hold that MCU row.
+  func missing(d: JpegDecoder, mcuRow: int): bool =
+    mcuRow in 0 ..< d.mcusY and not d.rowValid[d.mcuRows.slot(mcuRow)]
+
+  if d.mcuRows.holds(mcuRow):
+    let firstY = mcuRow * d.mcuH
+    # The rows beside this one count only for its first and last picture row. When one of
+    # those is ready, the row beside it is held and judged.
+    let here = d.missing(mcuRow)
+    let above = plan.reachesOver and d.missing(mcuRow - 1)
+    let below = plan.reachesOver and d.missing(mcuRow + 1)
+    for y in rows:
       # From the picture row alone, wherever its samples lie in the planes.
-      let offset = (if d.opts.bottomUp: d.outH - 1 - y else: y) * stride
-      emitRow(d, kinds, anyMissing, y, dst, offset)
-      if not whole:
-        let first = my * d.mcusX
+      let offset = (if d.opts.bottomUp: d.outH - 1 - y else: y) * plan.stride
+      let nearMissing =
+        here or (above and y == firstY) or (below and y == firstY + d.mcuH - 1)
+      emitRow(d, plan.kinds, nearMissing, y, dst, offset)
+      if here:
+        let mcus = d.mcusOf(mcuRow)
         fillMissingMcus(
-          d.mcuStates.toOpenArray(first, first + d.mcusX - 1),
+          d.mcuStates.toOpenArray(mcus.a, mcus.b),
           d.opts,
-          w,
+          d.outW,
           d.mcuW,
-          chans,
+          plan.chans,
           dst,
           offset,
         )
+
+proc emitRows(
+    d: var JpegDecoder, plan: RowPlan, first, stop: int, dst: var openArray[byte]
+) =
+  ## Writes the picture rows `first ..< stop`, which are ready.
+  var y = first
+  while y < stop:
+    let mcuRow = y div d.mcuH
+    let next = min((mcuRow + 1) * d.mcuH, stop)
+    emitMcuRow(d, plan, mcuRow, y .. next - 1, dst)
+    y = next
+
+proc emit*(d: var JpegDecoder, dst: var openArray[byte]): int =
+  ## Writes the picture at the selected scale and returns the number of good MCUs.
+  ## Relies on `dst` holding every row at the distance and in the order of the options,
+  ## and on the store holding every MCU row.
+  let plan = prepareRows(d)
+  var written = 0
+  result = 0
+  for mcuRow in 0 ..< d.mcusY:
+    result += judgeMcuRow(d, mcuRow)
+    let ready = d.readyRows(plan, mcuRow + 1)
+    emitRows(d, plan, written, ready, dst)
+    written = ready

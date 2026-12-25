@@ -117,7 +117,7 @@ proc start(data: openArray[byte], opts: JpegOptions): JpegDecoder =
   reset(result, JpegTables(), opts)
   result.pos = 2
   doAssert admitPicture(result, data, high(int)) == jsOk
-  allocatePicture(result)
+  allocatePicture(result, result.mcusY)
 
 proc checkPieces(
     data: openArray[byte], pieces: Pieces, opts: JpegOptions, note: string

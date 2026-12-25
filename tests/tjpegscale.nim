@@ -43,7 +43,11 @@ block fullSizeRows:
     Rows = 3
     Side = 8
   let c = Comp(
-    stride: Stride, resident: PlaneRows(samples: Rows), cw: Stride, ch: Rows, side: Side
+    stride: Stride,
+    resident: PlaneRows(samples: RowBand(count: Rows)),
+    cw: Stride,
+    ch: Rows,
+    side: Side,
   )
   let plane = toSeq(1'u8 .. byte(Stride * Rows))
   for y in [0, Rows - 1]:
@@ -72,7 +76,11 @@ block fullSizeRows:
   checkRefusal("short plane", plane = plane[0 ..< ^1])
   checkRefusal("width past the destination", dstLen = 8)
   let hostile = Comp(
-    stride: high(int), resident: PlaneRows(samples: 2), cw: Stride, ch: 2, side: Side
+    stride: high(int),
+    resident: PlaneRows(samples: RowBand(count: 2)),
+    cw: Stride,
+    ch: 2,
+    side: Side,
   )
   checkRefusal("oversized plane geometry", c = hostile)
 
@@ -86,7 +94,8 @@ block enlargedRowBounds:
     h: 1,
     v: 1,
     stride: Stride,
-    resident: PlaneRows(samples: Rows, blocks: Rows div Side),
+    resident:
+      PlaneRows(samples: RowBand(count: Rows), blocks: RowBand(count: Rows div Side)),
     cw: 12,
     ch: 12,
     side: Side,
@@ -144,7 +153,11 @@ block enlargedRowBounds:
   refused("no visible column", cw, 0)
   refused("visible columns past the stride", cw, Stride + 1)
   refused("no visible row", ch, 0)
-  refused("visible rows past the plane", ch, Rows + 1)
+  block:
+    var tall = c # a picture that goes on below the rows of its plane
+    tall.ch = Rows + 1
+    checkRow("last row in the plane", KindH2V1, accepted = true, c = tall, y = Rows - 1)
+    checkRow("row below the plane", KindH2V1, accepted = false, c = tall, y = Rows)
   for side in [-8, 0, high(int)]:
     for kind in [KindCopy, KindRepeat]:
       var bad = c
