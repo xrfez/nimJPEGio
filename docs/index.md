@@ -6,6 +6,7 @@
 | Read a file, decode bytes or handle uploads and damaged JPEGs | [Read a JPEG](guide/reading.md) |
 | Make a preview without the full-size picture | [Decode a thumbnail](guide/thumbnails.md) |
 | Read a picture whose pixels do not fit in memory, a few rows at a time | [Read a large picture](guide/large-pictures.md) |
+| Read into a window surface, or write a Windows bitmap (padded or bottom-up rows) | [Read into a surface](guide/reading.md#read-into-a-surface) and [Write a Windows bitmap](guide/writing.md#write-a-windows-bitmap) |
 | Write a file or encode to memory, and choose quality, subsampling or progressive output | [Write a JPEG](guide/writing.md) |
 | Strip private tags, replace a profile, read resolution or turn pixels upright | [JPEG metadata](guide/metadata.md) |
 | Store and read tiles with one set of JPEG tables | [Share tables across tiles](guide/shared-tables.md) |

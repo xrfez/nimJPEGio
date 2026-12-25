@@ -20,7 +20,8 @@
   take a `JpegPicture` ignore it, as they do `stride`.
 - Read into a window surface or a bitmap without a copy: `JpegOptions.stride` sets the
   bytes from one row of your buffer to the next, and `bottomUp` puts the last row first.
-  The bytes between the rows are never written. `outputSize` counts the stride, a stride
+  With `nextRows`, `bottomUp` reverses the rows within each call, and the parts still come
+  from the top. The bytes between the rows are never written. `outputSize` counts the stride, a stride
   below the bytes of a row is `jsBadSize`, and calls that give a `JpegPicture` ignore
   both options.
 - Decoding takes far less memory beside the pixels: one or two rows of MCUs in place of the
