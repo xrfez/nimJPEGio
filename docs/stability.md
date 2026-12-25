@@ -47,5 +47,5 @@ requires "https://github.com/xrfez/nimJPEGio == 0.4.0"
 
 ## Tested builds
 
-The package requires Nim 2.4.2 or newer. CI tests Nim 2.4.2 with ORC on Linux,
+The package requires Nim 2.4.2 or newer. CI tests Nim 2.4.4 with ORC on Linux,
 Windows, and macOS. See the [CI configuration](../.github/workflows/ci.yml).
