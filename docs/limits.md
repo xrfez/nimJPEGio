@@ -89,6 +89,9 @@ After an `IOError` an old file is as it was, and an absent one is still absent.
 - A target that the program may not write to, such as a read-only file, raises
   `IOError` on every platform. Root may write to a read-only file on Linux and macOS,
   so for root it is replaced.
+- On Windows a file that is a reparse point but neither a link nor a junction, such as a
+  deduplicated file, raises `IOError` and stays untouched. The calls that edit metadata do
+  the same.
 - Devices, pipes and paths that name open file descriptors are written directly.
   On POSIX this includes `/dev/stdout`, `/dev/stderr` and `/dev/fd/N`, and on
   Linux it also includes `/proc/self/fd/N` and `/proc/<pid>/fd/N`. Symbolic links
@@ -127,7 +130,7 @@ After an `IOError` an old file is as it was, and an absent one is still absent.
 | `jsRowState` | `nextRows` was called before `startRows` or after it refused the picture, with `data` of another length, or with a buffer that shares memory with `data`. Nothing was written or lost. | Check the status of `startRows`. Pass the same `data` to every call and a buffer of its own. A picture that was started can go on with the next call. |
 | `jsBadQuality` | `JpegEncodeOptions.quality` is 0, which options that were never set have (an element of a new array, or a function that never sets its result). Nothing was written. | Start the options with `JpegEncodeOptions()`, or set `quality` to 1 to 100. |
 
-The decoder does not return `jsAbsent` or `jsBadMetadata`. An
+The decoder does not return `jsAbsent`, `jsBadMetadata` or `jsBadQuality`. An
 exhaustive `case` on `JpegStatus` still needs branches for them.
 A refused progressive scan can still leave pixels from earlier scans.
 After the last scan of a complete picture, the decoder returns `jsOk` without
@@ -163,8 +166,8 @@ or is missing, and `status` is the first fault.
   MCU, but the scans that refine a lost block can give it wrong detail.
 
 Set `fillGuesses` if a guess must never be shown as part of the picture; `status` and
-`mcus` are the same with and without it. With `joRgba` or `joBgra`, alpha tells the good
-MCUs from the rest only when `fillAlpha` is not 255.
+`mcus` are the same with and without it. With it, in `joRgba` or `joBgra`, good MCUs have
+alpha 255 and all others `fillAlpha`: that tells them apart unless `fillAlpha` is 255 too.
 Without `fillGuesses`, guesses have alpha 255 too, and only the count tells that there are
 some. Without alpha there is only the fill value, which decoded samples can equal.
 

@@ -218,8 +218,9 @@ proc writeEoi*(dst: var seq[byte]) =
 proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
   ## Appends a tables-only stream with baseline quantisation tables and, for
   ## `jhStandard`, Annex K Huffman tables. Returns `jsBadQuality` for quality 0,
-  ## `jsBadColour` for an incompatible stored model or `jsBadMetadata` for disallowed metadata options. Valid
-  ## metadata is used only in image streams. On failure `dst` is unchanged.
+  ## `jsBadColour` for an incompatible stored model or `jsBadMetadata` for disallowed
+  ## metadata options. Valid metadata is used only in image streams. On failure `dst`
+  ## is unchanged.
   let colour = storedColour(opts)
   if opts.qualityStatus != jsOk:
     result = jsBadQuality

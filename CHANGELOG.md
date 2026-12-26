@@ -17,7 +17,8 @@
 
 ### Reading and writing
 
-- `writeJpeg` replaces ordinary files by renaming a completed JPEG. Devices, pipes
+- A failed write or a killed program no longer destroys the old file: `writeJpeg`
+  writes the new JPEG beside the target and renames it over the target. Devices, pipes
   and paths that name open descriptors such as redirected `/dev/stdout` are
   written directly. See [writing files](docs/limits.md#writing-files).
 - `JpegOptions.fillGuesses`, off by default, leaves out the guesses that a damaged
