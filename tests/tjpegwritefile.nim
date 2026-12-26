@@ -8,7 +8,10 @@
 ## - a read-only file: skipping the write open before replacement ("expected
 ##   IOError"), ignoring its error ("wrong reason"), leaving it open ("file stayed open").
 ## - a Windows file whose access list denies writing: ignoring that it cannot be opened
-##   ("expected IOError").
+##   ("expected IOError"), and on real Windows, where Wine's skip does not apply, a file
+##   that opens for writing ("a file whose access list denies writing opened").
+## - a missing folder on Windows: dropping the ERROR_PATH_NOT_FOUND exception in
+##   `openSpecial` (the message then says "cannot write", not "cannot replace").
 ## - pipes: renaming over them, for a link to one too, a second opening of a Windows
 ##   pipe, taking a part of the bytes or none for all, leaving the pipe open, a path
 ##   cut at its NUL.
@@ -24,7 +27,7 @@ import std/[algorithm, assertions, os, sequtils, strutils, tempfiles]
 when defined(posix):
   import std/[osproc, posix]
 elif defined(windows):
-  import std/[osproc, winlean]
+  import std/[dynlib, osproc, winlean]
 import nimJPEGio
 
 const Rgb = [12'u8, 34, 56, 78, 90, 123]
@@ -171,6 +174,11 @@ when defined(posix):
     quit 0
 
 when defined(windows):
+  proc underWine(): bool =
+    ## Wine exports its version from ntdll, which Windows does not.
+    let ntdll = loadLib("ntdll.dll")
+    result = ntdll != nil and ntdll.symAddr("wine_get_version") != nil
+
   proc icacls(args: varargs[string]) =
     ## Changes the access list of a file.
     let (output, code) = execCmdEx(quoteShellCommand(@["icacls"] & @args))
@@ -307,8 +315,10 @@ block fileOutcomes:
     checkRefusal(dir, [12'u8], 2, JpegEncodeOptions(), jsBufferSize)
     checkRefusal(dir, Rgb, 2, JpegEncodeOptions(colour: jcYcck), jsBadColour)
 
-    doAssertRaises IOError:
-      discard writeJpeg(dir / "absent" / "file.jpg", Rgb, 2, 1)
+    # The message's verb says where the failure came from: a missing folder is
+    # the replacement's failure, not a failed open of the path.
+    let absent = failure(dir / "absent" / "file.jpg", fromPixels)
+    doAssert "cannot replace JPEG file" in absent, "missing folder: " & absent
     doAssertRaises IOError:
       discard writeJpeg(dir, Rgb, 2, 1)
 
@@ -485,7 +495,9 @@ for source in Source:
           var file: File = nil
           if file.open(target, fmReadWriteExisting):
             file.close()
-            echo "skipped: a file whose access list denies writing opens for writing here"
+            doAssert underWine(),
+              "a file whose access list denies writing opened for writing"
+            echo "skipped under Wine: a file whose access list denies writing opens"
           else:
             discard failure(target, source)
             doAssert readFile(target) == Old, "file that denies writing changed"
