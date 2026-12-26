@@ -145,8 +145,8 @@ or is missing, and `status` is the first fault.
   MCU, but the scans that refine a lost block can give it wrong detail.
 
 Set `fillGuesses` if a guess must never be shown as part of the picture; `status` and
-`mcus` are the same with and without it. With `joRgba` or `joBgra` you can then tell the
-good MCUs by their alpha: they have 255 and all others `fillAlpha`, 0 by default.
+`mcus` are the same with and without it. With `joRgba` or `joBgra`, alpha tells the good
+MCUs from the rest only when `fillAlpha` is not 255.
 Without `fillGuesses`, guesses have alpha 255 too, and only the count tells that there are
 some. Without alpha there is only the fill value, which decoded samples can equal.
 

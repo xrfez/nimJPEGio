@@ -69,9 +69,8 @@ func outputHeight*(info: JpegInfo, scale: JpegScale): int {.inline.} =
 func outputSize*(info: JpegInfo, opts: JpegOptions): int {.inline.} =
   ## Bytes a buffer for the output at `opts.scale` must hold, or zero for an
   ## invalid, impossible or unrepresentable size, or a stride below the bytes of a row.
-  ## With `opts.stride` that is one stride for each row but the last, and the bytes of
-  ## the last row. Use `peekJpeg`
-  ## with `opts` to check decode limits.
+  ## With `opts.stride` that is one stride for each row but the last, and the bytes
+  ## of the last row. Use `peekJpeg` with `opts` to check decode limits.
   bufferBytes(
     info.outputWidth(opts.scale),
     info.outputHeight(opts.scale),

@@ -89,7 +89,8 @@ pixels, a gradient with noise at quality 85, whose file is 2.3 MiB, sequential o
 `stride` sets the distance between the rows within your buffer, as for
 [`decodeJpeg`](reading.md#read-into-a-surface). It is set in the options that `startRows`
 gets, before the first call, so call `peekJpeg` first and size the rows from
-`outputWidth(info, opts.scale)`. `outputChannels(info, opts.output)` gives the bytes of a pixel, 3 for `joBgr`;
+`outputWidth(info, opts.scale)`. `outputChannels(info, opts.output)` gives the bytes of a pixel,
+3 for `joBgr`;
 the example above writes `* 3` for that. With `bottomUp` the rows of one call lie in
 reverse order: the first of them in the picture comes last. For a file whose rows start at
 the bottom, such as most BMP files, write the parts from the end of the file to its

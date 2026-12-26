@@ -7,6 +7,7 @@
 ## BGRA path (seen only since every output is drawn: the draw is `high(JpegOutput)`).
 ## Checking JpegDecoder in place of Huff failed at compile time.
 ## Without two components in the pool: "no picture of two components".
+## Seen to fail: filtering `fourComps` to three components: "few joCmyk pictures written".
 ## Ending each prefix at size instead of size - 1 failed with an IndexDefect.
 ## Seen to fail: the draw of `JpegOutput` put back to the first five values (`joBgr` and
 ## `joBgra` never decoded to pixels), by the output check at the end.
@@ -201,7 +202,7 @@ proc main*() =
     exercise(stream)
   var dec: JpegDecoder
   var rows: JpegRows
-  var good, partial, refused, ofTwo, byRows = 0
+  var good, partial, refused, ofTwo, byRows, cmykWritten = 0
   var outputs: set[JpegOutput]
   var padded, turned = 0
   for i in 0 ..< Count:
@@ -266,11 +267,13 @@ proc main*() =
       outputs.incl opts.output
       padded += ord(opts.stride != 0)
       turned += ord(opts.bottomUp)
+      cmykWritten += ord(opts.output == joCmyk)
   doAssert good > Count div 10 and partial > Count div 20 and refused > Count div 20,
     "mix: " & $good & " ok, " & $partial & " partial, " & $refused & " refused"
   doAssert padded > Count div 10, "few pictures with a stride: " & $padded
   doAssert turned > Count div 10, "few pictures from the bottom: " & $turned
   doAssert byRows > Count div 10, "few pictures by rows: " & $byRows
+  doAssert cmykWritten > 20, "few joCmyk pictures written: " & $cmykWritten
   doAssert ofTwo > 0, "no picture of two components"
   for output in JpegOutput:
     doAssert output in outputs, "no decode wrote pixels as " & $output
