@@ -68,7 +68,7 @@ A picture that decodes only in part (`jsDamaged`, `jsTruncated`, or a scan refus
 
 A sequential scan goes on after a bad code, as libjpeg does. The MCUs from there to the next restart marker, or to the end of the scan, are guesses: they show what the data then decodes to, often the picture in wrong colours or out of place. An MCU that the data does not reach, or in which it ends, is missing: every colour sample of it is `opts.fill`, and its alpha in RGBA or BGRA is `opts.fillAlpha`. A progressive scan stops at a bad code, and MCUs whose DC it was to give are missing from there on. Both go on at the next restart marker, so missing MCUs can lie anywhere. The scans behind a damaged one are read too, up to a header that is refused.
 
-Nothing in the result tells the good MCUs from the guesses. There is only the count. Both have alpha 255 in RGBA and BGRA, and their samples can equal the fill. Good means decoded without a fault. Damage that still makes valid codes gives wrong samples, and a damaged or missing restart marker can put good data in the wrong place: both count as good. Data left over at the end of a scan or a restart interval is not reported. In a sequential picture the components of a good MCU at full size are exact. So is its chroma, except samples whose upsampling filter reaches another MCU: they take in the samples of a guess, and repeat the edge beside a missing one. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the damage or a cut falls inside keeps what earlier scans gave it, but later scans that refine it can give it wrong detail. `result.written` is 0 when no picture was started.
+With `opts.fillGuesses` a guess is filled like a missing MCU, so in RGBA and BGRA an alpha other than 255 in `opts.fillAlpha` tells the good MCUs from the rest. Without it nothing in the result tells the good MCUs from the guesses: there is only the count, and both have alpha 255. Samples of either can equal the fill. Good means decoded without a fault. Damage that still makes valid codes gives wrong samples, and a damaged or missing restart marker can put good data in the wrong place: both count as good. Data left over at the end of a scan or a restart interval is not reported. In a sequential picture the components of a good MCU at full size are exact. So is its chroma, except samples whose upsampling filter reaches another MCU: they take in the samples of a guess, and repeat the edge beside a missing one. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the damage or a cut falls inside keeps what earlier scans gave it, but later scans that refine it can give it wrong detail. `result.written` is 0 when no picture was started.
 
 The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. It needs tightly packed rows from the top, so not a buffer read with `stride` or `bottomUp`. `data` and `dst` may overlap. The result is the same, but the decode then needs working memory for the whole picture. That they share memory is seen by its address alone: do not pass two mappings of the same pages of a file. Otherwise a sequential picture whose first scan holds every component needs working memory for one or two rows of MCUs only. For a picture whose pixels do not fit in memory, use `startRows` and `nextRows`. `dec` retains its workspace between calls and allocates when a decode needs more capacity, for example for a wider picture, for one of several scans or for progressive coefficients, even when the picture size is unchanged.
 
@@ -753,8 +753,10 @@ JpegOptions {.requiresInit.} = object
                                   ## lower this and `maxScans` to limit entropy work, and use `peekJpeg`
                                   ## with the same options to check the reduced limits.
   fill*: byte = 0 ## the value of every colour sample of a missing MCU, one that was not decoded to
-                  ## its end; an MCU that a sequential scan decodes behind a bad code is shown
-  fillAlpha*: byte = 0       ## the alpha of a missing MCU in RGBA or BGRA (0: transparent); a guess has 255
+                  ## its end; an MCU that a sequential scan decodes behind a bad code is a guess, which
+                  ## is shown unless `fillGuesses` is set
+  fillAlpha*: byte = 0 ## the alpha of a missing MCU in RGBA or BGRA (0: transparent); a guess that is
+                       ## shown has 255
   inverted*: JpegInverted = jiAuto ## whether four-component samples are stored inverted
   fancy*: bool = true ## triangle upsampling where it applies; false: replication. At `jscEighth`
                       ## subsampled chroma is replicated either way, as libjpeg does.
@@ -765,6 +767,10 @@ JpegOptions {.requiresInit.} = object
                    ## `JpegPicture` ignore this.
   bottomUp*: bool = false ## The first row of the caller's buffer is the bottom row of the picture. Calls
                           ## that give a `JpegPicture` ignore this.
+  fillGuesses*: bool = false ## Treats every MCU that would be a guess as missing: it holds `fill`, and
+                             ## `fillAlpha` in RGBA or BGRA, and smooth enlarging takes no samples from its
+                             ## guessed blocks. `status` and `mcus` are the same either way. A progressive
+                             ## picture has no guesses.
 ```
 
 Decode settings and limits. Start with `JpegOptions()`, including when assigning `result`.

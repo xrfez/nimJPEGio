@@ -143,8 +143,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   row made of one that the plane does not hold. Imports `decoderstate` and `layout`.
 - `colour` converts rows between colour models. It has no decoder imports.
 - `output` works on one MCU row at a time. It finds the state of each MCU of a row (good,
-  a guess or missing), then upsamples, converts and packs the picture rows that are ready,
-  each at its destination offset, and fills the missing MCUs in them. Imports `colour`,
+  a guess, a guess left out, or missing), then upsamples, converts and packs the picture rows
+  that are ready, each at its destination offset, and fills the MCUs that are missing or left
+  out. Imports `colour`,
   `decoderstate`, `layout`, `types`, and `upsampling`.
 
 Reader and writer modules can import their own layer, shared modules and the

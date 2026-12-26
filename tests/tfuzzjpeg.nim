@@ -232,6 +232,7 @@ proc main*() =
         else:
           1 shl 22,
       bottomUp: r.next(2) == 0,
+      fillGuesses: r.next(2) == 0,
     )
     opts.stride = drawStride(data, opts, r.next(1 shl 16))
     if i mod 8 == 0:

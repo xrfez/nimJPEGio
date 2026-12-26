@@ -156,6 +156,12 @@ proc probe*(
   if opts.scale != jscFull and shortBy == 0 and
       decoded.status notin {jsBadSize, jsBufferSize}:
     checkAgainstFull(decoded, data, tables, opts)
+  if opts.fillGuesses:
+    var shown = opts
+    shown.fillGuesses = false
+    let other = decodeGuarded(dec, data, tables, shown, size).result
+    doAssert other.status == decoded.status and other.mcus == decoded.mcus,
+      "fillGuesses changes the status or the count"
   result = (decoded.status, decoded.written)
 
 proc probeRows*(
@@ -191,6 +197,7 @@ func optionsOf(hash: uint32): JpegOptions =
     maxSourceBlocks:
       [8, 256, JpegOptions().maxSourceBlocks, 1 shl 22][(hash shr 11) and 3],
     bottomUp: (hash and (1'u32 shl 13)) != 0,
+    fillGuesses: (hash and (1'u32 shl 31)) != 0,
   )
 
 proc exercise*(data: openArray[byte]) {.raises: [].} =

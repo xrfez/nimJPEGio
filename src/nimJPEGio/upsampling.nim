@@ -201,7 +201,7 @@ proc upsampleGuarded*(
   let near = starts(rows.near)
   let far = starts(rows.far)
   template ok(x: int, row: tuple[samples, states: int]): bool =
-    x >= 0 and x < c.cw and blocks[row.states + (x shr shift)] != missing
+    x >= 0 and x < c.cw and blocks[row.states + (x shr shift)] >= guess
 
   template at(x: int, row: tuple[samples, states: int]): int =
     int(plane[row.samples + x])

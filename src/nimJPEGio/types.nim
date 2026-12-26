@@ -155,9 +155,11 @@ type
       ## with the same options to check the reduced limits.
     fill*: byte = 0
       ## the value of every colour sample of a missing MCU, one that was not decoded to
-      ## its end; an MCU that a sequential scan decodes behind a bad code is shown
+      ## its end; an MCU that a sequential scan decodes behind a bad code is a guess, which
+      ## is shown unless `fillGuesses` is set
     fillAlpha*: byte = 0
-      ## the alpha of a missing MCU in RGBA or BGRA (0: transparent); a guess has 255
+      ## the alpha of a missing MCU in RGBA or BGRA (0: transparent); a guess that is
+      ## shown has 255
     inverted*: JpegInverted = jiAuto
       ## whether four-component samples are stored inverted
     fancy*: bool = true
@@ -173,6 +175,11 @@ type
     bottomUp*: bool = false
       ## The first row of the caller's buffer is the bottom row of the picture. Calls
       ## that give a `JpegPicture` ignore this.
+    fillGuesses*: bool = false
+      ## Treats every MCU that would be a guess as missing: it holds `fill`, and
+      ## `fillAlpha` in RGBA or BGRA, and smooth enlarging takes no samples from its
+      ## guessed blocks. `status` and `mcus` are the same either way. A progressive
+      ## picture has no guesses.
 
   JpegExifState* = enum ## State of the first EXIF header before the first scan.
     jeNone ## No EXIF segment before the first scan.
