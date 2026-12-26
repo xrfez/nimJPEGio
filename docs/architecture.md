@@ -60,16 +60,18 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   and ICC chunks from the headers first. The calls for files read with `readJpegBytes`,
   run the same edit in memory and pass the result to `atomicfile`. Imports `atomicfile`,
   `exif`, `files`, `metadata`, `segmentbuild`, `segmentwalk`, `tables` and `types`.
-- `atomicfile` replaces a file by writing a sibling and renaming it over the target. It
-  follows symbolic links to the file they lead to, keeps an existing target's permissions,
-  removes the sibling on failure and turns every `OSError` into an `IOError` with the path.
+- `atomicfile` replaces a file by writing a sibling and renaming it over the target. For
+  `writefile` it writes directly to devices, pipes and paths that name open descriptors.
+  It follows symbolic links, refuses a file that the program may not write to, keeps an
+  existing target's permissions, removes the sibling on failure and turns every
+  `OSError` into an `IOError` with the path.
 - `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
 - `files` reads a path in growing chunks with a byte limit and an EOF probe. It provides
   `readJpeg`, which passes the resulting bytes to `picture`. Imports `picture` and `types`.
 - `picture` turns bytes into a `JpegPicture` with pixels of its own, and peeks at a
   string. Imports `decoder`, `decoderstate` and `types`.
-- `writefile` provides `writeJpeg` for pixels or a `JpegPicture`, which encodes in memory before opening a file
-  for unbuffered output. Imports `encodeoptions`, `encoder` and `types`.
+- `writefile` provides `writeJpeg` for pixels or a `JpegPicture`, which encodes in memory and
+  passes the result to `atomicfile`. Imports `atomicfile`, `encodeoptions`, `encoder` and `types`.
 - `huffcode` builds canonical codes indexed by symbol and optimal specifications
   from symbol counts. It uses the Annex K specifications from `tables`.
 - `bitwriter` buffers entropy bits and stores four bytes together when none needs stuffing.
@@ -150,7 +152,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 
 Reader and writer modules can import their own layer, shared modules and the
 standard library. The shared modules are `types`, `tables`, `dctconsts`,
-`segmentwalk`, `segmentbuild` and `orient`. They can import each other and the
+`segmentwalk`, `segmentbuild`, `orient` and `atomicfile`. They can import each other and the
 standard library.
 
 ## Reduced decoding
@@ -215,11 +217,15 @@ it and sizes new pixels when the decoder reaches its output buffer check. In `fi
 decoding begins. File reads can block the calling thread.
 
 `writeJpeg` calls `encodeJpeg` before opening the file. An encoding refusal
-returns its status without touching the path. After a successful encode, the
-writer opens the destination for replacement. It checks the unbuffered write
-count and closes the file even if the write fails. File errors raise `IOError`
-and a failed write can leave partial output. File writes can block the calling
-thread.
+returns its status without touching the path. After a successful encode,
+`writeOrReplace` in `atomicfile` opens devices and pipes directly. It also opens the
+original path directly when a path or a link names an open file descriptor. An ordinary
+file that the program may not write to is refused. Writable ordinary paths and new files
+go to `writeAtomically`, which writes a sibling and
+renames it, so a failed write leaves the old file as it was. The calls that edit
+metadata use `writeAtomically` alone, which replaces a device or pipe, and on Linux
+and macOS a read-only file. File errors raise `IOError`. File writes can block the
+calling thread.
 
 ## Threads and data ownership
 The library starts no thread and holds no global mutable state. A `JpegDecoder` owns its
@@ -308,7 +314,10 @@ beside them. `-d:jpegChecked` turns the checks back on.
 - `tests/tjpegpicture.nim` checks `decodeJpeg` into a picture against `readJpeg` and the
   buffer call, and that each form of the calls compiles.
 - `tests/tjpegwritefile.nim` checks file output against `encodeJpeg`, replacement,
-  untouched paths on refusal, file errors and readback with `readJpeg`.
+  untouched paths on refusal, file errors and readback with `readJpeg`. It cuts writes with
+  a limit on the file size. It checks permissions, read-only files, a Windows access
+  list that denies writing, links, pipes, redirected descriptors and removal of
+  temporary files.
 - `tests/tjpegpicwrite.nim` checks writing a `JpegPicture` against the calls for a buffer,
   by reading it again, and what is refused.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,

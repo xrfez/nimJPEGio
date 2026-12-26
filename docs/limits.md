@@ -78,6 +78,24 @@ a power loss.
 - On Windows a target that another program holds open can raise `IOError`. It then
   stays as it was.
 
+## Writing files
+
+`writeJpeg` encodes in memory. A refusal gives a status and does not touch the path.
+For an ordinary path, the file is then written and renamed as in
+[editing files](#editing-files). The same rules apply to permissions, owner and access
+lists, links, a killed process and power loss. The target's folder must be writable.
+After an `IOError` an old file is as it was, and an absent one is still absent.
+
+- A target that the program may not write to, such as a read-only file, raises
+  `IOError` on every platform. Root may write to a read-only file on Linux and macOS,
+  so for root it is replaced.
+- Devices, pipes and paths that name open file descriptors are written directly.
+  On POSIX this includes `/dev/stdout`, `/dev/stderr` and `/dev/fd/N`, and on
+  Linux it also includes `/proc/self/fd/N` and `/proc/<pid>/fd/N`. Symbolic links
+  to these paths work too. When standard output is redirected to a file,
+  `writeJpeg("/dev/stdout", ...)` writes the JPEG into the file the caller still holds open.
+  A failed direct write can leave part of the JPEG in the open file.
+
 ## What a status means
 
 | Status | What happened | What to do |
