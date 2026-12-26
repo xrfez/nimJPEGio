@@ -7,6 +7,8 @@
 ##   kept, a link not followed.
 ## - a read-only file: skipping the write open before replacement ("expected
 ##   IOError"), ignoring its error ("wrong reason"), leaving it open ("file stayed open").
+## - a Windows file whose access list denies writing: ignoring that it cannot be opened
+##   ("expected IOError").
 ## - pipes: renaming over them, for a link to one too, a second opening of a Windows
 ##   pipe, taking a part of the bytes or none for all, leaving the pipe open, a path
 ##   cut at its NUL.
@@ -15,12 +17,14 @@
 ##   without truncation ("open descriptor received different bytes", "descriptor write left a file").
 ## - a descriptor-like name: treating an ordinary file named stdout as an open descriptor.
 ## No test here writes to a file in /dev: run as root, a broken library would rename over it.
+## The one exception is `redirectedOutput`. It writes to /dev/stdout, /dev/stderr and
+## /dev/fd/1, redirected to files in its own folder.
 
 import std/[algorithm, assertions, os, sequtils, strutils, tempfiles]
 when defined(posix):
   import std/[osproc, posix]
 elif defined(windows):
-  import std/winlean
+  import std/[osproc, winlean]
 import nimJPEGio
 
 const Rgb = [12'u8, 34, 56, 78, 90, 123]
@@ -165,6 +169,12 @@ when defined(posix):
   if paramCount() == 3 and paramStr(1) == LimitedWrite:
     writeLimited(paramStr(2), parseEnum[Source](paramStr(3)))
     quit 0
+
+when defined(windows):
+  proc icacls(args: varargs[string]) =
+    ## Changes the access list of a file.
+    let (output, code) = execCmdEx(quoteShellCommand(@["icacls"] & @args))
+    doAssert code == 0, "icacls failed: " & output
 
 when defined(linux):
   const DescriptorWrite = "descriptor-write"
@@ -465,6 +475,24 @@ for source in Source:
           removeFile(link)
 
     when defined(windows):
+      block deniedFile:
+        writeFile(target, Old)
+        let
+          user = getEnv("USERNAME")
+          before = entries(dir)
+        icacls(target, "/deny", user & ":(WD)")
+        try:
+          var file: File = nil
+          if file.open(target, fmReadWriteExisting):
+            file.close()
+            echo "skipped: a file whose access list denies writing opens for writing here"
+          else:
+            discard failure(target, source)
+            doAssert readFile(target) == Old, "file that denies writing changed"
+            doAssert entries(dir) == before, "file that denies writing left another"
+        finally:
+          icacls(target, "/remove:d", user)
+
       block pipe:
         let name = r"\\.\pipe\jpegwritefile-" & $getCurrentProcessId() & $source
         # One instance: a second opening would find no server.

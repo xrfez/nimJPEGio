@@ -124,7 +124,8 @@ when defined(windows):
 
   proc openSpecial(path: string): Option[FileHandle] =
     # The kind is asked of the handle that is then written to: a pipe counts every
-    # opening as a client. What cannot be opened is left to `writeAtomically`.
+    # opening as a client. Only an absent file is left to `writeAtomically`: a rename
+    # would also replace one whose access list denies writing.
     let handle = createFileW(
       newWideCString(path),
       GENERIC_WRITE,
@@ -135,11 +136,15 @@ when defined(windows):
       Handle(0),
     )
     result = none(FileHandle)
-    if handle != INVALID_HANDLE_VALUE:
-      if getFileType(handle) in [FILE_TYPE_CHAR, FILE_TYPE_PIPE]:
-        result = some(handle)
-      else:
-        closeChecked(handle)
+    if handle == INVALID_HANDLE_VALUE:
+      let err = osLastError()
+      if err != OSErrorCode(ERROR_FILE_NOT_FOUND) and
+          err != OSErrorCode(ERROR_PATH_NOT_FOUND):
+        raiseOSError(err, "opening the file")
+    elif getFileType(handle) in [FILE_TYPE_CHAR, FILE_TYPE_PIPE]:
+      result = some(handle)
+    else:
+      closeChecked(handle)
 
   proc publish(temp, dest: string) =
     if moveFileExW(

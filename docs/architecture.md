@@ -315,8 +315,9 @@ beside them. `-d:jpegChecked` turns the checks back on.
   buffer call, and that each form of the calls compiles.
 - `tests/tjpegwritefile.nim` checks file output against `encodeJpeg`, replacement,
   untouched paths on refusal, file errors and readback with `readJpeg`. It cuts writes with
-  a limit on the file size. It checks permissions, read-only files, links, pipes,
-  redirected descriptors and removal of temporary files.
+  a limit on the file size. It checks permissions, read-only files, a Windows access
+  list that denies writing, links, pipes, redirected descriptors and removal of
+  temporary files.
 - `tests/tjpegpicwrite.nim` checks writing a `JpegPicture` against the calls for a buffer,
   by reading it again, and what is refused.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
