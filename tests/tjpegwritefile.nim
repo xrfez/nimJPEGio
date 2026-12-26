@@ -11,6 +11,9 @@
 ##   pipe, taking a part of the bytes or none for all, leaving the pipe open, a path
 ##   cut at its NUL.
 ## - a directory: ignoring that it cannot be opened (another reason in the message).
+## - an open descriptor: sending its pathname to the ordinary file replacement or opening it
+##   without truncation ("open descriptor received different bytes", "descriptor write left a file").
+## - a descriptor-like name: treating an ordinary file named stdout as an open descriptor.
 ## No test here writes to a file in /dev: run as root, a broken library would rename over it.
 
 import std/[algorithm, assertions, os, sequtils, strutils, tempfiles]
@@ -162,6 +165,90 @@ when defined(posix):
   if paramCount() == 3 and paramStr(1) == LimitedWrite:
     writeLimited(paramStr(2), parseEnum[Source](paramStr(3)))
     quit 0
+
+when defined(linux):
+  const DescriptorWrite = "descriptor-write"
+
+  if paramCount() == 3 and paramStr(1) == DescriptorWrite:
+    let path =
+      paramStr(2).replace("/proc/PID/", "/proc/" & $getCurrentProcessId() & "/")
+    doAssert write(path, parseEnum[Source](paramStr(3))) == jsOk
+    quit 0
+
+  proc checkDescriptor(dir, path: string, fd: cint, source: Source, unlinked: bool) =
+    let
+      outputPath = dir / "redirected.jpg"
+      output = open(outputPath, fmReadWrite)
+    defer:
+      output.close()
+      removeFile(outputPath)
+    output.write(repeat(Old, 1024))
+    output.flushFile()
+    if unlinked:
+      removeFile(outputPath)
+    let before = entries(dir)
+    let saved = dup(fd)
+    doAssert saved >= 0
+    let child =
+      try:
+        doAssert dup2(cint(output.getFileHandle()), fd) == fd
+        startProcess(
+          getAppFilename(),
+          workingDir = dir,
+          args = [DescriptorWrite, path, $source],
+          options = {poParentStreams},
+        )
+      finally:
+        let restored = dup2(saved, fd)
+        let closed = posix.close(saved)
+        doAssert restored == fd and closed == 0
+    let code = child.waitForExit()
+    child.close()
+    doAssert code == 0, "descriptor writer exited with " & $code & " for " & path
+    doAssert entries(dir) == before, "descriptor write left a file for " & path
+    output.setFilePos(0)
+    doAssert output.readAll() == encoded(),
+      "open descriptor received different bytes for " & path
+
+  block redirectedOutput:
+    # Linux exposes the open files through procfs. Even a broken replacement
+    # from this test can only rename a file in the test directory.
+    let dir = createTempDir("jpegdescriptor", "")
+    try:
+      createSymlink("/dev/stdout", dir / "stdout.jpg")
+      createSymlink("/proc/self/fd", dir / "fds")
+      for source in Source:
+        for (path, fd) in [
+          ("/dev/stdout", STDOUT_FILENO),
+          ("/dev/stderr", STDERR_FILENO),
+          ("/dev/fd/1", STDOUT_FILENO),
+          ("/proc/self/fd/1", STDOUT_FILENO),
+          ("/proc/PID/fd/1", STDOUT_FILENO),
+          ("/proc/thread-self/fd/1", STDOUT_FILENO),
+          ("stdout.jpg", STDOUT_FILENO),
+          ("fds/1", STDOUT_FILENO),
+        ]:
+          for unlinked in [false, true]:
+            checkDescriptor(dir, path, cint(fd), source, unlinked)
+      doAssert expandSymlink(dir / "stdout.jpg") == "/dev/stdout"
+      doAssert expandSymlink(dir / "fds") == "/proc/self/fd"
+    finally:
+      removeDir(dir)
+
+  block ordinaryDescriptorNames:
+    let dir = createTempDir("jpegordinary", "")
+    try:
+      createDir(dir / "proc" / "123" / "fd")
+      for path in [dir / "stdout", dir / "proc" / "123" / "fd" / "1"]:
+        writeFile(path, Old)
+        let previous = open(path)
+        defer:
+          previous.close()
+        doAssert write(path, fromPixels) == jsOk
+        doAssert readFile(path) == encoded()
+        doAssert previous.readAll() == Old, "ordinary file was written directly"
+    finally:
+      removeDir(dir)
 
 proc checkBytes(path: string, pixels: openArray[byte], opts: JpegEncodeOptions) =
   var expected: seq[byte] = @[]

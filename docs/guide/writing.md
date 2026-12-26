@@ -107,7 +107,8 @@ or YCCK, decode with `output: joCmyk`. For a sample `v`, the ink amount is `255 
 `picture.inverted` is true and `v` otherwise. Passing the picture directly
 to the writer handles that input convention for you.
 
-Pixel rows with the wrong length or layout give a status. A file that cannot be
-written raises `IOError`, and an old file at that path stays as it was. See
+Pixel rows with the wrong length or layout give a status. File errors raise
+`IOError`. A failed replacement leaves the old file intact. A failed direct
+write to a device, pipe or open descriptor can leave a partial JPEG. See
 [what replacing a file keeps](../limits.md#writing-files) and
 [statuses and common mistakes](../limits.md#what-a-status-means).

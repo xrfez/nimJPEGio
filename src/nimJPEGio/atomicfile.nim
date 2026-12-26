@@ -1,5 +1,5 @@
-## Publishes a completed file by renaming a temporary sibling, or writes into a
-## device or pipe, which a rename would replace.
+## Publishes a completed file by renaming a temporary sibling. Writes directly
+## to devices, pipes and paths that name open descriptors.
 
 import std/[options, os, strutils, tempfiles]
 when defined(windows):
@@ -16,19 +16,62 @@ func sibling(path, name: string): string =
 proc freshSibling(path: string): string =
   result = sibling(path, genTempPath(".jpeg-", ".tmp", ".").extractFilename)
 
-proc destination(path: string): string =
-  result = path
+when not defined(windows):
+  func decimalName(name: string): bool =
+    name.len > 0 and name.allCharsInSet(Digits)
+
+  proc descriptorEntry(path: string): bool =
+    let
+      (dir, name) = path.splitPath
+      numbered = decimalName(name)
+    if numbered or name in ["stdin", "stdout", "stderr"]:
+      # Resolving the entry itself on Linux loses the descriptor in procfs.
+      let parent =
+        try:
+          expandFilename(if dir.len == 0: "." else: dir)
+        except OSError:
+          "" # The open or stat on the original path reports file errors.
+      if numbered:
+        result = parent == "/dev/fd"
+        when defined(linux):
+          let parts = parent.split('/')
+          case parts.len
+          of 4:
+            result = parts[1] == "proc" and decimalName(parts[2]) and parts[3] == "fd"
+          of 6:
+            # /proc/thread-self resolves through the calling thread's task directory.
+            result =
+              parts[1] == "proc" and decimalName(parts[2]) and parts[3] == "task" and
+              decimalName(parts[4]) and parts[5] == "fd"
+          else:
+            discard
+      else:
+        result = parent == "/dev"
+
+proc destination(
+    path: string, detectDescriptor: static bool
+): tuple[path: string, isDescriptor: bool] =
+  result.path = path
   var links = 0
-  while symlinkExists(result):
+  while true:
+    when detectDescriptor:
+      if descriptorEntry(result.path):
+        result.isDescriptor = true
+        break
+    if not symlinkExists(result.path):
+      break
     if links == 40:
       raise newException(OSError, "too many symbolic links")
-    let target = expandSymlink(result)
-    result =
+    let target = expandSymlink(result.path)
+    result.path =
       if target.isAbsolute:
         target
       else:
-        sibling(result, target)
+        sibling(result.path, target)
     inc links
+
+proc destination(path: string): string =
+  result = destination(path, false).path
 
 when defined(windows):
   type FileHandle = Handle
@@ -146,19 +189,26 @@ else:
     if posix.close(handle) != 0:
       raiseOSError(osLastError(), "closing the file")
 
+  proc openForWrite(path: string, flags: cint = 0): FileHandle =
+    result = posix.open(path.cstring, O_WRONLY or O_CLOEXEC or flags)
+    if result < 0:
+      raiseOSError(osLastError(), "opening the file")
+
   proc openSpecial(path: string): Option[FileHandle] =
-    # An ordinary file is opened too, and closed as it was: a rename asks only for
-    # the right to write to the folder, and a read-only file has to be refused.
-    let mode = existingMode(path)
     result = none(FileHandle)
-    if mode.isSome:
-      let handle = posix.open(path.cstring, O_WRONLY or O_CLOEXEC)
-      if handle < 0:
-        raiseOSError(osLastError(), "opening the file")
-      if S_ISREG(mode.get):
-        closeChecked(handle)
-      else:
-        result = some(handle)
+    if destination(path, true).isDescriptor:
+      # Opening the original path keeps the caller's file, even after unlink.
+      result = some(openForWrite(path, O_TRUNC))
+    else:
+      # A rename only needs permission to write to the folder. Probe an ordinary
+      # file without truncation to preserve the refusal of a read-only file.
+      let mode = existingMode(path)
+      if mode.isSome:
+        let handle = openForWrite(path)
+        if S_ISREG(mode.get):
+          closeChecked(handle)
+        else:
+          result = some(handle)
 
   proc setMode(handle: FileHandle, mode: Mode) =
     if fchmod(handle, mode and Mode(0o7777)) != 0:
@@ -177,7 +227,7 @@ proc writeAll(handle: FileHandle, data: openArray[byte]) =
     offset += size
 
 proc writeThrough(handle: FileHandle, data: openArray[byte]) =
-  # A pipe or a device may take a part of the bytes at a time.
+  # Direct writes can accept a part of the bytes at a time.
   var offset = 0
   while offset < data.len:
     let count = writeChunk(handle, addr data[offset], min(1 shl 20, data.len - offset))
@@ -227,8 +277,8 @@ proc writeAtomically*(path: string, data: openArray[byte]) {.raises: [IOError].}
     raise toIoError(e, "replace", path)
 
 proc writeOrReplace*(path: string, data: openArray[byte]) {.raises: [IOError].} =
-  ## Writes into an existing device or pipe. Creates or replaces any other file
-  ## with `writeAtomically`, but refuses one that the program may not write to.
+  ## Writes into an existing device, pipe or open descriptor. Creates or
+  ## replaces other files with `writeAtomically` if the program may write to them.
   checkPath(path)
   var special = none(FileHandle)
   try:
