@@ -270,7 +270,8 @@ echo waited
     "tquick": "echo 1\n",
     "treads": "doAssert stdin.readAll == \"\"\n",
     "tbroken": "echo undeclared\n",
-    "tcrash": "import std/posix\ndiscard posix.raise(SIGSEGV)\n",
+    # A signal that ends a program without a crash report: a desktop may show each one.
+    "tcrash": "import std/posix\ndiscard posix.raise(SIGUSR1)\n",
   }:
     writeFile(tests / name & ".nim", text)
   # Each says how many of them it has seen at once. It waits 8 s for a second one, then 2 s for
@@ -308,7 +309,7 @@ proc checkEnds(): Finish =
   result = proc() =
     let (o, code) = finish(s)
     doAssert "PASS   treads" in o, "a file that reads its input:\n" & o
-    doAssert code == 1 and "FAIL   tcrash (signal 11, log " in o,
+    doAssert code == 1 and "FAIL   tcrash (signal " & $SIGUSR1 & ", log " in o,
       "exit " & $code & ":\n" & o
 
 proc checkMemory(): Finish =
@@ -356,7 +357,7 @@ proc checkNohup(): Finish =
 
 proc checkWrapper() =
   ## The exit code of --exec is the program's own.
-  for (script, code) in {"exit 7": 7, "exit 255": 255, "kill -SEGV $$": 139}:
+  for (script, code) in {"exit 7": 7, "exit 255": 255, "kill -KILL $$": 137}:
     let s = start(
       fx / "exec", testerExe, ["--exec", fx / "exec" / "log", "/bin/sh", "-c", script]
     )
