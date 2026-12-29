@@ -24,7 +24,8 @@ else:
   quit describe(picture.status)
 ```
 
-These limits fit pictures of up to 26 megapixels read as RGB. A larger picture gives
+These limits fit grey and three-component pictures of up to 26,666,666 pixels read as RGB.
+A larger picture gives
 `jsTooLarge`, and so does a file over `maxBytes`. A CMYK file has four samples a
 pixel and reaches the limit at 20 megapixels. Choose values that fit your memory and
 the number of decodes running at once: see [limits for uploads](../limits.md#limits-for-uploads).

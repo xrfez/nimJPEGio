@@ -4,7 +4,7 @@
 
 const
   # An empty scan still costs work for every block of its component, so the default stays
-  # low; libjpeg's own script has 10 scans.
+  # low; libjpeg's own script has 10 scans for YCbCr pictures.
   MaxProgressiveScans* = 100
     ## The default limit on progressive scans. A scan beyond it returns `jsBadScan`.
     ## The writer uses 6 scans for grey, 10 for YCbCr, 14 for RGB and 18 for
@@ -297,10 +297,13 @@ const uploadLimits*: JpegOptions =
   ## Limits for programs that take files from strangers. To change another field, copy
   ## them: `var opts = uploadLimits`, then `opts.scale = jscEighth`.
   ##
-  ## At full size they admit 26 megapixels read as RGB, and 20 megapixels from a CMYK
-  ## or YCCK file or with four output channels. A reduced scale admits larger pictures,
-  ## while their source blocks fit: a program with a limit in megapixels compares
-  ## `peekJpeg`'s width times height with it.
+  ## At full size they admit grey and three-component pictures of up to 26,666,666 pixels
+  ## read as RGB, and 20,000,000 pixels from a CMYK or YCCK file or with four output
+  ## channels. A reduced scale admits larger pictures, while their source blocks fit: a
+  ## program with a limit in megapixels compares `peekJpeg`'s width times height with it.
+  ##
+  ## They do not limit the bytes of a file: `readJpeg` takes that as `maxBytes`, 256 MiB by
+  ## default, so pass a smaller one too.
   ##
   ## A progressive file of a few hundred bytes can still make `readJpeg` or `decodeJpeg`
   ## take about 330 MiB, the returned pixels included.
