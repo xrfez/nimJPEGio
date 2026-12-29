@@ -104,14 +104,17 @@ echo photo.len - shared.len, " bytes of metadata removed"
 Use `pixelsPerInch` for resolution in both axes. It uses JFIF first and
 EXIF if JFIF has no physical density. Zero means no physical density was
 found. `readJpeg` and `decodeJpeg` put the embedded profile in `picture.profile`
-when there are decoded pixels and a complete set of ICC chunks. `upright` keeps
-the profile. To read the profile without decoding pixels, use `readIccProfile`
-with an empty byte sequence.
+when there are decoded pixels and a complete set of ICC chunks with at least
+128 bytes. `upright` keeps the profile. To join the chunks without decoding
+pixels or checking the profile header, use `readIccProfile` with an empty byte sequence.
 
 `writeJpeg` and `encodeJpeg` carry `picture.profile` into the new file when
-the profile header matches the written colour space (grey, RGB or CMYK).
-ICC segments in `opts.segments` take precedence, and `sharedTables` omits the
-profile. Set `picture.profile = @[]` to omit the picture's profile.
+the profile header matches the written colour space (grey, RGB or CMYK) and
+there is room after the caller's segments. ICC segments in `opts.segments`
+take precedence, and `sharedTables` omits the profile. Set `picture.profile = @[]`
+to omit the picture's profile. A nonempty assigned profile shorter than 128
+bytes gives `jsBadMetadata`. A matching profile that needs more than 255 chunks
+gives `jsTooLarge`.
 
 ## Copy metadata to a new file
 

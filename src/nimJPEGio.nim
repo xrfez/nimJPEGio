@@ -40,8 +40,8 @@
 ## Set `opts.density` for grey and YCbCr JFIF density and build metadata directly
 ## in `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile` or
 ## `addComment`. The encoder writes those segments in order after JFIF or Adobe.
-## Picture writes carry a compatible `picture.profile` when `opts.segments`
-## supplies no ICC segment and `sharedTables` is off.
+## Picture writes carry a compatible `picture.profile` that fits the output when
+## `opts.segments` supplies no ICC segment and `sharedTables` is off.
 ## `copySegments` appends the metadata segments of another JPEG to
 ## `opts.segments`, and `setOrientation` sets the EXIF orientation there: 1 for
 ## pixels that were turned upright.
@@ -154,7 +154,8 @@
 ## `JpegOptions.stride` sets the bytes from one row to the next or `bottomUp` puts the
 ## bottom row first. The bytes between the rows are never written. A `JpegPicture`
 ## always has packed rows from the top. Its `profile` holds the reassembled ICC
-## profile when the file supplies a complete set of chunks and decoding yields pixels.
+## profile when decoding yields pixels and the file supplies a complete set of
+## chunks with at least 128 bytes.
 ## In a partly decoded picture the alpha of the filled MCUs is
 ## `JpegOptions.fillAlpha` (0, transparent, by default).
 ## For display, apply the EXIF orientation reported by `JpegInfo.orientation`.

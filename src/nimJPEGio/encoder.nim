@@ -27,6 +27,7 @@ type
     restart: uint16
     bgr, adobe, invert, bottomUp: bool
     density: JfifDensity
+    metadataRoom: int ## Bytes available for optional metadata after planning.
 
   ProgressiveScan = object
     first, last: int ## Inclusive indices of the components in scan order.
@@ -180,11 +181,10 @@ func planEncoding(
         else:
           # The block reserve covers stuffing and restarts. Built-in markers fit in 2 KiB.
           blocks * BlockReserve + 2048
+    let outputRoom = high(int) - prefix - opts.segments.len
     if stride < rowBytes:
       result = jsBadSize
-    # Subtract metadata from the remaining output capacity to avoid overflowing int.
-    elif workspace > high(int) - prefix or
-        output > high(int) - prefix - opts.segments.len:
+    elif workspace > high(int) - prefix or output > outputRoom:
       result = jsTooLarge
     elif not holdsPicture(available, rowBytes, stride, height, opts.stride == 0):
       result = jsBufferSize
@@ -212,6 +212,7 @@ func planEncoding(
           of jiNo: false
         ,
         bottomUp: opts.bottomUp,
+        metadataRoom: outputRoom - int(output),
       )
       result = jsOk
 
@@ -607,9 +608,8 @@ func profileMatches(profile: openArray[byte], layout: JpegLayout): bool =
   result = profile.toOpenArray(16, 19) == colourSpace.toOpenArrayByte(0, 3)
 
 proc addPictureProfile(
-    opts: var JpegEncodeOptions, profile: openArray[byte]
+    opts: var JpegEncodeOptions, profile: openArray[byte], metadataRoom: int
 ): JpegStatus =
-  const IccHeaderSize = 128
   result = jsOk
   if profile.len > 0 and not opts.sharedTables:
     var hasIcc: bool
@@ -618,10 +618,23 @@ proc addPictureProfile(
       if profile.len < IccHeaderSize:
         result = jsBadMetadata
       elif profileMatches(profile, opts.layout):
-        result = addIccProfile(opts.segments, profile)
+        result = addIccProfileWithin(opts.segments, profile, metadataRoom)
+
+proc planPicture(
+    picture: JpegPicture, prefix: int, opts: var JpegEncodeOptions, p: var EncodePlan
+): JpegStatus =
+  opts.stride = 0
+  opts.bottomUp = false
+  result = opts.qualityStatus
+  if result == jsOk:
+    result = pictureLayout(picture, opts.layout)
+  if result == jsOk:
+    result =
+      planEncoding(opts, picture.width, picture.height, picture.pixels.len, prefix, p)
+    if result == jsOk:
+      result = addPictureProfile(opts, picture.profile, p.metadataRoom)
 
 proc encodeJpeg*(
-    enc: var JpegEncoder,
     picture: JpegPicture,
     dst: var seq[byte],
     opts: JpegEncodeOptions = JpegEncodeOptions(),
@@ -638,9 +651,11 @@ proc encodeJpeg*(
   ## to explicitly copy metadata such as EXIF or XMP.
   ## `picture.profile` is written when it matches the grey, RGB or CMYK colour
   ## space of the written pixels. ICC segments in `opts.segments` take precedence.
+  ## If the profile would exceed output capacity, it is omitted.
   ## `sharedTables` omits the profile. To write without it, set `picture.profile = @[]`.
-  ## A profile shorter than its 128-byte header returns `jsBadMetadata`. A matching
-  ## profile too large for 255 chunks returns `jsTooLarge`.
+  ## A nonempty profile assigned to the picture returns `jsBadMetadata` if shorter
+  ## than its 128-byte header. A matching profile too large for 255 chunks returns
+  ## `jsTooLarge`.
   ## Writes single-component `joStored` pictures as grey and returns
   ## `jsBadColour` for two to four stored components. Decode colour input as
   ## RGB, RGBA, BGR, BGRA or CMYK to write it back.
@@ -650,33 +665,15 @@ proc encodeJpeg*(
   ## exactly width * height * channels bytes, and otherwise what the call for a
   ## buffer of pixels returns.
   var used = opts
-  used.stride = 0
-  used.bottomUp = false
-  result = used.qualityStatus
+  var p: EncodePlan
+  result = planPicture(picture, dst.len, used, p)
   if result == jsOk:
-    result = pictureLayout(picture, used.layout)
-  if result == jsOk:
-    result = addPictureProfile(used, picture.profile)
-  if result == jsOk:
-    var p: EncodePlan
-    result =
-      planEncoding(used, picture.width, picture.height, picture.pixels.len, dst.len, p)
-    if result == jsOk:
-      # Inverted samples need one flip more or less than ink amounts to be stored
-      # as `opts.inverted` asks. Only CMYK input reads `p.invert`.
-      if picture.inverted:
-        p.invert = not p.invert
-      enc.encodePlanned(picture.pixels, p, used, dst)
-
-proc encodeJpeg*(
-    picture: JpegPicture,
-    dst: var seq[byte],
-    opts: JpegEncodeOptions = JpegEncodeOptions(),
-): JpegStatus =
-  ## Appends a JPEG of a picture using a temporary workspace. The overload with
-  ## a `JpegEncoder` has the same profile, input and status rules.
-  var enc: JpegEncoder
-  result = encodeJpeg(enc, picture, dst, opts)
+    # Inverted samples need one flip more or less than ink amounts to be stored
+    # as `opts.inverted` asks. Only CMYK input reads `p.invert`.
+    if picture.inverted:
+      p.invert = not p.invert
+    var enc: JpegEncoder
+    enc.encodePlanned(picture.pixels, p, used, dst)
 
 proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
   ## Appends a tables-only stream for images encoded with `sharedTables`.

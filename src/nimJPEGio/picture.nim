@@ -16,7 +16,7 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
   ## not looked at.
   ## A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
   ## `profile` holds the ICC chunks joined by `readIccProfile` when there are
-  ## pixels and a complete profile.
+  ## pixels and the joined chunks contain at least the 128-byte ICC header.
   ## For `joCmyk`, `picture.inverted` records the ink convention resolved from
   ## `opts.inverted` and the source markers.
   ## The pixels take at most `opts.maxSamples` bytes, and the decode needs working
@@ -43,6 +43,8 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
     result.channels = outputChannels(decoded.info, opts.output)
     result.inverted = opts.output == joCmyk and dec.inverted
     discard readIccProfile(data, result.profile)
+    if result.profile.len < IccHeaderSize:
+      result.profile = @[]
 
 proc decodeJpeg*(data: string, opts = JpegOptions()): JpegPicture =
   ## Decodes the bytes held in a string, such as the result of `readFile`.

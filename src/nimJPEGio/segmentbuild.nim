@@ -59,25 +59,33 @@ proc addXmp*(segments: var seq[byte], packet: openArray[byte]): JpegStatus =
   result =
     segments.addIdentified(0xE1, "http://ns.adobe.com/xap/1.0/\0", packet, 65_502)
 
-proc addIccProfile*(segments: var seq[byte], profile: openArray[byte]): JpegStatus =
-  ## Appends an ICC profile as consecutive APP2 segments. Chunks hold at most
-  ## 65,519 profile bytes and are numbered from 1. Returns `jsBadMetadata` for
-  ## an empty profile and `jsTooLarge` above 255 chunks. Leaves `segments`
-  ## unchanged on failure. `profile` must not be a view of `segments`.
+proc addIccProfileWithin*(
+    segments: var seq[byte], profile: openArray[byte], maxBytes: int
+): JpegStatus =
+  ## A profile that needs more than `maxBytes` of APP2 segments is omitted with `jsOk`.
   if profile.len == 0:
     result = jsBadMetadata
   elif profile.len > MaxIccChunks * IccChunkSize:
     result = jsTooLarge
   else:
     let count = (profile.len - 1) div IccChunkSize + 1
-    var pos = 0
-    for number in 1 .. count:
-      let size = min(IccChunkSize, profile.len - pos)
-      segments.startSegment(0xE2, IccIdentifier, size + 2)
-      segments.add [byte(number), byte(count)]
-      segments.add profile.toOpenArray(pos, pos + size - 1)
-      pos += size
+    let segmentBytes = profile.len + count * (4 + IccIdentifier.len + 2)
+    if segmentBytes <= maxBytes:
+      var pos = 0
+      for number in 1 .. count:
+        let size = min(IccChunkSize, profile.len - pos)
+        segments.startSegment(0xE2, IccIdentifier, size + 2)
+        segments.add [byte(number), byte(count)]
+        segments.add profile.toOpenArray(pos, pos + size - 1)
+        pos += size
     result = jsOk
+
+proc addIccProfile*(segments: var seq[byte], profile: openArray[byte]): JpegStatus =
+  ## Appends an ICC profile as consecutive APP2 segments. Chunks hold at most
+  ## 65,519 profile bytes and are numbered from 1. Returns `jsBadMetadata` for
+  ## an empty profile and `jsTooLarge` above 255 chunks. Leaves `segments`
+  ## unchanged on failure. `profile` must not be a view of `segments`.
+  result = addIccProfileWithin(segments, profile, high(int))
 
 proc addComment*(segments: var seq[byte], text: openArray[byte]): JpegStatus =
   ## Appends one COM segment. Returns `jsTooLarge` above 65,533 bytes and

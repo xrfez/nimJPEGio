@@ -11,12 +11,41 @@
 ## The ICC checks failed when profile writes were omitted, a mismatched profile
 ## was written, the caller's ICC segments were followed by a second profile, or
 ## shared tables tried to carry ICC. They also failed when the header and size
-## refusals were bypassed or a multi-chunk profile was cut or skipped on reuse.
+## refusals were bypassed or a multi-chunk profile was cut or skipped on a second write.
+## Keeping a source profile shorter than its header failed the round trip.
+## Bypassing the ICC capacity check kept a profile that did not fit. Planning
+## ICC after a refused base plan hid the capacity refusal.
 
 import std/[assertions, os, sequtils, tempfiles]
 import nimJPEGio
+import nimJPEGio/bitwriter
+import nimJPEGio/encoder {.all.}
 
 const Data = currentSourcePath().parentDir / "data"
+
+block profileOutputCapacity:
+  let picture = readJpeg(Data / "meta" / "camera.jpg")
+  doAssert picture.ok and picture.profile.len > 128
+  var
+    plan: EncodePlan
+    opts = JpegEncodeOptions()
+    icc: seq[byte] = @[]
+  # Reserve the full output for the 24-by-16 source using a synthetic prefix.
+  let padding = newSeq[byte](65_533)
+  for i in 1 .. 4:
+    doAssert addComment(opts.segments, padding) == jsOk
+  doAssert addIccProfile(icc, picture.profile) == jsOk
+  let
+    callerSegments = opts.segments
+    prefix = high(int) - (12 * BlockReserve + 2048) - callerSegments.len
+  doAssert planPicture(picture, prefix + 1, opts, plan) == jsTooLarge,
+    "ICC planning hid the refusal of an already full output"
+  for room in [0, icc.len - 1]:
+    doAssert planPicture(picture, prefix - room, opts, plan) == jsOk,
+      "source ICC refused an otherwise writable picture"
+    doAssert opts.segments == callerSegments, "source ICC exceeded output capacity"
+  doAssert planPicture(picture, prefix - icc.len, opts, plan) == jsOk
+  doAssert opts.segments == callerSegments & icc, "source ICC fit the output exactly"
 
 proc inkPixels(picture: JpegPicture): seq[byte] =
   ## The samples as the call for a buffer takes them.
@@ -293,6 +322,49 @@ proc checkProfile(data, expected: openArray[byte], label: string) =
     label & " ICC status: " & $status
   doAssert profile == expected, label & " ICC bytes differ"
 
+block shortSourceProfile:
+  let dir = createTempDir("tjpegpicwrite", "")
+  defer:
+    removeDir(dir)
+  let
+    source = readFile(Data / "meta" / "camera.jpg")
+    inputPath = dir / "source.jpg"
+    outputPath = dir / "written.jpg"
+  for size in [0, 40, 127, 128]:
+    let label = $size & " source ICC bytes"
+    var body = @("ICC_PROFILE\0\x01\x01".toOpenArrayByte(0, 13))
+    body.setLen(body.len + size)
+    if size >= 128:
+      for i, c in "RGB ":
+        body[14 + 16 + i] = byte(c)
+    var segments, data, joined: seq[byte] = @[]
+    doAssert addSegment(segments, 0xE2, body) == jsOk, label
+    doAssert replaceMetadata(source.toOpenArrayByte(0, source.high), data, segments) ==
+      jsOk, label
+    let status = readIccProfile(data, joined)
+    doAssert status == (if size == 0: jsBadMetadata else: jsOk), label
+    doAssert joined.len == size, label
+    let expected =
+      if size >= 128:
+        joined
+      else:
+        @[]
+    writeFile(inputPath, data)
+    for (entry, picture) in [
+      ("bytes", decodeJpeg(data)),
+      ("string", decodeJpeg(readFile(inputPath))),
+      ("path", readJpeg(inputPath)),
+    ]:
+      let label = label & " via " & entry
+      doAssert picture.ok, label
+      var dst: seq[byte] = @[]
+      let encoded = encodeJpeg(picture, dst)
+      doAssert encoded == jsOk, label & " encode returned " & $encoded
+      doAssert picture.profile == expected, label & " retained the wrong ICC bytes"
+      checkProfile(dst, expected, label)
+      doAssert writeJpeg(outputPath, picture) == jsOk, label
+      doAssert readJpeg(outputPath).profile == expected, label & " after writing a file"
+
 block turnedProfile:
   let dir = createTempDir("tjpegpicwrite", "")
   defer:
@@ -303,7 +375,6 @@ block turnedProfile:
     icc = readFile(Data / "meta" / "camera.icc")
     profile = @(icc.toOpenArrayByte(0, icc.high))
     path = dir / "upright.jpg"
-  var enc: JpegEncoder
   for (label, picture) in [
     ("path", upright(readJpeg(source))),
     ("bytes", upright(decodeJpeg(data.toOpenArrayByte(0, data.high)))),
@@ -314,11 +385,6 @@ block turnedProfile:
     doAssert writeJpeg(path, picture) == jsOk, label
     let written = readFile(path)
     checkProfile(written.toOpenArrayByte(0, written.high), profile, label & " to file")
-    var reused: seq[byte] = @[]
-    doAssert encodeJpeg(enc, picture, reused) == jsOk, label
-    doAssert reused == dst, label & " with reusable encoder to bytes"
-    doAssert writeJpeg(enc, path, picture) == jsOk, label
-    doAssert readFile(path) == written, label & " with reusable encoder to file"
     let info = peekJpeg(dst).info
     doAssert info.width == 16 and info.height == 24 and info.orientation == 0
     doAssert info.exif == jeNone and not info.xmp
@@ -368,7 +434,6 @@ block profileColour:
 
 block profileOptions:
   var picture = upright(readJpeg(Data / "meta" / "camera.jpg"))
-  var enc: JpegEncoder
   var opts = JpegEncodeOptions()
   var dst: seq[byte] = @[]
   var replacement = picture.profile
@@ -395,7 +460,7 @@ block profileOptions:
   let comment = opts.segments
   for i in 1 .. 2:
     dst.setLen(0)
-    doAssert encodeJpeg(enc, picture, dst, opts) == jsOk
+    doAssert encodeJpeg(picture, dst, opts) == jsOk
     checkProfile(dst, picture.profile, "multi-segment ICC write " & $i)
     var count = 0
     for segment in jpegSegments(dst):

@@ -15,8 +15,8 @@ applies to the stored picture. Then resample the pixels yourself, or with Pixie 
 
 This example writes `thumbnail.jpg`. For a sound 7 by 5 JPEG, it prints
 `1 x 1` and `no problem`. A thumbnail carries the source ICC profile when it
-matches the output colour space. See [read and copy metadata](metadata.md) to
-copy other metadata explicitly.
+has a complete header, matches the output colour space and fits. See
+[read and copy metadata](metadata.md) to copy other metadata explicitly.
 It starts from `uploadLimits`, the [limits for uploads](../limits.md#limits-for-uploads),
 so it also takes files from strangers.
 

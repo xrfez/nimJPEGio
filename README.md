@@ -30,10 +30,9 @@ let turned = upright(picture)
 let status = writeJpeg("upright.jpg", turned, JpegEncodeOptions(quality: 85))
 if not status.ok: quit describe(status)
 echo "Wrote upright.jpg"
-echo turned.profile.len, " bytes of source ICC profile"
 ```
 
-The new file keeps the ICC colour profile if it matches the colour space being written. Use `copySegments` to carry over other [metadata](docs/guide/metadata.md).
+The new file keeps the source ICC colour profile if it has a complete header, matches the output colour space and fits. Use `copySegments` to carry over other [metadata](docs/guide/metadata.md).
 
 - Safe on files from strangers: the size limits you set are checked before memory is taken for the pixels, and bad JPEG data gives a status, not an exception. [Hostile input tests](tests/tjpegreadhostile.nim)
 - The same files as libjpeg-turbo at the same settings, baseline and progressive. Tests compare 900 of them by length and checksum. [Reference cases](tests/data/enc)

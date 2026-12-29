@@ -35,7 +35,7 @@ proc writeJpeg*(
     writeOrReplace(path, data)
 
 proc writeJpeg*(
-    enc: var JpegEncoder, path: string, picture: JpegPicture, opts = JpegEncodeOptions()
+    path: string, picture: JpegPicture, opts = JpegEncodeOptions()
 ): JpegStatus {.raises: [IOError].} =
   ## Writes a picture from `readJpeg` or `decodeJpeg` to a JPEG file.
   ## Its size and pixel layout come from the picture, under the rules of
@@ -51,14 +51,6 @@ proc writeJpeg*(
   ## Replacement, direct writes and `IOError` follow the same rules as the call
   ## for a buffer of pixels.
   var data: seq[byte] = @[]
-  result = encodeJpeg(enc, picture, data, opts)
+  result = encodeJpeg(picture, data, opts)
   if result == jsOk:
     writeOrReplace(path, data)
-
-proc writeJpeg*(
-    path: string, picture: JpegPicture, opts = JpegEncodeOptions()
-): JpegStatus {.raises: [IOError].} =
-  ## Writes a picture using a temporary workspace. The overload with a
-  ## `JpegEncoder` has the same profile, input and file replacement rules.
-  var enc: JpegEncoder
-  result = writeJpeg(enc, path, picture, opts)

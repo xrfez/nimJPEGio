@@ -45,7 +45,7 @@ proc readJpeg*(
   ## `maxBytes`. Process memory can briefly exceed that as the buffer moves.
   ## A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
   ## `profile` holds the ICC chunks joined by `readIccProfile` when there are
-  ## pixels and a complete profile.
+  ## pixels and the joined chunks contain at least the 128-byte ICC header.
   var data: seq[byte] = @[]
   let status = readJpegBytes(path, maxBytes, data)
   if status == jsOk:
