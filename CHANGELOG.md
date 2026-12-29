@@ -13,17 +13,19 @@
   by it needs one more entry.
 - To replace an ordinary file, `writeJpeg` needs write permission in its folder.
   The replacement keeps the old permission bits and gets its own owner and access lists.
-  Other hard links keep the old picture. A read-only file still raises `IOError`.
+  Other hard links keep the old picture. A target the process may not write to
+  raises `IOError`. Root may write to a read-only file on Linux and macOS.
 - The file overloads of `stripMetadata` and `replaceMetadata` use the same target
   rules as `writeJpeg`. If your code relied on replacing read-only files, make them
   writable before editing their metadata.
 
 ### Reading and writing
 
-- A failed write or a killed program no longer destroys the old file: `writeJpeg`
-  writes the new JPEG beside the target and renames it over the target. Devices, pipes
-  and paths that name open descriptors such as redirected `/dev/stdout` are
-  written directly. See [writing files](docs/limits.md#writing-files).
+- A failed write or a killed program leaves the old file intact when `writeJpeg`
+  replaces an ordinary file. It writes the new JPEG beside the target and renames
+  it into place. Devices, pipes and paths that name open descriptors such as
+  redirected `/dev/stdout` receive the bytes directly. A failed direct write can
+  leave a partial JPEG. See [writing files](docs/limits.md#writing-files).
 - `JpegOptions.fillGuesses`, off by default, leaves out the guesses that a damaged
   sequential scan would show: those MCUs hold `fill` and `fillAlpha`. `status` and `mcus`
   do not change. See [partial pictures](docs/limits.md#partial-pictures).
