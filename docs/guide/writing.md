@@ -3,7 +3,7 @@
 Use `writeJpeg` for a file and `encodeJpeg` to append to a byte sequence.
 Both take a decoded picture or your own pixel rows. Check a decoded picture's
 status before writing. Use `upright` if the new file should display in the
-source's EXIF orientation. Picture writes carry a compatible ICC colour profile.
+source's EXIF orientation. Picture writes carry the source ICC colour profile.
 For other metadata or control over the profile, see [read and copy metadata](metadata.md).
 When writing pixel buffers, pass a `JpegEncoder` to reuse the workspace.
 

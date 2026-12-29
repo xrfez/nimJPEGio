@@ -15,8 +15,7 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
   ## The rows are tightly packed from the top: `opts.stride` and `opts.bottomUp` are
   ## not looked at.
   ## A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
-  ## `profile` holds the ICC chunks joined by `readIccProfile` when there are
-  ## pixels and the joined chunks contain at least the 128-byte ICC header.
+  ## See `JpegPicture.profile` for the source ICC profile.
   ## For `joCmyk`, `picture.inverted` records the ink convention resolved from
   ## `opts.inverted` and the source markers.
   ## The pixels take at most `opts.maxSamples` bytes, and the decode needs working

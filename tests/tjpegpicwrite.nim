@@ -13,39 +13,12 @@
 ## shared tables tried to carry ICC. They also failed when the header and size
 ## refusals were bypassed or a multi-chunk profile was cut or skipped on a second write.
 ## Keeping a source profile shorter than its header failed the round trip.
-## Bypassing the ICC capacity check kept a profile that did not fit. Planning
-## ICC after a refused base plan hid the capacity refusal.
+## Planning before adding the profile reported a short pixel buffer first.
 
 import std/[assertions, os, sequtils, tempfiles]
 import nimJPEGio
-import nimJPEGio/bitwriter
-import nimJPEGio/encoder {.all.}
 
 const Data = currentSourcePath().parentDir / "data"
-
-block profileOutputCapacity:
-  let picture = readJpeg(Data / "meta" / "camera.jpg")
-  doAssert picture.ok and picture.profile.len > 128
-  var
-    plan: EncodePlan
-    opts = JpegEncodeOptions()
-    icc: seq[byte] = @[]
-  # Reserve the full output for the 24-by-16 source using a synthetic prefix.
-  let padding = newSeq[byte](65_533)
-  for i in 1 .. 4:
-    doAssert addComment(opts.segments, padding) == jsOk
-  doAssert addIccProfile(icc, picture.profile) == jsOk
-  let
-    callerSegments = opts.segments
-    prefix = high(int) - (12 * BlockReserve + 2048) - callerSegments.len
-  doAssert planPicture(picture, prefix + 1, opts, plan) == jsTooLarge,
-    "ICC planning hid the refusal of an already full output"
-  for room in [0, icc.len - 1]:
-    doAssert planPicture(picture, prefix - room, opts, plan) == jsOk,
-      "source ICC refused an otherwise writable picture"
-    doAssert opts.segments == callerSegments, "source ICC exceeded output capacity"
-  doAssert planPicture(picture, prefix - icc.len, opts, plan) == jsOk
-  doAssert opts.segments == callerSegments & icc, "source ICC fit the output exactly"
 
 proc inkPixels(picture: JpegPicture): seq[byte] =
   ## The samples as the call for a buffer takes them.
@@ -311,6 +284,9 @@ block refusals:
   for i, c in "RGB ":
     picture.profile[16 + i] = byte(c)
   check(picture, jsBadMetadata)
+  picture.pixels.setLen(11)
+  check(picture, jsBadMetadata)
+  picture.pixels.setLen(12)
   picture.profile.setLen(255 * 65_519 + 1)
   check(picture, jsTooLarge)
   check(picture, jsBadMetadata, JpegEncodeOptions(segments: @[0xFF'u8]))

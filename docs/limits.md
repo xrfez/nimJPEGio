@@ -77,8 +77,8 @@ while writing can leave a file named `.jpeg-*.tmp` there. The calls can leave
 data unflushed if power is lost.
 
 Picture writes can include the source ICC profile, up to 255 chunks of 65,519
-profile bytes. The writer omits the source profile if it would exceed the
-output capacity. A profile assigned to `picture.profile` needs a 128-byte header.
+profile bytes. Reading discards a joined profile shorter than 128 bytes.
+A nonempty profile assigned to `picture.profile` needs a full header.
 See [read and copy metadata](guide/metadata.md) for the colour space and override rules.
 
 - A replacement keeps the old permission bits. A new file gets the usual ones.

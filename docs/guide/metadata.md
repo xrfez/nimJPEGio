@@ -103,18 +103,14 @@ echo photo.len - shared.len, " bytes of metadata removed"
 
 Use `pixelsPerInch` for resolution in both axes. It uses JFIF first and
 EXIF if JFIF has no physical density. Zero means no physical density was
-found. `readJpeg` and `decodeJpeg` put the embedded profile in `picture.profile`
-when there are decoded pixels and a complete set of ICC chunks with at least
-128 bytes. `upright` keeps the profile. To join the chunks without decoding
-pixels or checking the profile header, use `readIccProfile` with an empty byte sequence.
+found. `readJpeg` and `decodeJpeg` put the embedded profile in `picture.profile`.
+`upright` keeps it. To join the ICC chunks directly, use `readIccProfile` with an
+empty byte sequence for the result.
 
-`writeJpeg` and `encodeJpeg` carry `picture.profile` into the new file when
-the profile header matches the written colour space (grey, RGB or CMYK) and
-there is room after the caller's segments. ICC segments in `opts.segments`
-take precedence, and `sharedTables` omits the profile. Set `picture.profile = @[]`
-to omit the picture's profile. A nonempty assigned profile shorter than 128
-bytes gives `jsBadMetadata`. A matching profile that needs more than 255 chunks
-gives `jsTooLarge`.
+`writeJpeg` and `encodeJpeg` carry `picture.profile` into the new file. They omit
+it when its colour space differs from that of the pixels, for example when
+a CMYK file was read as RGB. ICC segments in `opts.segments` take precedence,
+and `sharedTables` omits the profile. Set `picture.profile = @[]` to omit it.
 
 ## Copy metadata to a new file
 
@@ -159,10 +155,8 @@ echo turned.width, " x ", turned.height, " at ", opts.density.x, " x ",
   opts.density.y, ": ", describe(status)
 ```
 
-The example writes RGB pixels. Leaving `jkIcc` out of `copySegments` lets
-the writer check whether the source profile describes those pixels. Copied EXIF
-retains its source density, dimensions and thumbnail. A copied XMP orientation
-can make some viewers turn the result again.
+Copied EXIF retains its source density, dimensions and thumbnail. A copied XMP
+orientation can make some viewers turn the result again.
 
 ## Set a resolution and a profile of your own
 
