@@ -15,7 +15,8 @@
 ## target, old or new; with a folder without a target; on a target that refuses to build without a
 ## define of its command, without that command's switches; with a wrong name in the branch of the
 ## target proper, of a second command and of a define told in the text, when all the header's
-## defines went into one check; with `-d=` in a command not read as `-d:`.
+## defines went into one check; with `-d=` or `--define` not read as `-d:`;
+## with a line not taken on after a `\`.
 
 import std/[algorithm, assertions, os, osproc, sequtils, strutils]
 
@@ -43,12 +44,12 @@ proc seen(words: seq[string]): seq[string] =
         let short = if name == "--define": "-d" else: name
         result.add short & ":" & switch[name.len + 1 .. ^1]
 
-proc builds(target: string): seq[seq[string]] =
-  ## The switches of each build that the header of `target` tells of.
+proc builds(source: seq[string]): seq[seq[string]] =
+  ## The switches of each build that the header of a target, `source`, tells of.
   var commands: seq[seq[string]]
   var text: seq[string]
   var inCommand = false
-  for line in lines(Root / target):
+  for line in source:
     if not line.startsWith("##"):
       break
     let words = line[2 .. ^1].splitWhitespace
@@ -75,6 +76,24 @@ proc builds(target: string): seq[seq[string]] =
     if switch.startsWith("-d:") and switch notin told:
       result.add proper & switch
   result = result.deduplicate
+
+proc checkBuilds() =
+  ## The reading of a header, on one that has every form of it.
+  let header = """
+## A target. Use `-d=replay` to replay files.
+##   nim c --path=src -d:one --define:two --define=three \
+##     tests/fuzz/fx.nim --passC:-fsanitize=fuzzer
+## or the seeds:
+##   nim c -d=seeds
+##     --cc:clang tests/fuzz/fx.nim
+import x # nim c -d:never
+"""
+  let proper = @["--path:src", "-d:one", "-d:two", "-d:three"]
+  let found = header.splitLines.builds
+  doAssert found == @[proper, @["-d:seeds", "--cc:clang"], proper & "-d:replay"], $found
+  # No command has the fuzzer: a check without any define stands for the target proper.
+  let told = @["## nim c -p:src -d:replay fx.nim"].builds
+  doAssert told == @[@["-p:src"], @["-p:src", "-d:replay"]], $told
 
 proc run(check: ptr Check) {.thread.} =
   let args =
@@ -104,10 +123,11 @@ func firstError(output: string): string =
     output.strip
 
 proc main() =
+  checkBuilds()
   var checks: seq[Check]
   for file in walkFiles(Root / "tests" / "fuzz" / "f*.nim"):
     let target = file.relativePath(Root)
-    for switches in target.builds:
+    for switches in toSeq(lines(file)).builds:
       checks.add Check(target: target, switches: switches)
   if checks.len == 0 and not dirExists(Root / "tests" / "fuzz"):
     quit(0) # a project without fuzz targets
