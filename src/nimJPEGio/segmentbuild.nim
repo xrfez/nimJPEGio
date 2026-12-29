@@ -84,11 +84,13 @@ proc addComment*(segments: var seq[byte], text: openArray[byte]): JpegStatus =
   ## leaves `segments` unchanged. `text` must not be a view of `segments`.
   result = segments.addIdentified(0xFE, "", text)
 
-proc validateSegments*(segments: openArray[byte]): JpegStatus =
+proc validateSegments*(segments: openArray[byte], hasIcc: var bool): JpegStatus =
   ## Checks encoder metadata before writing headers. Accepts an empty value or
   ## consecutive complete APPn and COM segments. Returns `jsBadMetadata` for
-  ## bad framing, other markers, JFIF or Adobe segments.
+  ## bad framing, other markers, JFIF or Adobe segments. On success, `hasIcc`
+  ## reports whether the list contains an ICC segment.
   var pos = 0
+  hasIcc = false
   result = jsOk
   while pos < segments.len:
     let start = pos
@@ -99,9 +101,16 @@ proc validateSegments*(segments: openArray[byte]): JpegStatus =
     if span.start != start or not metadataMarker(span.marker):
       result = jsBadMetadata
       break
-    if segmentView(segments, span).kind in {jkJfif, jkAdobe}:
+    let kind = segmentView(segments, span).kind
+    if kind in {jkJfif, jkAdobe}:
       result = jsBadMetadata
       break
+    hasIcc = hasIcc or kind == jkIcc
+
+proc validateSegments*(segments: openArray[byte]): JpegStatus =
+  ## Checks encoder metadata using the same framing and marker rules.
+  var hasIcc: bool
+  result = validateSegments(segments, hasIcc)
 
 func tiffShift(i, size: int, little: bool): int =
   if little:

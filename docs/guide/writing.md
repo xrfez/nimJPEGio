@@ -3,8 +3,9 @@
 Use `writeJpeg` for a file and `encodeJpeg` to append to a byte sequence.
 Both take a decoded picture or your own pixel rows. Check a decoded picture's
 status before writing. Use `upright` if the new file should display in the
-source's EXIF orientation. Metadata is not copied: see
-[read and copy metadata](metadata.md).
+source's EXIF orientation. Picture writes carry a compatible ICC colour profile.
+For other metadata or control over the profile, see [read and copy metadata](metadata.md).
+Pass a `JpegEncoder` to reuse the workspace across writes.
 
 Quality defaults to 75. Higher values retain more detail and usually take
 more bytes. For YCbCr and YCCK, `jss420` (the default) halves both colour

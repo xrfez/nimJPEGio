@@ -4,6 +4,8 @@
 
 ### Change your code
 
+- JPEGs written from a `JpegPicture` can grow by the ICC profile and its APP2
+  headers. Set `picture.profile = @[]` to omit the profile from the picture.
 - Writing refuses `JpegEncodeOptions.quality` 0 with `jsBadQuality` and writes nothing. It
   is what options that were never set have, which until now gave a file at the worst
   quality. This holds for every call that takes the options, also with caller tables,
@@ -25,6 +27,9 @@
 
 ### Reading and writing
 
+- `readJpeg` and `decodeJpeg` collect the ICC profile in `JpegPicture.profile`.
+  `upright` keeps it, and `encodeJpeg` and `writeJpeg` carry it over when it
+  matches the output colour space. Caller-supplied ICC segments take precedence.
 - A failed write or a killed program leaves the old file intact when `writeJpeg`
   replaces an ordinary file. It writes the new JPEG beside the target and renames
   it into place. Devices, pipes and paths that name open descriptors such as

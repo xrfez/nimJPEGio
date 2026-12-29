@@ -68,6 +68,7 @@ type
       ## `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile`
       ## or `addComment`, or copy them with `copySegments`. Malformed segments,
       ## JFIF and Adobe are refused.
+      ## ICC segments here take precedence over `picture.profile` on picture writes.
       ## `sharedTables` requires an empty sequence.
     bottomUp*: bool = false
       ## The first row in the buffer is the bottom row of the picture, as in most

@@ -193,6 +193,7 @@ JpegEncodeOptions {.requiresInit.} = object
                             ## `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile`
                             ## or `addComment`, or copy them with `copySegments`. Malformed segments,
                             ## JFIF and Adobe are refused.
+                            ## ICC segments here take precedence over `picture.profile` on picture writes.
                             ## `sharedTables` requires an empty sequence.
   bottomUp*: bool = false ## The first row in the buffer is the bottom row of the picture, as in most
                           ## Windows bitmaps. Works with every layout and `stride`. The calls that
@@ -253,11 +254,22 @@ Raises nothing.
 ### `encodeJpeg`
 
 ```nim fragment
+proc encodeJpeg(enc: var JpegEncoder; picture: JpegPicture; dst: var seq[byte];
+                opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
+```
+
+Appends a JPEG of a picture from `readJpeg` or `decodeJpeg`. Its width, height, `output` and `channels` say what `pixels` holds: `opts.layout`, `opts.stride` and `opts.bottomUp` are not looked at, and the first row is the top one. The other options act as in the call for a buffer of pixels. A picture that is not `ok` but has all its pixels (a cut or damaged file) is written like any other and gives `jsOk`, so check `picture.ok` first. For `joCmyk`, `picture.inverted` sets the input ink convention and `opts.inverted` controls how the new JPEG stores the inks. Pass `upright(picture)` to keep the displayed orientation. Use `copySegments` to explicitly copy metadata such as EXIF or XMP. `picture.profile` is written when it matches the grey, RGB or CMYK colour space of the written pixels. ICC segments in `opts.segments` take precedence. `sharedTables` omits the profile. To write without it, set `picture.profile = @[]`. A profile shorter than its 128-byte header returns `jsBadMetadata`. A matching profile too large for 255 chunks returns `jsTooLarge`. Writes single-component `joStored` pictures as grey and returns `jsBadColour` for two to four stored components. Decode colour input as RGB, RGBA, BGR, BGRA or CMYK to write it back. On failure `dst` is unchanged. Returns `jsBadQuality` for quality 0, before any other check, `jsBadSize` for nonpositive sides or channels that do not fit `output`, `jsBufferSize` unless `pixels` holds exactly width * height * channels bytes, and otherwise what the call for a buffer of pixels returns.
+
+Raises nothing.
+
+### `encodeJpeg`
+
+```nim fragment
 proc encodeJpeg(picture: JpegPicture; dst: var seq[byte];
                 opts: JpegEncodeOptions = JpegEncodeOptions()): JpegStatus
 ```
 
-Appends a JPEG of a picture from `readJpeg` or `decodeJpeg`. Its width, height, `output` and `channels` say what `pixels` holds: `opts.layout`, `opts.stride` and `opts.bottomUp` are not looked at, and the first row is the top one. The other options act as in the call for a buffer of pixels. A picture that is not `ok` but has all its pixels (a cut or damaged file) is written like any other and gives `jsOk`, so check `picture.ok` first. For `joCmyk`, `picture.inverted` sets the input ink convention and `opts.inverted` controls how the new JPEG stores the inks. The orientation is not applied: pass `upright(picture)` to keep the displayed orientation. Metadata is not copied (see `copySegments`). Writes single-component `joStored` pictures as grey and returns `jsBadColour` for two to four stored components. Decode colour input as RGB, RGBA, BGR, BGRA or CMYK to write it back. On failure `dst` is unchanged. Returns `jsBadQuality` for quality 0, before any other check, `jsBadSize` for nonpositive sides or channels that do not fit `output`, `jsBufferSize` unless `pixels` holds exactly width * height * channels bytes, and otherwise what the call for a buffer of pixels returns.
+Appends a JPEG of a picture using a temporary workspace. The overload with a `JpegEncoder` has the same profile, input and status rules.
 
 Raises nothing.
 
@@ -872,7 +884,9 @@ JpegPicture = object
                   ## decode options and source markers. False: they are ink amounts, 0 for no
                   ## ink. Always false for the other outputs.
   pixels*: seq[byte]         ## interleaved samples in packed rows, empty without a picture
-  profile*: seq[byte]        ## Source ICC profile, empty if missing, damaged or refused.
+  profile*: seq[byte] ## Source ICC profile, empty if the chunks are missing or damaged or the
+                      ## decode wrote no pixels.
+                      ## Set `picture.profile = @[]` to omit it when writing the picture.
 ```
 
 Decoded pixels and their source metadata.
@@ -970,9 +984,20 @@ Raises: IOError.
 ### `writeJpeg`
 
 ```nim fragment
+proc writeJpeg(enc: var JpegEncoder; path: string; picture: JpegPicture;
+               opts = JpegEncodeOptions()): JpegStatus
+```
+
+Writes a picture from `readJpeg` or `decodeJpeg` to a JPEG file. Its size and pixel layout come from the picture, under the rules of `encodeJpeg` for a `JpegPicture`: `opts.layout`, `opts.stride` and `opts.bottomUp` are not looked at. Check `picture.ok` first, as a partial picture is written too. For `joCmyk`, `picture.inverted` sets the input ink convention and `opts.inverted` controls how the new JPEG stores the inks. Pass `upright(picture)` to apply its orientation. The ICC profile follows the same rules as `encodeJpeg`. Set `picture.profile = @[]` to omit it. Use `copySegments` to explicitly copy metadata such as EXIF or XMP. A refusal returns the encoder's status and leaves the path untouched. Replacement, direct writes and `IOError` follow the same rules as the call for a buffer of pixels.
+
+Raises: IOError.
+
+### `writeJpeg`
+
+```nim fragment
 proc writeJpeg(path: string; picture: JpegPicture; opts = JpegEncodeOptions()): JpegStatus
 ```
 
-Writes a picture from `readJpeg` or `decodeJpeg` to a JPEG file. Its size and pixel layout come from the picture, under the rules of `encodeJpeg` for a `JpegPicture`: `opts.layout`, `opts.stride` and `opts.bottomUp` are not looked at. Check `picture.ok` first, as a partial picture is written too. For `joCmyk`, `picture.inverted` sets the input ink convention and `opts.inverted` controls how the new JPEG stores the inks. The orientation is not applied (see `upright`) and metadata is not copied (see `copySegments`). A refusal returns the encoder's status and leaves the path untouched. Replacement, direct writes and `IOError` follow the same rules as the call for a buffer of pixels.
+Writes a picture using a temporary workspace. The overload with a `JpegEncoder` has the same profile, input and file replacement rules.
 
 Raises: IOError.

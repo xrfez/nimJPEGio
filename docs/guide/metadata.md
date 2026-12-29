@@ -108,11 +108,17 @@ when there are decoded pixels and a complete set of ICC chunks. `upright` keeps
 the profile. To read the profile without decoding pixels, use `readIccProfile`
 with an empty byte sequence.
 
+`writeJpeg` and `encodeJpeg` carry `picture.profile` into the new file when
+the profile header matches the written colour space (grey, RGB or CMYK).
+ICC segments in `opts.segments` take precedence, and `sharedTables` omits the
+profile. Set `picture.profile = @[]` to omit the picture's profile.
+
 ## Copy metadata to a new file
 
-This example reads the resolution and profile, then copies the JPEG's
-metadata into `upright.jpg`. When EXIF orientation swaps the axes, swap the
-JFIF densities too. Set EXIF orientation to 1 after turning the pixels.
+This example reads the resolution and profile, then copies EXIF and other
+segments into `upright.jpg`. The picture carries its ICC profile. When EXIF
+orientation swaps the axes, swap the JFIF densities too. Set EXIF orientation
+to 1 after turning the pixels.
 The 24 by 16 camera example gives this output.
 
 ```text
@@ -129,25 +135,17 @@ if not picture.ok: quit describe(picture.status)
 let turned = upright(picture)
 let resolution = pixelsPerInch(picture.info)
 echo resolution.x, " x ", resolution.y, " ppi"
+echo picture.profile.len, " bytes of ICC profile"
 
 let file = readFile("camera.jpg")
-var profile: seq[byte]
-var status = readIccProfile(file.toOpenArrayByte(0, file.high), profile)
-case status
-of jsOk:
-  echo profile.len, " bytes of ICC profile"
-of jsAbsent:
-  echo describe(status)
-else:
-  quit describe(status)
-
 var opts = JpegEncodeOptions(quality: 60)
 var density = picture.info.density
 if picture.info.orientation >= 5: swap(density.x, density.y)
 if density.x >= 1 and density.y >= 1 and density.unit != juUnknown:
   opts.density = density
 
-status = copySegments(file.toOpenArrayByte(0, file.high), opts.segments)
+var status = copySegments(file.toOpenArrayByte(0, file.high), opts.segments,
+  kinds = {jkExif, jkXmp, jkXmpExtended, jkComment})
 if not status.ok: quit describe(status)
 status = setOrientation(opts.segments, 1)
 if not status.ok: quit describe(status)
@@ -158,17 +156,16 @@ echo turned.width, " x ", turned.height, " at ", opts.density.x, " x ",
   opts.density.y, ": ", describe(status)
 ```
 
-The example writes RGB pixels. If you change their colour space, copy only
-metadata that still applies. For example, omit `jkIcc` from `copySegments`
-when converting a grey or CMYK source to RGB. Copied EXIF retains its source
-density, dimensions and thumbnail. A copied XMP orientation can make some
-viewers turn the result again.
+The example writes RGB pixels. Leaving `jkIcc` out of `copySegments` lets
+the writer check whether the source profile describes those pixels. Copied EXIF
+retains its source density, dimensions and thumbnail. A copied XMP orientation
+can make some viewers turn the result again.
 
 ## Set a resolution and a profile of your own
 
 This example sets the JFIF density and adds an ICC profile from a file. Use a
-profile that describes the colour space of the pixels you write. It writes
-`with-profile.jpg`.
+profile that describes the colour space of the pixels you write. The supplied
+profile takes precedence over the source profile when writing `with-profile.jpg`.
 
 ```nim
 import nimJPEGio
@@ -184,5 +181,5 @@ let status = writeJpeg("with-profile.jpg", picture, opts)
 echo describe(status)  # no problem
 ```
 
-A missing profile gives `jsAbsent` when you read it, and damaged metadata can give
-`jsBadMetadata`. See [the status table](../limits.md#what-a-status-means).
+`readIccProfile` returns `jsAbsent` for a missing profile and `jsBadMetadata`
+for incomplete or malformed chunks. See [the status table](../limits.md#what-a-status-means).

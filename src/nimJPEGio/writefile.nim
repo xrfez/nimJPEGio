@@ -35,7 +35,7 @@ proc writeJpeg*(
     writeOrReplace(path, data)
 
 proc writeJpeg*(
-    path: string, picture: JpegPicture, opts = JpegEncodeOptions()
+    enc: var JpegEncoder, path: string, picture: JpegPicture, opts = JpegEncodeOptions()
 ): JpegStatus {.raises: [IOError].} =
   ## Writes a picture from `readJpeg` or `decodeJpeg` to a JPEG file.
   ## Its size and pixel layout come from the picture, under the rules of
@@ -44,12 +44,21 @@ proc writeJpeg*(
   ## partial picture is written too.
   ## For `joCmyk`, `picture.inverted` sets the input ink convention and
   ## `opts.inverted` controls how the new JPEG stores the inks.
-  ## The orientation is not applied (see `upright`) and metadata is not copied
-  ## (see `copySegments`).
+  ## Pass `upright(picture)` to apply its orientation. The ICC profile follows
+  ## the same rules as `encodeJpeg`. Set `picture.profile = @[]` to omit it.
+  ## Use `copySegments` to explicitly copy metadata such as EXIF or XMP.
   ## A refusal returns the encoder's status and leaves the path untouched.
   ## Replacement, direct writes and `IOError` follow the same rules as the call
   ## for a buffer of pixels.
   var data: seq[byte] = @[]
-  result = encodeJpeg(picture, data, opts)
+  result = encodeJpeg(enc, picture, data, opts)
   if result == jsOk:
     writeOrReplace(path, data)
+
+proc writeJpeg*(
+    path: string, picture: JpegPicture, opts = JpegEncodeOptions()
+): JpegStatus {.raises: [IOError].} =
+  ## Writes a picture using a temporary workspace. The overload with a
+  ## `JpegEncoder` has the same profile, input and file replacement rules.
+  var enc: JpegEncoder
+  result = writeJpeg(enc, path, picture, opts)

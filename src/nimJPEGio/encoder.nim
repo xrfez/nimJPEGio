@@ -3,7 +3,7 @@
 import
   ./[
     bitwriter, downsampling, encodeoptions, enctables, fdct, input, progwriter, quant,
-    scanwriter, segments, types,
+    scanwriter, segmentbuild, segments, types,
   ]
 
 {.push raises: [].}
@@ -598,7 +598,30 @@ func pictureLayout(picture: JpegPicture, layout: var JpegLayout): JpegStatus =
   if result == jsOk and picture.channels != inputLayout(layout).channels:
     result = jsBadSize
 
+func profileMatches(profile: openArray[byte], layout: JpegLayout): bool =
+  let colourSpace =
+    case layout
+    of jlGrey: "GRAY"
+    of jlCmyk: "CMYK"
+    of jlRgb, jlRgba, jlBgr, jlBgra: "RGB "
+  result = profile.toOpenArray(16, 19) == colourSpace.toOpenArrayByte(0, 3)
+
+proc addPictureProfile(
+    opts: var JpegEncodeOptions, profile: openArray[byte]
+): JpegStatus =
+  const IccHeaderSize = 128
+  result = jsOk
+  if profile.len > 0 and not opts.sharedTables:
+    var hasIcc: bool
+    result = validateSegments(opts.segments, hasIcc)
+    if result == jsOk and not hasIcc:
+      if profile.len < IccHeaderSize:
+        result = jsBadMetadata
+      elif profileMatches(profile, opts.layout):
+        result = addIccProfile(opts.segments, profile)
+
 proc encodeJpeg*(
+    enc: var JpegEncoder,
     picture: JpegPicture,
     dst: var seq[byte],
     opts: JpegEncodeOptions = JpegEncodeOptions(),
@@ -611,8 +634,13 @@ proc encodeJpeg*(
   ## written like any other and gives `jsOk`, so check `picture.ok` first.
   ## For `joCmyk`, `picture.inverted` sets the input ink convention and
   ## `opts.inverted` controls how the new JPEG stores the inks.
-  ## The orientation is not applied: pass `upright(picture)` to keep the displayed
-  ## orientation. Metadata is not copied (see `copySegments`).
+  ## Pass `upright(picture)` to keep the displayed orientation. Use `copySegments`
+  ## to explicitly copy metadata such as EXIF or XMP.
+  ## `picture.profile` is written when it matches the grey, RGB or CMYK colour
+  ## space of the written pixels. ICC segments in `opts.segments` take precedence.
+  ## `sharedTables` omits the profile. To write without it, set `picture.profile = @[]`.
+  ## A profile shorter than its 128-byte header returns `jsBadMetadata`. A matching
+  ## profile too large for 255 chunks returns `jsTooLarge`.
   ## Writes single-component `joStored` pictures as grey and returns
   ## `jsBadColour` for two to four stored components. Decode colour input as
   ## RGB, RGBA, BGR, BGRA or CMYK to write it back.
@@ -628,6 +656,8 @@ proc encodeJpeg*(
   if result == jsOk:
     result = pictureLayout(picture, used.layout)
   if result == jsOk:
+    result = addPictureProfile(used, picture.profile)
+  if result == jsOk:
     var p: EncodePlan
     result =
       planEncoding(used, picture.width, picture.height, picture.pixels.len, dst.len, p)
@@ -636,8 +666,17 @@ proc encodeJpeg*(
       # as `opts.inverted` asks. Only CMYK input reads `p.invert`.
       if picture.inverted:
         p.invert = not p.invert
-      var enc: JpegEncoder
       enc.encodePlanned(picture.pixels, p, used, dst)
+
+proc encodeJpeg*(
+    picture: JpegPicture,
+    dst: var seq[byte],
+    opts: JpegEncodeOptions = JpegEncodeOptions(),
+): JpegStatus =
+  ## Appends a JPEG of a picture using a temporary workspace. The overload with
+  ## a `JpegEncoder` has the same profile, input and status rules.
+  var enc: JpegEncoder
+  result = encodeJpeg(enc, picture, dst, opts)
 
 proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
   ## Appends a tables-only stream for images encoded with `sharedTables`.

@@ -40,6 +40,8 @@
 ## Set `opts.density` for grey and YCbCr JFIF density and build metadata directly
 ## in `opts.segments` with `addSegment`, `addExif`, `addXmp`, `addIccProfile` or
 ## `addComment`. The encoder writes those segments in order after JFIF or Adobe.
+## Picture writes carry a compatible `picture.profile` when `opts.segments`
+## supplies no ICC segment and `sharedTables` is off.
 ## `copySegments` appends the metadata segments of another JPEG to
 ## `opts.segments`, and `setOrientation` sets the EXIF orientation there: 1 for
 ## pixels that were turned upright.
