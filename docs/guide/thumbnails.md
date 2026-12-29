@@ -5,6 +5,13 @@ Use reduced decoding for previews. Choose `jscHalf`, `jscQuarter` or
 the small picture directly, without the full-size one. A progressive file still
 needs memory for its full size, 128 bytes per 8x8 block.
 
+It does not resize to a size you name. A reduced decode only halves each
+side, to 1/2, 1/4 or 1/8, rounded up. A 4000 by 3000 photo is 2000 by
+1500, 1000 by 750 or 500 by 375, never 256 pixels on a side. Decode at the
+smallest of those scales that is still at least as large as the size you
+want, then resample the pixels yourself, or with Pixie after you
+[move them into an image](pixie.md).
+
 This example writes `thumbnail.jpg`. For a sound 7 by 5 JPEG, it prints
 `1 x 1` and `no problem`. The thumbnail has no metadata: see
 [read and copy metadata](metadata.md) to keep a colour profile.
