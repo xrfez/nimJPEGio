@@ -15,6 +15,7 @@
   the same.
 - Grey, YCbCr, RGB, CMYK and YCCK. Output is RGB by default and can be grey,
   RGBA, BGR, BGRA, stored samples or, for four-component input, CMYK.
+  See the [default input colour rule](api.md#jpegcolour).
 - Two components, as in PDF images of two inks. No marker says what they mean, so
   `joStored` gives both samples of a pixel, `joGrey` gives the first component alone,
   and every other output, the default RGB too, is `jsBadColour`. `info` is complete
@@ -108,9 +109,9 @@ After an `IOError` an old file is as it was, and an absent one is still absent.
 
 | Status | What happened | What to do |
 | --- | --- | --- |
-| `jsOk` | The operation succeeded. | For a progressive decode, inspect `info.incomplete` if you need every coefficient refined to its last bit. |
+| `jsOk` | The operation succeeded. A sequential image with all scans intact or a progressive image with a complete script decodes to the same picture with or without the end-of-image marker (EOI). | For a progressive decode, inspect `info.incomplete` if you need every coefficient refined to its last bit. If you require EOI, check the input's marker framing yourself, since no public call reports whether EOI was present. |
 | `jsDamaged` | Some of the coded scan data is invalid. | Fetch a clean copy. Use the partial pixels only if your application accepts them: see [partial pictures](#partial-pictures). |
-| `jsTruncated` | The stream ended too soon, for example inside a scan or a segment in an image or tables-only stream. | Read the remaining bytes or fetch a complete copy. |
+| `jsTruncated` | The stream ended too soon, for example inside a scan or a segment in an image or tables-only stream. A progressive image cut between scans before its script is complete gives a full-size picture from the scans received, with `info.incomplete` set. | Read the remaining bytes or fetch a complete copy. |
 | `jsNotJpeg` | The start-of-image marker is missing. | Check the format and the start offset. |
 | `jsBadMarker` | A marker, segment length or segment order is invalid. | Check the stream boundaries or replace the damaged source. Give `readJpegTables` a tables-only stream, not an image. Give `addSegment` an APPn (0xE0..0xEF) or COM (0xFE) marker. |
 | `jsBadFrame` | The frame header is invalid, for example due to zero width or duplicate component IDs. | Get a valid image stream. |

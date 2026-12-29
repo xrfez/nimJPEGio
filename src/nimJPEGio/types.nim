@@ -85,7 +85,16 @@ type
     body*: Slice[int]
       ## Payload after the identifier, starting at the chunk number for ICC.
 
-  JpegColour* = enum ## Colour model of the stored components.
+  JpegColour* = enum
+    ## Colour model of the stored components.
+    ##
+    ## With `jcDefault`, one component is grey, two have no inferred model, and four
+    ## are CMYK with no Adobe marker before the first scan or with Adobe transform 0,
+    ## and YCCK with any other Adobe transform.
+    ## With three components, JFIF before the first scan gives YCbCr and takes precedence
+    ## over Adobe, where transform 0 gives RGB and any other transform gives YCbCr,
+    ## while with neither marker before the first scan only the component IDs `R`, `G`,
+    ## `B` in that order give RGB, with YCbCr for all other IDs.
     jcDefault
       ## As an option: use the default rule. In `JpegInfo`: no rule names a model, as with
       ## two components.
@@ -138,7 +147,8 @@ type
       ## follows the source block and scan counts. Lower `maxSourceBlocks` and
       ## `maxScans` for untrusted input. Use `peekJpeg` with the same options to
       ## check the reduced limits.
-    colour*: JpegColour = jcDefault ## the colour model, or `jcDefault` for the rule
+    colour*: JpegColour = jcDefault
+      ## The colour model for decoding, or `jcDefault` for the rule under `JpegColour`.
     maxWidth*: int = 65535 ## frames wider than this are refused (`jsTooLarge`)
     maxHeight*: int = 65535 ## frames higher than this are refused
     maxSamples*: int = 1 shl 28
@@ -214,8 +224,8 @@ type
     inverted*: bool
       ## the marker convention assumes inverted samples (four components with Adobe)
     colour*: JpegColour
-      ## the colour model by the default rule, or `jcDefault` where no rule names one
-      ## (two components)
+      ## The model inferred by the rule under `JpegColour`, even when an option
+      ## overrides it. For two components this field is `jcDefault`.
     restartInterval*: int
       ## MCUs between restart markers in force at the first scan (0: none); a later
       ## change governs the scans after it and is not reported
