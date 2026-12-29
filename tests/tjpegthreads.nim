@@ -1,5 +1,7 @@
 ## Compares eight workers reusing their own JPEG workspaces with a serial run.
 ## A global coefficient block in the sequential decoder made workers disagree on pixels.
+## A global byte buffer in `copySegments` and a global chunk table in `readIccProfile`
+## made the metadata calls disagree.
 
 import std/[assertions, atomics, importutils, os]
 import nimJPEGio
@@ -19,11 +21,19 @@ type
     pixels, segments, encoded: seq[byte]
     copied, written: JpegStatus
 
+  Meta = object
+    segments, stripped, replaced, profile: seq[byte]
+    copied, stripStatus, replaceStatus, profileStatus: JpegStatus
+
 const
   Workers = 8
   Passes = 8
   RowsPerCall = 3
+  # The other passes seldom meet on the two files that have metadata. This many
+  # copies makes a shared buffer show, and the run stays under two seconds.
+  MetaCopies = 400
   DataDir = currentSourcePath().parentDir / "data"
+  Comment = [0xFF'u8, 0xFE, 0, 4, 65, 66]
   Fixtures = [
     Fixture(path: "jpeg/ycc420_64x48_q75.jpg"),
     Fixture(path: "jpeg/ycc444_33x17_rstrow.jpg", byRows: true),
@@ -61,6 +71,7 @@ type Work = object
   id: int
   data: array[Fixtures.len, seq[byte]]
   serial: array[Fixtures.len, Outcome]
+  meta: array[2, Meta]
 
 var ready: Atomic[int]
 
@@ -99,6 +110,36 @@ proc runCase(
   result.written = enc.encodeJpeg(result.pixels, width, height, result.encoded, encOpts)
   result.segments = move(encOpts.segments)
 
+proc metadataOf(data: openArray[byte]): Meta =
+  result.copied = copySegments(data, result.segments)
+  result.stripStatus = stripMetadata(data, result.stripped)
+  result.replaceStatus = replaceMetadata(data, result.replaced, Comment)
+  result.profileStatus = readIccProfile(data, result.profile)
+
+proc checkMeta(work: Work) =
+  for n in 0 ..< MetaCopies:
+    let
+      which = (n + work.id) mod 2
+      i = Fixtures.high - which
+      actual = metadataOf(work.data[i])
+      expect = work.meta[which]
+      label = Fixtures[i].path & ", worker " & $work.id & ", copy " & $n
+    doAssert actual.copied == expect.copied, "copySegments status differs for " & label
+    doAssert actual.segments == expect.segments,
+      "copySegments bytes differ for " & label
+    doAssert actual.stripStatus == expect.stripStatus,
+      "stripMetadata status differs for " & label
+    doAssert actual.stripped == expect.stripped,
+      "stripMetadata bytes differ for " & label
+    doAssert actual.replaceStatus == expect.replaceStatus,
+      "replaceMetadata status differs for " & label
+    doAssert actual.replaced == expect.replaced,
+      "replaceMetadata bytes differ for " & label
+    doAssert actual.profileStatus == expect.profileStatus,
+      "readIccProfile status differs for " & label
+    doAssert actual.profile == expect.profile,
+      "readIccProfile bytes differ for " & label
+
 proc runWorker(work: Work) {.thread.} =
   var
     rows: JpegRows
@@ -107,6 +148,7 @@ proc runWorker(work: Work) {.thread.} =
   discard ready.fetchAdd(1)
   while ready.load() < Workers:
     sleep(1)
+  checkMeta(work)
   for pass in 0 ..< Passes:
     for turn in 0 ..< Fixtures.len:
       let
@@ -140,6 +182,11 @@ proc checkThreads() =
     doAssert (serial.reads[^1].status == jsOk) == (fixture.cut == 0), fixture.path
     doAssert serial.copied == jsOk and serial.written == jsOk, fixture.path
     work.serial[i] = serial
+  for which in 0 .. 1:
+    let i = Fixtures.high - which
+    work.meta[which] = metadataOf(work.data[i])
+    doAssert work.meta[which].copied == jsOk and work.meta[which].stripStatus == jsOk and
+      work.meta[which].replaceStatus == jsOk, Fixtures[i].path
   for i in 0 ..< Workers:
     work.id = i
     createThread(threads[i], runWorker, work)
