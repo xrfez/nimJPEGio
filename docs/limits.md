@@ -96,9 +96,10 @@ After an `IOError` an old file is as it was, and an absent one is still absent.
   On POSIX this includes `/dev/stdout`, `/dev/stderr` and `/dev/fd/N`, and on
   Linux it also includes `/proc/self/fd/N` and `/proc/<pid>/fd/N`. Symbolic links
   to these paths work too. On POSIX, a named pipe that nobody reads makes the
-  call wait in `open` until a reader comes. When standard output is redirected to a file,
-  `writeJpeg("/dev/stdout", ...)` writes the JPEG into the file the caller still holds open.
-  A failed direct write can leave part of the JPEG in the open file.
+  call wait in `open` until a reader comes. When standard output is redirected
+  to a file, `writeJpeg("/dev/stdout", ...)` writes the JPEG into the file the
+  caller still holds open. A failed direct write can leave part of the JPEG in
+  the open file.
 
 ## What a status means
 
