@@ -239,6 +239,10 @@ it grows; a fresh `JpegEncoder()` holds no spare. The coefficient store lets the
 encoder finish reading the input before appending anything, even when the
 pixels are part of the destination.
 
+[`tests/tjpegthreads.nim`](../tests/tjpegthreads.nim) compares decode results, pixels,
+metadata copies and encoded bytes from eight threads with a serial run. Each thread
+reuses its own decoder and encoder.
+
 ## Safety and speed
 Input cannot be trusted. Indices and sizes are checked with ordinary `if`s, except in the
 hot kernels, which run with overflow and bounds checks off and state their invariants

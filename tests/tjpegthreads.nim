@@ -1,0 +1,148 @@
+## Compares eight workers reusing their own JPEG workspaces with a serial run.
+## A global coefficient block in the sequential decoder made workers disagree on pixels.
+
+import std/[assertions, atomics, importutils, os]
+import nimJPEGio
+import utils/jpegread
+
+privateAccess(JpegRows)
+
+type
+  Fixture = object
+    path: string
+    scale: JpegScale
+    byRows, cmyk: bool
+    cut: int
+
+  Outcome = object
+    reads: seq[JpegResult]
+    pixels, segments, encoded: seq[byte]
+    copied, written: JpegStatus
+
+const
+  Workers = 8
+  Passes = 8
+  RowsPerCall = 3
+  DataDir = currentSourcePath().parentDir / "data"
+  Fixtures = [
+    Fixture(path: "jpeg/ycc420_64x48_q75.jpg"),
+    Fixture(path: "jpeg/ycc444_33x17_rstrow.jpg", byRows: true),
+    Fixture(path: "jpeg/grey_64x48_rst3.jpg", cut: 23),
+    Fixture(path: "jpeg/enc_420_nonint_35x19.jpg", byRows: true),
+    Fixture(path: "jpeg/enc_420_inter_35x19.jpg"),
+    Fixture(path: "jpeg/ycc422_64x48_q75.jpg", scale: jscHalf),
+    Fixture(path: "jpeg/ycc420_17x33_q16bit.jpg"),
+    Fixture(path: "jpeg/rgb_33x17_q90.jpg", byRows: true),
+    Fixture(path: "jpeg/rgb_64x48_q95.jpg"),
+    Fixture(path: "jpeg/grey_64x48_opt.jpg", scale: jscEighth),
+    Fixture(path: "jpeg/enc_odd_sampling_40x27.jpg"),
+    Fixture(path: "jpeg/enc_h4_sampling_41x9.jpg"),
+    Fixture(path: "jpeg/enc_v4_sampling_9x41.jpg", byRows: true),
+    Fixture(path: "jpeg/enc_rst_fill_48x24.jpg"),
+    Fixture(path: "jpeg/enc_two_scans_33x20.jpg"),
+    Fixture(path: "jpeg/progressive_64x48.jpg", byRows: true),
+    Fixture(path: "jpeg/progressive_420_64x48_rst2.jpg"),
+    Fixture(path: "jpeg/enc_prog_rst_420_48x24.jpg", cut: 23, byRows: true),
+    Fixture(path: "jpeg/enc_prog_rst_nosa_420_32x24.jpg", scale: jscQuarter),
+    Fixture(path: "jpeg/enc_prog_odd_40x27.jpg"),
+    Fixture(path: "jpeg/enc_prog_deep3_444_24x16.jpg"),
+    Fixture(path: "jpeg/enc_prog_bands_rst_grey_96x40.jpg", byRows: true),
+    Fixture(path: "jpeg/progressive_444_33x17_noise.jpg"),
+    Fixture(path: "jpeg/progressive_grey_64x48_rst3.jpg", scale: jscHalf, byRows: true),
+    Fixture(path: "jpeg/cmyk_17x9_q50.jpg"),
+    Fixture(path: "jpeg/enc_cmyk_jfif_24x16.jpg", cmyk: true),
+    Fixture(path: "jpeg/ycck_32x24_q90.jpg", byRows: true),
+    Fixture(path: "jpeg/progressive_cmyk_32x24.jpg"),
+    Fixture(path: "meta/camera.jpg"),
+    Fixture(path: "meta/motorola.jpg", byRows: true),
+  ]
+
+type Work = object
+  id: int
+  data: array[Fixtures.len, seq[byte]]
+  serial: array[Fixtures.len, Outcome]
+
+var ready: Atomic[int]
+
+proc runCase(
+    rows: var JpegRows, enc: var JpegEncoder, data: openArray[byte], fixture: Fixture
+): Outcome =
+  let opts =
+    JpegOptions(scale: fixture.scale, output: (if fixture.cmyk: joCmyk else: joRgb))
+  let header =
+    if fixture.byRows:
+      rows.startRows(data, opts)
+    else:
+      peekJpeg(data, opts)
+  result.reads.add header
+  let
+    width = outputWidth(header.info, opts.scale)
+    height = outputHeight(header.info, opts.scale)
+  result.pixels = newSeq[byte](outputSize(header.info, opts))
+  if fixture.byRows:
+    let rowBytes = width * outputChannels(header.info, opts.output)
+    for row in countup(0, height - 1, RowsPerCall):
+      let stop = min(row + RowsPerCall, height) * rowBytes
+      result.reads.add rows.nextRows(
+        data, result.pixels.toOpenArray(row * rowBytes, stop - 1)
+      )
+  else:
+    # Use the same decoder that startRows uses, including after a partial picture.
+    result.reads.add rows.dec.decodeJpeg(data, result.pixels, opts)
+
+  var encOpts = JpegEncodeOptions(
+    layout: (if fixture.cmyk: jlCmyk else: jlRgb),
+    progressive: header.info.progressive,
+    restartInterval: header.info.restartInterval,
+  )
+  result.copied = copySegments(data, encOpts.segments)
+  result.written = enc.encodeJpeg(result.pixels, width, height, result.encoded, encOpts)
+  result.segments = move(encOpts.segments)
+
+proc runWorker(work: Work) {.thread.} =
+  var
+    rows: JpegRows
+    enc: JpegEncoder
+  # Even a worker with small fixtures waits for all the others to start.
+  discard ready.fetchAdd(1)
+  while ready.load() < Workers:
+    sleep(1)
+  for pass in 0 ..< Passes:
+    for turn in 0 ..< Fixtures.len:
+      let
+        i = (turn + work.id * 3 + pass) mod Fixtures.len
+        fixture = Fixtures[i]
+        actual = runCase(rows, enc, work.data[i], fixture)
+        label = fixture.path & ", worker " & $work.id & ", pass " & $pass
+      doAssert actual.reads == work.serial[i].reads,
+        "decode results differ for " & label
+      doAssert actual.pixels == work.serial[i].pixels,
+        "decoded pixels differ for " & label
+      doAssert actual.copied == work.serial[i].copied,
+        "metadata status differs for " & label
+      doAssert actual.segments == work.serial[i].segments,
+        "metadata bytes differ for " & label
+      doAssert actual.written == work.serial[i].written,
+        "encode status differs for " & label
+      doAssert actual.encoded == work.serial[i].encoded,
+        "encoded bytes differ for " & label
+
+proc checkThreads() =
+  var
+    work: Work
+    rows: JpegRows
+    enc: JpegEncoder
+    threads: array[Workers, Thread[Work]]
+  for i, fixture in Fixtures:
+    work.data[i] = readBytes(DataDir / fixture.path)
+    work.data[i].setLen(work.data[i].len - fixture.cut)
+    let serial = runCase(rows, enc, work.data[i], fixture)
+    doAssert (serial.reads[^1].status == jsOk) == (fixture.cut == 0), fixture.path
+    doAssert serial.copied == jsOk and serial.written == jsOk, fixture.path
+    work.serial[i] = serial
+  for i in 0 ..< Workers:
+    work.id = i
+    createThread(threads[i], runWorker, work)
+  joinThreads(threads)
+
+checkThreads()
