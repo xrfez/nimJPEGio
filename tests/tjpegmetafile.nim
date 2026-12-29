@@ -8,7 +8,9 @@
 ##   losing the folder of a relative link, copying over the target instead of
 ##   renaming. Without the hop limit a cycle hangs.
 ## - permissions: creating every file with 0600 or with 0666, not copying the mode,
-##   adding a write bit, refusing or skipping a read-only target.
+##   or adding a write bit.
+## - target handling: using writeAtomically let a read-only file be replaced,
+##   turned a named pipe into a file and left redirected stdout's open file untouched.
 ## - refusals: ignoring the limit for the input, the result or the segments, limits
 ##   off by one, ignoring a missing SOI, a cut or invalid segments, writing despite
 ##   a refusal, leaving a temporary file.
@@ -29,10 +31,12 @@ import nimJPEGio
 
 when defined(windows):
   import std/winlean
-elif defined(linux):
+elif defined(posix):
   import std/posix
 
 when defined(linux):
+  import ./utils/linuxcaps
+
   {.passL: "-Wl,--wrap=open,--wrap=stat,--wrap=write,--wrap=fchmod,--wrap=close".}
 
   type Fault = enum
@@ -61,7 +65,7 @@ when defined(linux):
   proc wrapOpen(
       path: cstring, flags: cint, mode: Mode
   ): cint {.exportc: "__wrap_open", cdecl, raises: [].} =
-    if strikes(nameTaken):
+    if (flags and O_CREAT) != 0 and strikes(nameTaken):
       errno = EEXIST
       result = -1
     else:
@@ -229,21 +233,71 @@ for strip in [true, false]:
       writeFile(src, original)
       let saved = getFilePermissions(dst)
       when defined(posix):
-        let readOnly = {fpUserRead, fpGroupRead}
-        for kept in [readOnly, readOnly + {fpUserWrite}]:
-          writeFile(dst, Old)
-          setFilePermissions(dst, kept)
-          doAssert edit(src, dst, strip, comment) == jsOk, "restricted POSIX target"
-          doAssert getFilePermissions(dst) == kept, "target permissions changed"
-          doAssert bytes(dst) == expected, "restricted target bytes differ"
-          setFilePermissions(dst, saved)
-      elif defined(windows):
+        let kept = {fpUserRead, fpUserWrite, fpGroupRead}
+        setFilePermissions(dst, kept)
+        doAssert edit(src, dst, strip, comment) == jsOk, "restricted POSIX target"
+        doAssert getFilePermissions(dst) == kept, "target permissions changed"
+        doAssert bytes(dst) == expected, "restricted target bytes differ"
+        setFilePermissions(dst, saved)
+      if defined(linux) or defined(windows) or not isAdmin():
         writeFile(dst, Old)
-        setFilePermissions(dst, saved - {fpUserWrite})
-        expectIo dst:
-          discard edit(src, dst, strip, comment)
-        doAssert readFile(dst) == Old, "read-only target changed"
-      setFilePermissions(dst, saved)
+        let readOnly = {fpUserRead, fpGroupRead, fpOthersRead}
+        setFilePermissions(dst, readOnly)
+        when defined(linux):
+          let hadOverride = setOverride(false)
+        try:
+          expectIo dst:
+            discard edit(src, dst, strip, comment)
+          doAssert readFile(dst) == Old, "read-only target changed"
+        finally:
+          when defined(linux):
+            discard setOverride(hadOverride)
+          setFilePermissions(dst, saved)
+
+    when defined(posix):
+      block pipe:
+        let fifo = dir / "pipe.jpg"
+        doAssert mkfifo(fifo.cstring, Mode(0o600)) == 0
+        # Open the reader first so the writer never waits for it.
+        let reader = posix.open(fifo.cstring, O_RDONLY or O_NONBLOCK)
+        doAssert reader >= 0
+        defer:
+          discard posix.close(reader)
+          removeFile(fifo)
+        doAssert edit(src, fifo, strip, comment) == jsOk
+        var info: Stat
+        doAssert lstat(fifo.cstring, info) == 0 and S_ISFIFO(info.st_mode),
+          "pipe was replaced"
+        var received = newSeq[byte](expected.len + 1)
+        let count = posix.read(reader, addr received[0], received.len)
+        doAssert count == expected.len, "pipe received the wrong byte count"
+        received.setLen(count)
+        doAssert received == expected, "pipe received different bytes"
+
+    when defined(linux):
+      block redirectedOutput:
+        let
+          target = dir / "stdout.jpg"
+          output = open(target, fmReadWrite)
+        defer:
+          output.close()
+          removeFile(target)
+        output.write(repeat(Old, expected.len))
+        output.flushFile()
+        stdout.flushFile()
+        let saved = dup(STDOUT_FILENO)
+        doAssert saved >= 0
+        try:
+          # Even a rename follows procfs to the private file.
+          doAssert dup2(cint(output.getFileHandle()), STDOUT_FILENO) == STDOUT_FILENO
+          doAssert edit(src, "/dev/stdout", strip, comment) == jsOk
+        finally:
+          let restored = dup2(saved, STDOUT_FILENO)
+          let closed = posix.close(saved)
+          doAssert restored == STDOUT_FILENO and closed == 0
+        output.setFilePos(0)
+        doAssert output.readAll().mapIt(byte(it)) == expected,
+          "open descriptor received different bytes"
 
     block refusals:
       let before = entries(dir)
