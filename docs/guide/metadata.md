@@ -103,8 +103,10 @@ echo photo.len - shared.len, " bytes of metadata removed"
 
 Use `pixelsPerInch` for resolution in both axes. It uses JFIF first and
 EXIF if JFIF has no physical density. Zero means no physical density was
-found. Use `readIccProfile` with an empty byte sequence to collect the
-embedded profile.
+found. `readJpeg` and `decodeJpeg` put the embedded profile in `picture.profile`
+when there are decoded pixels and a complete set of ICC chunks. `upright` keeps
+the profile. To read the profile without decoding pixels, use `readIccProfile`
+with an empty byte sequence.
 
 ## Copy metadata to a new file
 

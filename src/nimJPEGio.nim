@@ -151,7 +151,8 @@
 ## In your own buffer the rows are tightly packed from the top, unless
 ## `JpegOptions.stride` sets the bytes from one row to the next or `bottomUp` puts the
 ## bottom row first. The bytes between the rows are never written. A `JpegPicture`
-## always has packed rows from the top.
+## always has packed rows from the top. Its `profile` holds the reassembled ICC
+## profile when the file supplies a complete set of chunks and decoding yields pixels.
 ## In a partly decoded picture the alpha of the filled MCUs is
 ## `JpegOptions.fillAlpha` (0, transparent, by default).
 ## For display, apply the EXIF orientation reported by `JpegInfo.orientation`.

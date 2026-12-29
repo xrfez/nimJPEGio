@@ -279,7 +279,7 @@ Raises nothing.
 proc readJpeg(path: string; opts = JpegOptions(); maxBytes = 1 shl 28): JpegPicture
 ```
 
-Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the file cannot be opened or read. The JPEG status accompanies the pixels, including when a damaged scan gives a partial picture. Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`. The output is RGB unless `opts.output` says otherwise. The rows are tightly packed from the top: `opts.stride` and `opts.bottomUp` are not looked at. For `joCmyk`, `picture.inverted` records the ink convention resolved from `opts.inverted` and the source markers. File reads can block. While reading, the input buffer can use about twice `maxBytes`. Process memory can briefly exceed that as the buffer moves. A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
+Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the file cannot be opened or read. The JPEG status accompanies the pixels, including when a damaged scan gives a partial picture. Input beyond `maxBytes`, or a negative limit, returns `jsTooLarge`. The output is RGB unless `opts.output` says otherwise. The rows are tightly packed from the top: `opts.stride` and `opts.bottomUp` are not looked at. For `joCmyk`, `picture.inverted` records the ink convention resolved from `opts.inverted` and the source markers. File reads can block. While reading, the input buffer can use about twice `maxBytes`. Process memory can briefly exceed that as the buffer moves. A picture whose decode wrote nothing has an empty `pixels` that holds no memory. `profile` holds the ICC chunks joined by `readIccProfile` when there are pixels and a complete profile.
 
 Raises: IOError.
 
@@ -404,7 +404,7 @@ Raises nothing.
 func upright(picture: JpegPicture): JpegPicture
 ```
 
-Returns the picture in display order with orientation 1. Orientations 5..8 swap its width and height. The status, ink convention and stored-axis metadata stay intact. Orientation 0 becomes 1 whatever the layout. For orientations other than 0 and 1, returns the picture as supplied if the layout is invalid or the picture lacks pixels required for the turn.
+Returns the picture in display order with orientation 1. Orientations 5..8 swap its width and height. The status, ICC profile, ink convention and stored-axis metadata stay intact. Orientation 0 becomes 1 whatever the layout. For orientations other than 0 and 1, returns the picture as supplied if the layout is invalid or the picture lacks pixels required for the turn.
 
 Raises nothing.
 
@@ -416,7 +416,7 @@ Raises nothing.
 proc decodeJpeg(data: openArray[byte]; opts = JpegOptions()): JpegPicture
 ```
 
-Decodes a whole JPEG file or stream that carries its own tables into new pixels, in its stored orientation. The output is RGB unless `opts.output` says otherwise. Never raises: check the picture with `ok`. A damaged or cut stream can give a partial picture that is not `ok` but has pixels. The rows are tightly packed from the top: `opts.stride` and `opts.bottomUp` are not looked at. A picture whose decode wrote nothing has an empty `pixels` that holds no memory. For `joCmyk`, `picture.inverted` records the ink convention resolved from `opts.inverted` and the source markers. The pixels take at most `opts.maxSamples` bytes, and the decode needs working memory beside them. Running out of memory ends the program: lower the limits in `opts` for files from strangers.
+Decodes a whole JPEG file or stream that carries its own tables into new pixels, in its stored orientation. The output is RGB unless `opts.output` says otherwise. Never raises: check the picture with `ok`. A damaged or cut stream can give a partial picture that is not `ok` but has pixels. The rows are tightly packed from the top: `opts.stride` and `opts.bottomUp` are not looked at. A picture whose decode wrote nothing has an empty `pixels` that holds no memory. `profile` holds the ICC chunks joined by `readIccProfile` when there are pixels and a complete profile. For `joCmyk`, `picture.inverted` records the ink convention resolved from `opts.inverted` and the source markers. The pixels take at most `opts.maxSamples` bytes, and the decode needs working memory beside them. Running out of memory ends the program: lower the limits in `opts` for files from strangers.
 
 Raises nothing.
 
@@ -426,7 +426,7 @@ Raises nothing.
 proc decodeJpeg(data: string; opts = JpegOptions()): JpegPicture
 ```
 
-Decodes the bytes held in a string, such as the result of `readFile`. The string is not copied. It is the file's contents, not its path: use `readJpeg` for a path. The rows are packed from the top as in the byte overload. For `joCmyk`, `picture.inverted` records the ink convention as in the byte overload.
+Decodes the bytes held in a string, such as the result of `readFile`. The string is not copied. It is the file's contents, not its path: use `readJpeg` for a path. The rows are packed from the top as in the byte overload. The ICC profile is collected as in the byte overload. For `joCmyk`, `picture.inverted` records the ink convention as in the byte overload.
 
 Raises nothing.
 
@@ -872,6 +872,7 @@ JpegPicture = object
                   ## decode options and source markers. False: they are ink amounts, 0 for no
                   ## ink. Always false for the other outputs.
   pixels*: seq[byte]         ## interleaved samples in packed rows, empty without a picture
+  profile*: seq[byte]        ## Source ICC profile, empty if missing, damaged or refused.
 ```
 
 Decoded pixels and their source metadata.

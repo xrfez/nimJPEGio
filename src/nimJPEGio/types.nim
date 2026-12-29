@@ -278,6 +278,7 @@ type
       ## decode options and source markers. False: they are ink amounts, 0 for no
       ## ink. Always false for the other outputs.
     pixels*: seq[byte] ## interleaved samples in packed rows, empty without a picture
+    profile*: seq[byte] ## Source ICC profile, empty if missing, damaged or refused.
 
   JpegTables* = object
     ## Quantisation and Huffman tables, read from a tables-only stream or
