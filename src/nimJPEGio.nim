@@ -86,8 +86,9 @@
 ## of a bit following the one of the bit above it; a scan that repeats, overlaps,
 ## skips a bit or refines what was never sent is refused (a corrupt file may therefore
 ## show less than a decoder that only warns would show). Together with a limit of
-## `JpegOptions.maxScans` scans (default `MaxProgressiveScans`, 500; a caller may lower
-## it), this bounds the time: the worst work is `maxScans` passes over the source block grid, whatever
+## `JpegOptions.maxScans` scans (default `MaxProgressiveScans`, 100; a caller may lower
+## or raise it), this bounds the time: the worst work is `maxScans` passes over the source block
+## grid, whatever
 ## the stream says (a scan sent 500 times is refused at its second sending). The first scan of a component needs its quantisation table (it is the table
 ## as first used that dequantises the whole component), and a scan needs the Huffman
 ## tables it uses at its own place in the stream (tables may be defined again between

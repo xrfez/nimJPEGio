@@ -580,7 +580,7 @@ Raises nothing.
 ### `MaxProgressiveScans`
 
 ```nim fragment
-MaxProgressiveScans = 500
+MaxProgressiveScans = 100
 ```
 
 The default limit on progressive scans. A scan beyond it returns `jsBadScan`. The writer uses 6 scans for grey, 10 for YCbCr, 14 for RGB and 18 for CMYK and YCCK.
@@ -772,7 +772,7 @@ JpegOptions {.requiresInit.} = object
   inverted*: JpegInverted = jiAuto ## whether four-component samples are stored inverted
   fancy*: bool = true ## triangle upsampling where it applies; false: replication. At `jscEighth`
                       ## subsampled chroma is replicated either way, as libjpeg does.
-  maxScans*: int = 500       ## most scans of a progressive stream (`jsBadScan` beyond)
+  maxScans*: int = 100       ## most scans of a progressive stream (`jsBadScan` beyond)
   stride*: int = 0 ## Bytes from one row of the caller's buffer to the next. 0: tightly packed. Less
                    ## than the bytes of a row is `jsBadSize`. The bytes between the rows are not
                    ## written, and the last row needs none behind it. Calls that give a

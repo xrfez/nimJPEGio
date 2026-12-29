@@ -143,7 +143,7 @@ proc checkDefaultRgb(path: string, components: int) =
     source = readFile(path)
     data = @(source.toOpenArrayByte(0, source.high))
     plain = readJpeg(path)
-    limited = JpegOptions(maxScans: 100)
+    limited = JpegOptions(maxScans: 90)
     size = outputSize(plain.info, limited)
   doAssert plain.status == jsOk and plain.info.components == components, path
   doAssert readJpeg(path, limited) == plain, "one option changes the output: " & path

@@ -11,6 +11,9 @@
 - `JpegStatus` has a new last value, `jsBadQuality`. An exhaustive `case` over it without
   `else` no longer compiles. Add an `else`, or a branch for the new value. An array indexed
   by it needs one more entry.
+- `JpegOptions.maxScans` and `MaxProgressiveScans` are 100, down from 500: a progressive
+  file with more scans now gives `jsBadScan`. libjpeg's own script has 10 scans and this
+  library writes at most 18. To read such a file, give a higher `maxScans`.
 - To replace an ordinary file, `writeJpeg` needs write permission in its folder.
   The replacement keeps the old permission bits and gets its own owner and access lists.
   Other hard links keep the old picture. A target the process may not write to

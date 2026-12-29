@@ -327,7 +327,7 @@ block libjpegReference:
     var opts = JpegOptions(output: joStored, scale: scale)
     if info.components == 4:
       opts.output = joCmyk
-    if name == "enc_prog_deep_scans_8x8":
+    if name in ["enc_prog_many_scans_8x8", "enc_prog_deep_scans_8x8"]:
       opts.maxScans = 900
     let got = decode(data, info, opts)
     if not got.res.ok or $outputWidth(info, scale) != fields[2] or

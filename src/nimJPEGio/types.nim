@@ -3,7 +3,9 @@
 {.push raises: [].}
 
 const
-  MaxProgressiveScans* = 500
+  # An empty scan still costs work for every block of its component, so the default stays
+  # low; libjpeg's own script has 10 scans.
+  MaxProgressiveScans* = 100
     ## The default limit on progressive scans. A scan beyond it returns `jsBadScan`.
     ## The writer uses 6 scans for grey, 10 for YCbCr, 14 for RGB and 18 for
     ## CMYK and YCCK.

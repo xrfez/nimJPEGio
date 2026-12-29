@@ -187,7 +187,7 @@ only where a block uses that symbol.
 | `maxHeight` | 65535 | Source height |
 | `maxSamples` | 2^28 | Scaled area times source components and scaled area times output channels |
 | `maxSourceBlocks` | 2^22 | Padded source blocks at a reduced scale |
-| `maxScans` | 500 | Progressive scans |
+| `maxScans` | 100 | Progressive scans |
 
 A sequential picture whose first scan holds every component is decoded
 with one row of MCUs in memory, or two where `fancy` enlarges its chroma up and down. Beside
