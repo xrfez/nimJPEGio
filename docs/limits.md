@@ -31,6 +31,9 @@
 - Colour conversion from CMYK to grey or RGB is approximate. For
   profile-based conversion, read the ICC profile with `readIccProfile` and
   pass the source samples and profile to a colour management library.
+- Resizing to a size you name. A reduced decode only halves each side, to
+  1/2, 1/4 or 1/8, rounded up. A 4000 by 3000 photo is 2000, 1000 or 500
+  pixels wide, never 256. See [decode a thumbnail](guide/thumbnails.md).
 
 ## Editing metadata
 
