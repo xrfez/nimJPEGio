@@ -95,11 +95,13 @@
 ## A script need not send everything: when whole scans are followed by the end of image
 ## and the DC of every component was sent, the status is `jsOk`, and `JpegInfo.incomplete`
 ## says that the script ended before every coefficient reached its last bit (the picture
-## is then coarser; libjpeg's block smoothing of such pictures is not done). A stream that
-## ends inside a scan, or with no end of image after its last scan, or before the DC of a
-## component, or that is damaged, is decoded as it stands with status `jsTruncated` (or
-## `jsDamaged`) and `mcus` counting the MCUs with their DC; a block that the cut falls
-## inside keeps what the scans before gave it.
+## is then coarser; libjpeg's block smoothing of such pictures is not done). When all scans
+## of a complete script decode cleanly, the result is `jsOk` and the full picture even
+## without the end-of-image marker. A stream cut inside a scan or between scans before
+## the script is complete, or ending before the DC of a component, gives `jsTruncated`
+## if there is no earlier fault. The picture keeps what the scans gave it, with `mcus`
+## counting the MCUs with their DC. A block that the cut falls inside keeps what the
+## scans before gave it.
 ##
 ## Decoding hostile input
 ## ======================
@@ -155,13 +157,8 @@
 ## Use `orientPixels` for a buffer or `upright` for a `JpegPicture`.
 ## Orientations 5..8 swap width and height (and the density axes).
 ##
-## Colour: the caller may state the colour model (TIFF and PDF say it
-## themselves) or leave `jcDefault`, which uses the rule of libjpeg and the
-## Adobe note: with three components a JFIF segment means YCbCr; else an Adobe
-## segment with transform 0 means RGB, otherwise YCbCr; with no marker they are
-## YCbCr unless their ids are the letters 'R', 'G', 'B' (then RGB). With four
-## components (JFIF is ignored) no Adobe segment means CMYK, Adobe transform 0
-## CMYK and any other transform YCCK.
+## Set `JpegOptions.colour` when the container states the colour model, as in TIFF
+## or PDF. With `jcDefault`, the decoder uses the rule documented under `JpegColour`.
 ##
 ## Two components, as in PDF images of two inks, have no model: `JpegInfo.colour` is
 ## `jcDefault`. `joStored` gives both samples of a pixel and `joGrey` the first

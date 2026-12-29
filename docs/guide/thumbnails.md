@@ -1,15 +1,14 @@
 # Decode a thumbnail
 
-Use reduced decoding for previews. Choose `jscHalf`, `jscQuarter` or
-`jscEighth` to reduce each side. Dimensions round up. The decoder makes
+Use reduced decoding for previews. Choose `jscHalf` (1/2), `jscQuarter` (1/4) or
+`jscEighth` (1/8) to reduce each side. Dimensions round up. The decoder makes
 the small picture directly, without the full-size one. A progressive file still
 needs memory for its full size, 128 bytes per 8x8 block.
 
-It does not resize to a size you name. A reduced decode only halves each
-side, to 1/2, 1/4 or 1/8, rounded up. A 4000 by 3000 photo is 2000 by
-1500, 1000 by 750 or 500 by 375, never 256 pixels on a side. Decode at the
-smallest of those scales that is still at least as large as the size you
-want, then resample the pixels yourself, or with Pixie after you
+A 4000 by 3000 photo decodes at those scales to 2000 by 1500, 1000 by 750
+or 500 by 375. Decode at the smallest scale that still meets both of
+your target dimensions, or use `jscFull` if even `jscHalf` is too small.
+Then resample the pixels yourself, or with Pixie after you
 [move them into an image](pixie.md).
 
 This example writes `thumbnail.jpg`. For a sound 7 by 5 JPEG, it prints
