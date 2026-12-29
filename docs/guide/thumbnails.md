@@ -5,10 +5,12 @@ Use reduced decoding for previews. Choose `jscHalf` (1/2), `jscQuarter` (1/4) or
 the small picture directly, without the full-size one. A progressive file still
 needs memory for its full size, 128 bytes per 8x8 block.
 
+These are the only sizes: the library does not resize to a size you name.
 A 4000 by 3000 photo decodes at those scales to 2000 by 1500, 1000 by 750
 or 500 by 375. Decode at the smallest scale that still meets both of
 your target dimensions, or use `jscFull` if even `jscHalf` is too small.
-Then resample the pixels yourself, or with Pixie after you
+For EXIF orientations 5 to 8 the sides are compared swapped, since the scale
+applies to the stored picture. Then resample the pixels yourself, or with Pixie after you
 [move them into an image](pixie.md).
 
 This example writes `thumbnail.jpg`. For a sound 7 by 5 JPEG, it prints

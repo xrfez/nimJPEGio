@@ -667,7 +667,17 @@ JpegColour = enum
 
 Colour model of the stored components.
 
-With `jcDefault`, one component is grey, two have no inferred model, and four are CMYK with no Adobe marker before the first scan or with Adobe transform 0, and YCCK with any other Adobe transform. With three components, JFIF before the first scan gives YCbCr and takes precedence over Adobe, where transform 0 gives RGB and any other transform gives YCbCr, while with neither marker before the first scan only the component IDs `R`, `G`, `B` in that order give RGB, with YCbCr for all other IDs.
+When reading with `jcDefault`, only markers before the first scan count. One component is grey and two have no inferred model. Four components are CMYK with no Adobe marker or with Adobe transform 0, and YCCK with any other Adobe transform; JFIF is ignored. Three components take the first rule that matches:
+
+- JFIF: YCbCr.
+
+- Adobe transform 0: RGB.
+
+- Any other Adobe transform: YCbCr.
+
+- Component IDs `R`, `G`, `B` in that order: RGB.
+
+- Otherwise: YCbCr.
 
 ### `JpegInverted`
 
