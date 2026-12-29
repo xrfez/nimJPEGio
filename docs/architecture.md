@@ -360,6 +360,10 @@ beside them. `-d:jpegChecked` turns the checks back on.
   Huffman choices, shared tables and rows stored bottom-up.
 - `tests/tpages.nim` checks page links, index reachability, README length, status coverage and
   the generated API reference. It compiles and runs the Markdown examples.
+- `tests/ttasks.nim` checks test task arguments, exit codes, concurrent builds, and builds in
+  nested and copied checkouts.
+- `tests/tformat.nim` checks the same files that `nim fmt` formats, including `config.nims`
+  and the Nim files in `bench/`.
 - `tools/apidoc.nim` generates the [API reference](api.md) from public doc comments.
 
 ## Benchmark

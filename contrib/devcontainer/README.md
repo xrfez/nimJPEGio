@@ -37,7 +37,9 @@ every system: what runs only on Windows is tested by CI.
     nim testRelease             # as -d:release, then as -d:danger
     nim asan                    # under AddressSanitizer (clang)
     nim count                   # instruction counts; judges this GCC's file (x86-64-v3)
-    nim fmt                     # format every file (x86-64 only)
+    nim fmt                     # format config.nims and Nim files in src, tests, tools, and bench
     nim docs                    # the HTML documentation
+
+Run the test and format tasks from the checkout root. `nim fmt` requires `nph` (x86-64 only).
 
 Not included: zig (the `zig*` tasks and `nim winRelease` need it).

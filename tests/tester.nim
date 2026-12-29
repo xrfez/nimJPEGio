@@ -83,7 +83,8 @@
 ## then. With --once or --compile-only there is no second try: a plain run mends the
 ## cache, or removing the folder in it that has the file's name.
 ## The tester's own compiler cache is bin/tester-cache in the checkout (tests/tester.nims);
-## `nim test` and the other tasks use bin/tester-task-cache.
+## `nim test` and the other tasks build it in a folder of their own, bin/tester-build-<n>, and keep
+## the program as bin/tester-task-<hash of its source, settings, compiler and checkout>.
 ## A failing file is run once more; if it then passes it is reported FLAKY (a bug
 ## to chase, not noise). The failing run's log is kept as `<name>.fail.log` and its
 ## end is printed with either verdict. Prints "N of M passed, K FAILED, F flaky" and exits 1 on
