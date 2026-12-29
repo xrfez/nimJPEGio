@@ -6,6 +6,7 @@
 ## `RUN git config --system --add safe.directory '*'` before USER, or when no job of ci.yml runs
 ## `docker build` on the folder. CI's job `container` proves that the image builds and that the
 ## suite passes in it.
+## The builds matrix also tests the minimum Nim version declared in nimJPEGio.nimble.
 ## The package scan assumes CI uses no folded `run:` blocks or redirections in its install
 ## commands, and no step names that look like `apt install` commands.
 ## Both files name every checksum of Nim, with the same 64 hexadecimal digits, also where only one
@@ -24,6 +25,7 @@
 ## Dropping `/README.md` from the root README's link fails the link check.
 ## Commenting out the build step in ci.yml fails the build check.
 ## Misspelling the folder, keeping comments or not asking for `docker build` fails its cases.
+## Changing the minimum version in nimJPEGio.nimble alone fails the builds matrix check.
 
 import std/[os, sequtils, strutils]
 
@@ -100,20 +102,21 @@ proc addresses(text: string): seq[string] =
 
 proc checkNimValues(dockerfile, ci: string) =
   ## The version, the release and every checksum of Nim are the same in both files.
+  let defaults = ci.multiReplace(("&nimVersion ", ""), ("&nimLinuxX64Sha256 ", ""))
   for name in [
     "NIM_VERSION", "NIM_NIGHTLY", "NIM_SHA256_LINUX_X64", "NIM_SHA256_LINUX_ARM64",
     "NIM_SHA256_MACOSX_ARM64", "NIM_SHA256_WINDOWS_X64",
   ]:
     let
       here = dockerfile.setting("ARG " & name & "=")
-      used = ci.setting("  " & name & ": ")
+      used = defaults.setting("  " & name & ": ")
     doAssert here.len > 0, "the Dockerfile has no ARG " & name
     doAssert used == here, name & ": ci.yml has " & used & ", the Dockerfile " & here
     if "SHA256" in name:
       doAssert here.isSha256, name & " is not a SHA-256: " & here
 
 proc checkNimAddresses(dockerfile, ci: string) =
-  ## Every step `Nim` of ci.yml tries the Dockerfile's two places, in the same order.
+  ## Each `Nim` step definition names the Dockerfile's two places, in the same order.
   let linux = dockerfile.addresses
   doAssert linux.len == 2, "the Dockerfile does not name two places for Nim"
   # macOS and Windows take the archive from the same places, under names of their own.
@@ -124,7 +127,7 @@ proc checkNimAddresses(dockerfile, ci: string) =
       linux[1].replace("-${a}.tar.xz", "-windows_x64.zip"),
     ]
   var found: seq[seq[string]] = @[]
-  for step in ci.split("- name: Nim\n")[1 .. ^1]:
+  for step in ci.split("name: Nim\n")[1 .. ^1]:
     found.add step.addresses
     doAssert found[^1] in [linux, macos, windows],
       "ci.yml gets Nim from " & $found[^1] & ", the Dockerfile from " & $linux
@@ -190,6 +193,12 @@ proc main() =
 
   checkNimValues(dockerfile, ci)
   checkNimAddresses(dockerfile, ci)
+  let
+    minimum = page(root / "nimJPEGio.nimble").setting("requires \"nim >= ")
+    tested = ci.setting("          - version: ")
+  doAssert minimum.len > 0 and tested == minimum,
+    "builds matrix minimum Nim is " & tested & ", nimJPEGio.nimble requires " & minimum
+
   let
     nim = dockerfile.setting("ARG NIM_VERSION=")
     nph = dockerfile.setting("ARG NPH_VERSION=")
