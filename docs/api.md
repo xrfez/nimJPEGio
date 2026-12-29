@@ -580,7 +580,7 @@ Raises nothing.
 ### `MaxProgressiveScans`
 
 ```nim fragment
-MaxProgressiveScans = 500
+MaxProgressiveScans = 100
 ```
 
 The default limit on progressive scans. A scan beyond it returns `jsBadScan`. The writer uses 6 scans for grey, 10 for YCbCr, 14 for RGB and 18 for CMYK and YCCK.
@@ -772,7 +772,7 @@ JpegOptions {.requiresInit.} = object
   inverted*: JpegInverted = jiAuto ## whether four-component samples are stored inverted
   fancy*: bool = true ## triangle upsampling where it applies; false: replication. At `jscEighth`
                       ## subsampled chroma is replicated either way, as libjpeg does.
-  maxScans*: int = 500       ## most scans of a progressive stream (`jsBadScan` beyond)
+  maxScans*: int = 100       ## most scans of a progressive stream (`jsBadScan` beyond)
   stride*: int = 0 ## Bytes from one row of the caller's buffer to the next. 0: tightly packed. Less
                    ## than the bytes of a row is `jsBadSize`. The bytes between the rows are not
                    ## written, and the last row needs none behind it. Calls that give a
@@ -883,6 +883,25 @@ JpegTables = object
 ```
 
 Quantisation and Huffman tables, read from a tables-only stream or carried over from earlier. A default value holds no table. Image definitions override caller tables. Sequential scans use the T.81 Annex K luminance (slot 0) and chrominance (slot 1) DC and AC tables when those slots are undefined. Quantisation tables, Huffman slots 2 and 3, and Huffman tables used by progressive scans require explicit definitions.
+
+### `uploadLimits`
+
+```nim fragment
+uploadLimits: JpegOptions = (output: joRgb, scale: jscFull, colour: jcDefault,
+                             maxWidth: 65535, maxHeight: 65535,
+                             maxSamples: 80000000, maxSourceBlocks: 1300000,
+                             fill: 0'u8, fillAlpha: 0'u8, inverted: jiAuto,
+                             fancy: true, maxScans: 50, stride: 0,
+                             bottomUp: false, fillGuesses: false)
+```
+
+Limits for programs that take files from strangers. To change another field, copy them: `var opts = uploadLimits`, then `opts.scale = jscEighth`.
+
+At full size they admit grey and three-component pictures of up to 26,666,666 pixels read as RGB, and 20,000,000 pixels from a CMYK or YCCK file or with four output channels. A reduced scale admits larger pictures, while their source blocks fit: a program with a limit in megapixels compares `peekJpeg`'s width times height with it.
+
+They do not limit the bytes of a file: `readJpeg` takes that as `maxBytes`, 256 MiB by default, so pass a smaller one too.
+
+A progressive file of a few hundred bytes can still make `readJpeg` or `decodeJpeg` take about 330 MiB, the returned pixels included.
 
 ### `describe`
 

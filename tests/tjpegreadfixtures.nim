@@ -45,7 +45,7 @@ block optionDefaults:
   var opts = JpegOptions()
   doAssert opts.output == joRgb and opts.scale == jscFull and opts.colour == jcDefault and
     opts.maxWidth == 65535 and opts.maxHeight == 65535 and opts.maxSamples == 1 shl 28 and
-    opts.maxSourceBlocks == 1 shl 22 and opts.maxScans == 500 and opts.fill == 0 and
+    opts.maxSourceBlocks == 1 shl 22 and opts.maxScans == 100 and opts.fill == 0 and
     opts.fillAlpha == 0 and opts.inverted == jiAuto and opts.fancy,
     "reader option defaults"
   opts.output = joStored

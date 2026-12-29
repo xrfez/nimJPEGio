@@ -3,7 +3,7 @@
 ## in one scan of a valid stream (refinement before first, overlapping bands, a bit
 ## skipped, Ah/Al not following, Se below Ss, a DC scan with Se 5, an AC scan of two
 ## components, a repeated scan) is refused with the picture of the earlier scans kept;
-## the scan limit (500 repeats, a legal stream of 128 scans); the picture after each scan;
+## the scan limit (500 repeats, legal streams of 128 and 896 scans; 100 at the default); the picture after each scan;
 ## cuts at 40 places of every progressive fixture, decoded fresh, after the same picture
 ## and after another progressive picture (bit-identical); a one-block picture cut at every
 ## byte of every scan (the half-read block is not kept); a restart marker out of order;
@@ -14,7 +14,10 @@
 ## guard is defensive); with no restore, or no copy for refinement blocks inside a run, the
 ## one-block cut test fails; the end-of-image requirement, the DC requirement, the flag and
 ## the `maxScans` option each broken fail their tests. Removing the scan limit lets
-## the 101st scan through when the caller allows only 100.
+## the 101st scan through at the default of 100; a default of 500 fails its assertion.
+## A limit capped at 100 fails the 128-scan assertion; scan 101 decoded and then refused
+## fails the swapped-scan assertion (its picture must stay that of 100 scans). The damaged
+## 500-scan stream of the timing test cannot count scans: a damage status outlasts a refusal.
 ## Progressive, the same way: the clearing of the coefficient store taken out (a cut
 ## stream depended on the old picture); the correction bits of the nonzero coefficients not
 ## counted as passed ("jsDamaged" on a valid stream); the restoring of the half-read block
@@ -185,31 +188,61 @@ proc progressiveScanBounds() =
   let (r, _) = decode(rep, Stored, 17 * 33 * 3)
   doAssert r.status == jsBadScan and r.written > 0, $r.status
   doAssert epochTime() - t0 < 0.5
-  doAssert MaxProgressiveScans == 500 and JpegOptions().maxScans == 500
+  doAssert MaxProgressiveScans == 100 and JpegOptions().maxScans == 100
   let many = readBytes(Dir / "enc_prog_many_scans_8x8.jpg")
   doAssert scanSpans(many).len == 128
-  # at the default the 128 scans are legal and complete
-  let (rm, bm) = decode(many, Stored, 64)
+  # raised, the 128 scans are legal and complete
+  let (rm, bm) = decode(many, JpegOptions(output: joStored, maxScans: 128), 64)
   doAssert rm.ok and not rm.info.incomplete
-  # lowered to 100: scan 100 is accepted, 101 refused; the picture is that of 100 scans
-  let low = JpegOptions(output: joStored, maxScans: 100)
-  let (rl, bl) = decode(many, low, 64)
+  # exactly 128 scans are accepted: a limit of 127 refuses the last one
+  doAssert decode(many, JpegOptions(output: joStored, maxScans: 127), 64)[0].status ==
+    jsBadScan
+  # at the default: scan 100 is accepted, 101 refused; the picture is that of 100 scans
+  let (rl, bl) = decode(many, Stored, 64)
   doAssert rl.status == jsBadScan and rl.written == 64
-  let (r100, b100) = decode(upToScan(many, 100), low, 64)
+  let (r100, b100) = decode(upToScan(many, 100), Stored, 64)
   doAssert r100.ok and r100.info.incomplete and b100 == bl
-  let (r101, b101) = decode(upToScan(many, 101), low, 64)
+  let (r101, b101) = decode(upToScan(many, 101), Stored, 64)
   doAssert r101.status == jsBadScan and b101 == bl
+  let more = JpegOptions(output: joStored, maxScans: 101)
+  let (rmore, _) = decode(upToScan(many, 101), more, 64)
+  doAssert rmore.ok and rmore.info.incomplete
+  # scan 101 must not change the pixels before it is refused. Scans 99 and 101 refine
+  # different coefficients, so swapping them keeps the stream legal, and then the 101st
+  # scan does change the picture
+  let manySpans = scanSpans(many)
+  let swapped =
+    many[0 ..< manySpans[98].start] & many[manySpans[100].start ..< manySpans[100].stop] &
+    many[manySpans[99].start ..< manySpans[100].start] &
+    many[manySpans[98].start ..< manySpans[98].stop] &
+    many[manySpans[100].stop ..< many.len]
+  let (s100, sb100) = decode(upToScan(swapped, 100), Stored, 64)
+  doAssert s100.ok and s100.info.incomplete
+  let (s101, sb101) = decode(swapped, Stored, 64)
+  doAssert s101.status == jsBadScan and sb101 == sb100
+  let (s101more, sbmore) = decode(upToScan(swapped, 101), more, 64)
+  doAssert s101more.ok and sbmore != sb100
+  # the same limit for a picture read by rows and at a reduced scale
+  proc byRows(data: seq[byte], opts: JpegOptions): JpegStatus =
+    var
+      rows: JpegRows
+      pixels: array[64, byte]
+    doAssert rows.startRows(data, opts).ok
+    rows.nextRows(data, pixels).status
+
+  doAssert byRows(upToScan(many, 101), JpegOptions(output: joStored)) == jsBadScan
+  doAssert byRows(upToScan(many, 101), more) == jsOk
+  let eighth = JpegOptions(scale: jscEighth)
+  doAssert decodeJpeg(upToScan(many, 101), eighth).status == jsBadScan
+  doAssert decodeJpeg(upToScan(many, 100), eighth).ok
   doAssert decode(many, JpegOptions(output: joStored, maxScans: 0), 64)[0].status ==
     jsBadScan
-  # a legal stream of 896 scans (every bit of every coefficient apart): 500 at the default
+  # a legal stream of 896 scans (every bit of every coefficient apart): 100 at the default
   let deep = readBytes(Dir / "enc_prog_deep_scans_8x8.jpg")
   doAssert scanSpans(deep).len == 896
   let t1 = epochTime()
-  let (rd, bd) = decode(deep, Stored, 64)
+  let (rd, _) = decode(deep, Stored, 64)
   doAssert rd.status == jsBadScan and rd.written == 64 and epochTime() - t1 < 0.5
-  let (r500, b500) = decode(upToScan(deep, 500), Stored, 64)
-  doAssert r500.ok and r500.info.incomplete and b500 == bd
-  doAssert decode(upToScan(deep, 501), Stored, 64)[0].status == jsBadScan
   # raised, the whole stream decodes, completely
   let (rall, _) = decode(deep, JpegOptions(output: joStored, maxScans: 900), 64)
   doAssert rall.ok and not rall.info.incomplete
@@ -489,13 +522,14 @@ proc progressiveDamagedScansTime() =
     stream.add deep[spans[n].start ..< spans[n].hdrEnd]
   var pixels = newSeq[byte](2048 * 2048)
   var dec: JpegDecoder
+  let all500 = JpegOptions(output: joStored, maxScans: 500)
 
   proc seconds(data: openArray[byte]): float =
-    ## The shortest of three decodes.
+    ## The shortest of three decodes, each with the limit of 500 scans.
     result = Inf
     for _ in 0 ..< 3:
       let t0 = epochTime()
-      let r = decodeJpeg(dec, data, pixels, Stored)
+      let r = decodeJpeg(dec, data, pixels, all500)
       result = min(result, epochTime() - t0)
       doAssert r.written == pixels.len and r.mcus == 0, $r.status
 

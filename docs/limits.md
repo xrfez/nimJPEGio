@@ -187,7 +187,7 @@ only where a block uses that symbol.
 | `maxHeight` | 65535 | Source height |
 | `maxSamples` | 2^28 | Scaled area times source components and scaled area times output channels |
 | `maxSourceBlocks` | 2^22 | Padded source blocks at a reduced scale |
-| `maxScans` | 500 | Progressive scans |
+| `maxScans` | 100 | Progressive scans |
 
 A sequential picture whose first scan holds every component is decoded
 with one row of MCUs in memory, or two where `fancy` enlarges its chroma up and down. Beside
@@ -217,15 +217,26 @@ counts whole too: raise `maxSamples` for a larger one.
 
 With the default limits, a progressive file of under 200 bytes can make
 `readJpeg` or `decodeJpeg` take about 1 GiB of memory, the returned pixels included. A 32-bit
-program can run out of memory there. A program that takes uploads should lower
-three limits.
-For pictures of up to 20 megapixels read as RGB, set
-`JpegOptions(maxSamples: 60_000_000, maxSourceBlocks: 1_000_000, maxScans: 50)`.
-The same kind of file then takes about 230 MiB, or up to about 250 MiB for a very
-long or odd shape, whose padding counts too. For CMYK files or four-channel output, use
-80,000,000 samples and 1,300,000 blocks, which allow about 330 MiB. A larger picture gives `jsTooLarge`
-at full size. At a reduced scale it is accepted while its blocks fit. A
+program can run out of memory there. A program that takes uploads should pass
+`uploadLimits`, which is `JpegOptions()` with `maxSamples: 80_000_000`,
+`maxSourceBlocks: 1_300_000` and `maxScans: 50`.
+It admits grey and three-component pictures of up to 26,666,666 pixels read as RGB, and of
+20,000,000 pixels from a CMYK file or with four output channels. The same kind of file then takes about 330 MiB,
+the returned pixels included. A larger picture gives `jsTooLarge`
+at full size. At a reduced scale it is accepted while its blocks fit: if your limit
+is in megapixels, compare it with the width times height that `peekJpeg` gives. A
 progressive file with more scans gives `jsBadScan`; this library writes at most 18.
+
+To change another field, copy the constant:
+
+```nim
+import nimJPEGio
+
+var opts = uploadLimits
+opts.scale = jscEighth
+let picture = readJpeg("picture.jpg", opts, maxBytes = 16 * 1024 * 1024)
+echo describe(picture.status)
+```
 
 At reduced scales, entropy work still follows source block and scan counts.
 Each progressive scan can visit up to `maxSourceBlocks` blocks. For untrusted

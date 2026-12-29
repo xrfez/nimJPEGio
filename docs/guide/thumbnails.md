@@ -16,12 +16,15 @@ applies to the stored picture. Then resample the pixels yourself, or with Pixie 
 This example writes `thumbnail.jpg`. For a sound 7 by 5 JPEG, it prints
 `1 x 1` and `no problem`. The thumbnail has no metadata: see
 [read and copy metadata](metadata.md) to keep a colour profile.
+It starts from `uploadLimits`, the [limits for uploads](../limits.md#limits-for-uploads),
+so it also takes files from strangers.
 
 ```nim
 import nimJPEGio
 
-let opts = JpegOptions(scale: jscEighth)
-let picture = readJpeg("picture.jpg", opts)
+var opts = uploadLimits
+opts.scale = jscEighth
+let picture = readJpeg("picture.jpg", opts, maxBytes = 16 * 1024 * 1024)
 if not picture.ok: quit describe(picture.status)
 let turned = upright(picture)
 let status = writeJpeg("thumbnail.jpg", turned, JpegEncodeOptions(quality: 85))
