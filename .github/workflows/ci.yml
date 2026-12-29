@@ -17,8 +17,10 @@ concurrency:
   cancel-in-progress: false
 
 # The compiler. It comes from nim-lang.org, and when that does not answer, or answers with another
-# file, from the Nim project's build archive on GitHub. contrib/devcontainer/Dockerfile holds the
-# same values, also those only one of the two uses: tests/tcontainer.nim compares them all.
+# file, from the Nim project's build archive on GitHub for NIM_VERSION. The container uses the
+# same default pins, which tests/tcontainer.nim compares with contrib/devcontainer/Dockerfile.
+# When the minimum in nimJPEGio.nimble moves, update the version and Linux x64 checksum in the
+# minimum-version entry of the builds matrix. That entry downloads from nim-lang.org.
 # For the next version:
 #   NIM_NIGHTLY: of github.com/nim-lang/nightlies/releases the one <date>-version-<x>-<y>-<commit>,
 #     where <commit> is the one the Nim tag v<version> names. nim-lang.org serves the very files of
@@ -27,9 +29,9 @@ concurrency:
 #   NIM_SHA256_*: the SHA-256 GitHub states beside nim-<version>-linux_x64.tar.xz,
 #     -linux_arm64.tar.xz, -macosx_arm64.tar.xz and -windows_x64.zip of that release.
 env:
-  NIM_VERSION: '2.4.4'
+  NIM_VERSION: &nimVersion '2.4.4'
   NIM_NIGHTLY: 2026-12-14-version-2-4-fb70e19b9ad56e973408e95ddbf90eced9c41ce9
-  NIM_SHA256_LINUX_X64: 8b6b8f7c633d2dd90051dbf22ab3b7cbac24a59d33dcf9a6426dceac2ac4ecd2
+  NIM_SHA256_LINUX_X64: &nimLinuxX64Sha256 8b6b8f7c633d2dd90051dbf22ab3b7cbac24a59d33dcf9a6426dceac2ac4ecd2
   NIM_SHA256_LINUX_ARM64: b951de829180147c75f53cc253b0e10129a538d986de26d11096412612df879b
   NIM_SHA256_MACOSX_ARM64: 5b68349437c9fad75e567863e0f0a5932829fd17a1dd40241cf78ab884056890
   NIM_SHA256_WINDOWS_X64: 72e44ea4d7e8f93211aa5e4e3f339eda1404f0d557691cf1934aac89e99909ea
@@ -42,15 +44,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # `get` succeeds only with a whole file of the right checksum, so nothing else is unpacked: a
-      # failure at nim-lang.org goes on to GitHub, one there ends the job. A download slower than
-      # 100 kB/s for 30 s is given up, so three tries at a place that stalls take about two minutes.
-      - name: Nim
+      # failure at nim-lang.org goes on to GitHub for the compiler named by NIM_NIGHTLY.
+      # Three tries at a place that stalls below 100 kB/s for 30 s take about two minutes.
+      - &downloadLinuxNim
+        name: Nim
         run: |
+          nightlyVersion=$NIM_VERSION
+          NIM_VERSION=${NIM_BUILD_VERSION:-$NIM_VERSION}
+          checksum=${NIM_BUILD_SHA256:-$NIM_SHA256_LINUX_X64}
           a=linux_x64 f="$RUNNER_TEMP/nim.tar.xz"
           get() {
             for try in 1 2 3; do
               if curl -fsSL --connect-timeout 20 --speed-limit 100000 --speed-time 30 --max-time 300 -o "$f" "$1"; then
-                echo "$NIM_SHA256_LINUX_X64  $f" | sha256sum --check --strict - && return 0
+                echo "$checksum  $f" | sha256sum --check --strict - && return 0
                 echo "::warning::wrong checksum: $1"
                 return 1
               fi
@@ -58,8 +64,10 @@ jobs:
             done
             return 1
           }
-          get "https://nim-lang.org/download/nim-${NIM_VERSION}-${a}.tar.xz" ||
+          if ! get "https://nim-lang.org/download/nim-${NIM_VERSION}-${a}.tar.xz"; then
+            [ "$NIM_VERSION" = "$nightlyVersion" ] || exit 1
             get "https://github.com/nim-lang/nightlies/releases/download/${NIM_NIGHTLY}/nim-${NIM_VERSION}-${a}.tar.xz"
+          fi
           mkdir -p "$RUNNER_TEMP/nim" && tar -xJf "$f" -C "$RUNNER_TEMP/nim" --no-same-owner --strip-components=1
           echo "$RUNNER_TEMP/nim/bin" >> "$GITHUB_PATH"
       # Safe here: CI has no bind-mounted sibling repositories.
@@ -92,27 +100,24 @@ jobs:
       fail-fast: false
       matrix:
         flags: ['-d:release', '-d:danger', '-d:jpegChecked', '-d:release -d:jpegChecked']
+        version: [*nimVersion]
+        sha256: [*nimLinuxX64Sha256]
+        include:
+          - version: '2.4.2'
+            sha256: 0ee5b16e81852a956d4fddb4aa44b5958c645c992132fa43be45f489573ee325
+            flags: '-d:release'
+          - flags: '-d:release --mm:arc'
+            version: *nimVersion
+            sha256: *nimLinuxX64Sha256
+          - flags: '-d:release --backend:cpp'
+            version: *nimVersion
+            sha256: *nimLinuxX64Sha256
+    env:
+      NIM_BUILD_VERSION: ${{ matrix.version }}
+      NIM_BUILD_SHA256: ${{ matrix.sha256 }}
     steps:
       - uses: actions/checkout@v4
-      # As in the job `linux`.
-      - name: Nim
-        run: |
-          a=linux_x64 f="$RUNNER_TEMP/nim.tar.xz"
-          get() {
-            for try in 1 2 3; do
-              if curl -fsSL --connect-timeout 20 --speed-limit 100000 --speed-time 30 --max-time 300 -o "$f" "$1"; then
-                echo "$NIM_SHA256_LINUX_X64  $f" | sha256sum --check --strict - && return 0
-                echo "::warning::wrong checksum: $1"
-                return 1
-              fi
-              sleep 5
-            done
-            return 1
-          }
-          get "https://nim-lang.org/download/nim-${NIM_VERSION}-${a}.tar.xz" ||
-            get "https://github.com/nim-lang/nightlies/releases/download/${NIM_NIGHTLY}/nim-${NIM_VERSION}-${a}.tar.xz"
-          mkdir -p "$RUNNER_TEMP/nim" && tar -xJf "$f" -C "$RUNNER_TEMP/nim" --no-same-owner --strip-components=1
-          echo "$RUNNER_TEMP/nim/bin" >> "$GITHUB_PATH"
+      - *downloadLinuxNim
       - name: Tests
         shell: bash
         env:
@@ -145,25 +150,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      # As in the job `linux`.
-      - name: Nim
-        run: |
-          a=linux_x64 f="$RUNNER_TEMP/nim.tar.xz"
-          get() {
-            for try in 1 2 3; do
-              if curl -fsSL --connect-timeout 20 --speed-limit 100000 --speed-time 30 --max-time 300 -o "$f" "$1"; then
-                echo "$NIM_SHA256_LINUX_X64  $f" | sha256sum --check --strict - && return 0
-                echo "::warning::wrong checksum: $1"
-                return 1
-              fi
-              sleep 5
-            done
-            return 1
-          }
-          get "https://nim-lang.org/download/nim-${NIM_VERSION}-${a}.tar.xz" ||
-            get "https://github.com/nim-lang/nightlies/releases/download/${NIM_NIGHTLY}/nim-${NIM_VERSION}-${a}.tar.xz"
-          mkdir -p "$RUNNER_TEMP/nim" && tar -xJf "$f" -C "$RUNNER_TEMP/nim" --no-same-owner --strip-components=1
-          echo "$RUNNER_TEMP/nim/bin" >> "$GITHUB_PATH"
+      - *downloadLinuxNim
       - name: Tests with Clang AddressSanitizer
         shell: bash
         run: |
