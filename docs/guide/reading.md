@@ -5,16 +5,15 @@ return a `JpegPicture` with RGB pixels by default and keep the stored orientatio
 
 ## Read a file
 
-This example reads a file you do not trust, with a limit on its bytes and three on
-the decode. For a sound 7 by 5 JPEG it prints `7 x 5: no problem`. For a file that was
+This example reads a file you do not trust, with a limit on its bytes and
+`uploadLimits` on the decode. For a sound 7 by 5 JPEG it prints `7 x 5: no problem`. For a file that was
 cut or damaged and still gives pixels, it prints a line that begins `Partial picture`
 and ends with what went wrong.
 
 ```nim
 import nimJPEGio
 
-let limits = JpegOptions(maxSamples: 60_000_000, maxSourceBlocks: 1_000_000, maxScans: 50)
-let picture = readJpeg("picture.jpg", limits, maxBytes = 16 * 1024 * 1024)
+let picture = readJpeg("picture.jpg", uploadLimits, maxBytes = 16 * 1024 * 1024)
 case picture.status
 of jsOk:
   echo picture.width, " x ", picture.height, ": ", describe(picture.status)
@@ -25,9 +24,9 @@ else:
   quit describe(picture.status)
 ```
 
-These limits fit pictures of up to 20 megapixels read as RGB. A larger picture gives
+These limits fit pictures of up to 26 megapixels read as RGB. A larger picture gives
 `jsTooLarge`, and so does a file over `maxBytes`. A CMYK file has four samples a
-pixel and reaches the limit at 15 megapixels. Choose values that fit your memory and
+pixel and reaches the limit at 20 megapixels. Choose values that fit your memory and
 the number of decodes running at once: see [limits for uploads](../limits.md#limits-for-uploads).
 
 A partial picture has its full size. Parts of it can be missing, which are black unless

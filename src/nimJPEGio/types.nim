@@ -292,6 +292,19 @@ type
     dc: array[4, Huff]
     ac: array[4, Huff]
 
+const uploadLimits*: JpegOptions =
+  JpegOptions(maxSamples: 80_000_000, maxSourceBlocks: 1_300_000, maxScans: 50)
+  ## Limits for programs that take files from strangers. To change another field, copy
+  ## them: `var opts = uploadLimits`, then `opts.scale = jscEighth`.
+  ##
+  ## At full size they admit 26 megapixels read as RGB, and 20 megapixels from a CMYK
+  ## or YCCK file or with four output channels. A reduced scale admits larger pictures,
+  ## while their source blocks fit: a program with a limit in megapixels compares
+  ## `peekJpeg`'s width times height with it.
+  ##
+  ## A progressive file of a few hundred bytes can still make `readJpeg` or `decodeJpeg`
+  ## take about 330 MiB, the returned pixels included.
+
 func describe*(s: JpegStatus): string =
   ## A short phrase for a status, for a caller's message.
   case s

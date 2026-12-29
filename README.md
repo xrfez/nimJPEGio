@@ -4,7 +4,7 @@ Read and write baseline and progressive JPEG (JPG) in pure Nim, with grey, colou
 BGR and BGRA buffers, thumbnails, EXIF orientation and ICC profiles.
 
 [MIT](LICENSE). [Nim 2.4.2+](nimJPEGio.nimble), no C library or package dependencies. [CI tests Linux, Windows and macOS](.github/workflows/ci.yml).
-For files from strangers there are [limits you set](docs/limits.md#limits-for-uploads), a status to check, [fuzz tests](tests/tfuzzjpeg.nim) and a CI run under [AddressSanitizer](.github/workflows/ci.yml).
+For files from strangers there are [limits you set](docs/limits.md#limits-for-uploads) with a preset, `uploadLimits`, a status to check, [fuzz tests](tests/tfuzzjpeg.nim) and a CI run under [AddressSanitizer](.github/workflows/ci.yml).
 
 ## Install
 

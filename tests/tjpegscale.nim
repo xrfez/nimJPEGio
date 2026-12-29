@@ -12,7 +12,7 @@
 ## The guard of a repeated row's MCU height (`mcuH` below 1 in `upsampleRow`) left out
 ## fails the checks at heights 0 and -8: a division by zero, and row 0 written anyway.
 ## A default `maxSamples` of 2^26 or 2^29, a default `maxSourceBlocks` of 2^20 and
-## each of the three limits for uploads left out fail the checks of claimed sizes.
+## each of the three fields of `uploadLimits` left out fail the checks of the constant.
 
 import std/[algorithm, assertions, importutils, os, sequtils, strutils]
 import nimJPEGio
@@ -549,27 +549,33 @@ block defaultLimits:
     let sizes = [(16384, 16384, true), (16384, 16385, false)]
     checkSizes(fixture(name), sizes, JpegOptions(output: joGrey), name)
 
-block uploadLimits:
-  # The limits docs/limits.md gives to programs that take pictures of 20 megapixels.
-  proc uploads(scale = jscFull): JpegOptions =
-    JpegOptions(
-      scale: scale, maxSamples: 60_000_000, maxSourceBlocks: 1_000_000, maxScans: 50
-    )
+block uploads:
+  # `uploadLimits`, and a copy of it with another scale, as docs/limits.md shows.
+  doAssert uploadLimits.maxSamples == 80_000_000 and
+    uploadLimits.maxSourceBlocks == 1_300_000 and uploadLimits.maxScans == 50
+  var rest = uploadLimits
+  rest.maxSamples = JpegOptions().maxSamples
+  rest.maxSourceBlocks = JpegOptions().maxSourceBlocks
+  rest.maxScans = JpegOptions().maxScans
+  doAssert rest == JpegOptions(), "the other fields are the defaults"
+  proc scaled(scale: JpegScale): JpegOptions =
+    result = uploadLimits
+    result.scale = scale
 
   for name in ["enc_420_inter_35x19", "ycc444_7x5_q75", "enc_prog_default_420_35x19"]:
     for (scale, _) in Scales:
-      checkSizes(fixture(name), [(5472, 3648, true)], uploads(scale), name)
-    checkSizes(fixture(name), [(5472, 3656, false)], uploads(), name)
+      checkSizes(fixture(name), [(6400, 4166, true)], scaled(scale), name)
+    checkSizes(fixture(name), [(6400, 4167, false)], uploadLimits, name)
   for scale in [jscHalf, jscQuarter, jscEighth]:
     checkSizes(
-      fixture("ycc444_7x5_q75"), [(6000, 4000, false)], uploads(scale), "blocks"
+      fixture("ycc444_7x5_q75"), [(6400, 4400, false)], scaled(scale), "blocks"
     )
   let deep = fixture("enc_prog_deep_scans_8x8")
   var
     dec: JpegDecoder
     buf = guarded(8 * 8 * 3)
-  doAssert dec.decodeJpeg(deep, buf, uploads()).status == jsBadScan and dec.scans == 50,
-    "scan limit for uploads"
+  doAssert dec.decodeJpeg(deep, buf, uploadLimits).status == jsBadScan and
+    dec.scans == 50, "scan limit for uploads"
 
 block fullPlaneCap:
   var bad = claimSize(fixture("enc_four_comp_24x16"), 65535, 1)
