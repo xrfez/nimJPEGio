@@ -784,7 +784,9 @@ JpegExifState = enum
            ## defaults to inch when the directory count is readable and there is no
            ## complete unit entry.
   jeDamaged ## Broken directory or value. Readable facts are still reported. If the
-            ## directory count itself is cut short, the unit is `juNone`.
+            ## directory count itself is cut short, the unit is `juNone`. A complete
+            ## unit entry of the wrong type or count, such as ResolutionUnit as LONG,
+            ## leaves the unit `juNone`.
 ```
 
 State of the first EXIF header before the first scan.
@@ -812,8 +814,11 @@ JpegInfo = object
   density*: JpegDensity      ## Density from the last JFIF header before the first scan.
   exif*: JpegExifState       ## State of the first EXIF header before the first scan.
   exifDensity*: JpegDensity ## Density from that EXIF header. If the directory count is readable and
-                            ## there is no complete unit entry, the unit defaults to inch. If the
-                            ## count itself is cut short, the unit is `juNone`.
+                            ## there is no complete unit entry, the unit defaults to inch. A unit entry
+                            ## that is whole but of the wrong type or count, such as ResolutionUnit as
+                            ## LONG, leaves `juNone`. `pixelsPerInch` passes over an EXIF density
+                            ## without a physical unit. If the count itself is cut short, the unit is
+                            ## `juNone`.
   orientation*: int ## EXIF orientation (1..8), or zero if unavailable or invalid.
                     ## Decoding leaves pixels in stored order. Use `orientPixels` or `upright`
                     ## to apply this value. 1 is upright, 2..8 are the EXIF turns and mirrors,
@@ -847,7 +852,9 @@ JpegPicture = object
   status*: JpegStatus        ## outcome, including input limits and partial decoding
   info*: JpegInfo            ## source metadata, including after `upright`
   width*, height*, channels*: int ## dimensions and channels of `pixels`
-  orientation*: int          ## turn still to apply (1: upright, 0: unavailable)
+  orientation*: int ## turn still to apply (1: upright, 0: unavailable). A refused picture
+                    ## (no pixels, 0 x 0) can still carry 2..8 from the file, and `upright`
+                    ## leaves it as it is.
   output*: JpegOutput        ## layout of `pixels`, as asked for in the options
   inverted*: bool ## True when `joCmyk` pixels are 255 minus ink, as determined by the
                   ## decode options and source markers. False: they are ink amounts, 0 for no
@@ -924,7 +931,7 @@ proc writeJpeg(path: string; pixels: openArray[byte]; width, height: int;
                opts = JpegEncodeOptions()): JpegStatus
 ```
 
-Encodes pixels in memory, then writes a JPEG file at `path`. Returns `jsOk` on success. An encoding refusal returns the encoder's status and leaves the path untouched. `pixels` follows the length rule of `encodeJpeg`, and `opts.stride` and `opts.bottomUp` say how its rows are stored. For an ordinary path, the JPEG is written to a new file in the target's folder, which must be writable. The completed file replaces the target with a rename. A symbolic link stays in place and its target is replaced. The replacement keeps the permission bits and gets its own owner and access lists. A file that the program may not write to raises `IOError`. Devices, pipes and paths that name open descriptors such as `/dev/stdout` are written directly, including through symbolic links. Raises `IOError` naming the path if the file cannot be written or replaced. A failed replacement leaves the old bytes in place or the path absent. A failed direct write can leave part of the JPEG in the open file. A program killed during replacement can leave a file named `.jpeg-*.tmp` in the folder. Writing can block on the disk. The defaults are quality 75 and 4:2:0 chroma sampling. Pixels keep their supplied orientation. Apply `upright` to a picture from `readJpeg` first to keep its displayed orientation. With `sharedTables`, the file requires the separate tables from `writeJpegTables` to decode.
+Encodes pixels in memory, then writes a JPEG file at `path`. Returns `jsOk` on success. An encoding refusal returns the encoder's status and leaves the path untouched. `pixels` follows the length rule of `encodeJpeg`, and `opts.stride` and `opts.bottomUp` say how its rows are stored. For an ordinary path, the JPEG is written to a new file in the target's folder, which must be writable. The completed file replaces the target with a rename. A symbolic link stays in place and its target is replaced. The replacement keeps the permission bits and gets its own owner and access lists. A file that the program may not write to raises `IOError`. Devices, pipes and paths that name open descriptors such as `/dev/stdout` are written directly, including through symbolic links. Raises `IOError` naming the path if the file cannot be written or replaced. A failed replacement leaves the old bytes in place or the path absent. A failed direct write can leave part of the JPEG in the open file. A program killed during replacement can leave a file named `.jpeg-*.tmp` in the folder. Writing can block on the disk. On POSIX, a named pipe that nobody reads makes the call wait in `open` until a reader comes. The defaults are quality 75 and 4:2:0 chroma sampling. Pixels keep their supplied orientation. Apply `upright` to a picture from `readJpeg` first to keep its displayed orientation. With `sharedTables`, the file requires the separate tables from `writeJpegTables` to decode.
 
 Raises: IOError.
 

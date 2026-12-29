@@ -23,7 +23,8 @@ proc writeJpeg*(
   ## replaced. A failed replacement leaves the old bytes in place or the path
   ## absent. A failed direct write can leave part of the JPEG in the open file.
   ## A program killed during replacement can leave a file named `.jpeg-*.tmp` in
-  ## the folder. Writing can block on the disk.
+  ## the folder. Writing can block on the disk. On POSIX, a named pipe that
+  ## nobody reads makes the call wait in `open` until a reader comes.
   ## The defaults are quality 75 and 4:2:0 chroma sampling. Pixels keep their
   ## supplied orientation. Apply `upright` to a picture from `readJpeg` first
   ## to keep its displayed orientation. With `sharedTables`, the file requires

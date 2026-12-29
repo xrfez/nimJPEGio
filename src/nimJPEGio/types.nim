@@ -189,7 +189,9 @@ type
       ## complete unit entry.
     jeDamaged
       ## Broken directory or value. Readable facts are still reported. If the
-      ## directory count itself is cut short, the unit is `juNone`.
+      ## directory count itself is cut short, the unit is `juNone`. A complete
+      ## unit entry of the wrong type or count, such as ResolutionUnit as LONG,
+      ## leaves the unit `juNone`.
 
   JpegInfo* = object
     ## What the headers say about the picture. Damage within metadata payloads
@@ -222,8 +224,11 @@ type
     exif*: JpegExifState ## State of the first EXIF header before the first scan.
     exifDensity*: JpegDensity
       ## Density from that EXIF header. If the directory count is readable and
-      ## there is no complete unit entry, the unit defaults to inch. If the
-      ## count itself is cut short, the unit is `juNone`.
+      ## there is no complete unit entry, the unit defaults to inch. A unit entry
+      ## that is whole but of the wrong type or count, such as ResolutionUnit as
+      ## LONG, leaves `juNone`. `pixelsPerInch` passes over an EXIF density
+      ## without a physical unit. If the count itself is cut short, the unit is
+      ## `juNone`.
     orientation*: int
       ## EXIF orientation (1..8), or zero if unavailable or invalid.
       ## Decoding leaves pixels in stored order. Use `orientPixels` or `upright`
@@ -248,7 +253,10 @@ type
     status*: JpegStatus ## outcome, including input limits and partial decoding
     info*: JpegInfo ## source metadata, including after `upright`
     width*, height*, channels*: int ## dimensions and channels of `pixels`
-    orientation*: int ## turn still to apply (1: upright, 0: unavailable)
+    orientation*: int
+      ## turn still to apply (1: upright, 0: unavailable). A refused picture
+      ## (no pixels, 0 x 0) can still carry 2..8 from the file, and `upright`
+      ## leaves it as it is.
     output*: JpegOutput ## layout of `pixels`, as asked for in the options
     inverted*: bool
       ## True when `joCmyk` pixels are 255 minus ink, as determined by the
