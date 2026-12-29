@@ -62,47 +62,38 @@ failure leaves the destination unchanged.
 
 The calls for files hold the source and the result in memory. Each may have at
 most `maxBytes` bytes, 256 MiB by default, else the call returns `jsTooLarge`.
-Every file failure raises `IOError` with the path.
-
-The result is written to a new file in the target's folder and renamed over the
-target, so that folder must be writable. After a refusal or an error the target is
-as it was, or still absent. A process killed while writing can leave a file named
-`.jpeg-*.tmp` there. The calls do not flush to disk, so they promise nothing about
-a power loss.
-
-- An existing target keeps its permissions. On Linux and macOS a read-only target
-  is replaced, on Windows it raises `IOError`. A new file gets the usual ones.
-- The result is a new file: its owner, group, times, access control lists and
-  extended attributes are not copied from the old target. A photo shared through
-  its group may lose that sharing.
-- The target must be a regular file or absent. Anything else at that path, such as
-  a pipe, is replaced by the new file; a directory raises `IOError`.
-- When the target is a symbolic link, the file it points to is replaced and the
-  link stays. Other hard links to the target keep the old contents.
-- On Windows a target that another program holds open can raise `IOError`. It then
-  stays as it was.
+File errors raise `IOError` with the path. See [writing files](#writing-files)
+for the destination rules.
 
 ## Writing files
 
-`writeJpeg` encodes in memory. A refusal gives a status and does not touch the path.
-For an ordinary path, the file is then written and renamed as in
-[editing files](#editing-files). The same rules apply to permissions, owner and access
-lists, links, a killed process and power loss. The target's folder must be writable.
-After an `IOError` an old file is as it was, and an absent one is still absent.
+`writeJpeg`, `stripMetadata` and `replaceMetadata` prepare the JPEG in memory.
+A refusal gives a status and leaves the target untouched.
 
+For an ordinary file or an absent path, the calls write a new file beside the
+target and rename it into place. The target's folder must be writable. A failed
+replacement leaves the old file intact or the path absent. A process killed
+while writing can leave a file named `.jpeg-*.tmp` there. The calls can leave
+data unflushed if power is lost.
+
+- A replacement keeps the old permission bits. A new file gets the usual ones.
+  The replacement has its own owner, group, times, access control lists and
+  extended attributes. A photo shared through its group may lose that sharing.
+- Symbolic links stay in place. A replacement changes the file they point to.
+  Other hard links to that file keep the old contents.
 - A target that the program may not write to, such as a read-only file, raises
-  `IOError` on every platform. Root may write to a read-only file on Linux and macOS,
-  so for root it is replaced.
+  `IOError` on every platform. Root may write to a read-only file on Linux and macOS.
+- A directory raises `IOError`. On Windows, a file another program holds open
+  can also raise `IOError` and stays as it was.
 - On Windows a file that is a reparse point but neither a link nor a junction, such as a
-  deduplicated file, raises `IOError` and stays untouched. The calls that edit metadata do
-  the same.
+  deduplicated file, raises `IOError` and stays untouched.
 - Devices, pipes and paths that name open file descriptors are written directly.
   On POSIX this includes `/dev/stdout`, `/dev/stderr` and `/dev/fd/N`, and on
   Linux it also includes `/proc/self/fd/N` and `/proc/<pid>/fd/N`. Symbolic links
   to these paths work too. On POSIX, a named pipe that nobody reads makes the
   call wait in `open` until a reader comes. When standard output is redirected
-  to a file, `writeJpeg("/dev/stdout", ...)` writes the JPEG into the file the
-  caller still holds open. A failed direct write can leave part of the JPEG in
+  to a file, targeting `/dev/stdout` writes the JPEG into the file the caller
+  still holds open. A failed direct write can leave part of the JPEG in
   the open file.
 
 ## What a status means

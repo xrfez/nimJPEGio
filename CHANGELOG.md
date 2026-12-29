@@ -14,6 +14,9 @@
 - To replace an ordinary file, `writeJpeg` needs write permission in its folder.
   The replacement keeps the old permission bits and gets its own owner and access lists.
   Other hard links keep the old picture. A read-only file still raises `IOError`.
+- The file overloads of `stripMetadata` and `replaceMetadata` use the same target
+  rules as `writeJpeg`. If your code relied on replacing read-only files, make them
+  writable before editing their metadata.
 
 ### Reading and writing
 

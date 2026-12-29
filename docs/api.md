@@ -303,7 +303,7 @@ Raises nothing.
 proc stripMetadata(srcPath, dstPath: string; maxBytes = 1 shl 28): JpegStatus
 ```
 
-Strips a JPEG file using the same preservation rules as the byte overload. The input and output each have a `maxBytes` limit. A negative limit or excess size returns `jsTooLarge`. File errors raise `IOError` and name the path. On failure, an existing destination keeps its contents and an absent destination stays absent. The source and destination can be the same file. An atomic rename installs the completed file, retaining existing permission bits and following destination symlinks to their referent. A new file gets the permissions `writeFile` would give it. A read-only destination is replaced on Linux and macOS, where its folder decides, and raises `IOError` on Windows.
+Strips a JPEG file using the same preservation rules as the byte overload. The input and output each have a `maxBytes` limit. A negative limit or excess size returns `jsTooLarge`. File errors raise `IOError` and name the path. The source and destination can be the same file. Uses the same destination rules as `writeJpeg`. An atomic rename installs an ordinary file, keeps existing permission bits and follows symbolic links. A new file gets the permissions `writeFile` would give it. A failed replacement leaves the old file intact or the path absent. A destination the process may not write to raises `IOError`. Devices, pipes and paths naming open descriptors receive the bytes directly. A failed direct write can leave a partial JPEG.
 
 Raises: IOError.
 
@@ -314,7 +314,7 @@ proc replaceMetadata(srcPath, dstPath: string; segments: openArray[byte];
                      maxBytes = 1 shl 28): JpegStatus
 ```
 
-Replaces a JPEG file's metadata using the same segment rules as the byte overload. Shares the byte limit, atomic installation and error behavior of the file overload of `stripMetadata`.
+Replaces a JPEG file's metadata using the same segment rules as the byte overload. Shares the byte limit, destination rules and error behavior of the file overload of `stripMetadata`.
 
 Raises: IOError.
 

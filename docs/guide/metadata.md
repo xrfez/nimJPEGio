@@ -28,14 +28,14 @@ for _, photo in walkDir("photos"):
 ```
 
 A JPEG that is refused gives a status. A file that cannot be read or written
-raises `IOError` with its path. Either way the target stays as it was, so
-start with an empty `shared` folder: an older copy there is not removed.
+raises `IOError` with its path. An older copy in `shared` stays there if the
+call fails, so start with an empty `shared` folder.
 
 To clean a photo where it is, give its path twice:
-`stripMetadata(photo, photo)`. The result is written to a new file beside the
-target and renamed over it, so the target is always the old file or the whole
-new one. See [what the file calls keep](../limits.md#editing-files) for
-permissions, links and size limits.
+`stripMetadata(photo, photo)`. For a regular photo file, the result is written
+beside it and installed by renaming the finished copy.
+See [writing files](../limits.md#writing-files) for permissions and links, and
+[editing files](../limits.md#editing-files) for size limits.
 
 Inspect the photo itself before sharing it. Faces, signs and other visible
 details are still there. Retained headers, profile contents and coding choices
