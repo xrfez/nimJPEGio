@@ -164,7 +164,8 @@ task count, "Count JPEG instructions under Callgrind (Linux x86-64-v3)":
   except OSError:
     quit 1
 
-task fmt, "Format every Nim file with nph (only when no one is editing them)":
+task fmt,
+  "Format config.nims and Nim files in src, tests, tools, bench (only when no one edits)":
   needCheckout()
   selfExec "r --hints:off --warnings:off tests/tformat.nim --write"
 

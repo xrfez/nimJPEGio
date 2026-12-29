@@ -189,9 +189,9 @@ type
       ## complete unit entry.
     jeDamaged
       ## Broken directory or value. Readable facts are still reported. If the
-      ## directory count itself is cut short, the unit is `juNone`. A complete
-      ## unit entry of the wrong type or count, such as ResolutionUnit as LONG,
-      ## leaves the unit `juNone`.
+      ## directory count itself is cut short, the unit is `juNone`. The first
+      ## complete unit entry decides the unit, even when wrong: ResolutionUnit
+      ## as LONG leaves `juNone`.
 
   JpegInfo* = object
     ## What the headers say about the picture. Damage within metadata payloads
@@ -224,9 +224,9 @@ type
     exif*: JpegExifState ## State of the first EXIF header before the first scan.
     exifDensity*: JpegDensity
       ## Density from that EXIF header. If the directory count is readable and
-      ## there is no complete unit entry, the unit defaults to inch. A unit entry
-      ## that is whole but of the wrong type or count, such as ResolutionUnit as
-      ## LONG, leaves `juNone`. `pixelsPerInch` passes over an EXIF density
+      ## there is no complete unit entry, the unit defaults to inch. The first
+      ## whole unit entry decides the unit, even when wrong: ResolutionUnit as
+      ## LONG leaves `juNone`. `pixelsPerInch` passes over an EXIF density
       ## without a physical unit. If the count itself is cut short, the unit is
       ## `juNone`.
     orientation*: int

@@ -69,7 +69,5 @@ From a checkout, run `nim test` for the suite, `nim testRelease` for release and
 `nim docs` for HTML API documentation, or `nim c -r tests/tester.nim --flags:-d:jpegChecked` to
 keep the compiler's bounds and overflow checks in the inner loops.
 Use `nim asan NAME --flags:-d:jpegChecked` to add those checks to an AddressSanitizer test run.
-The test tasks run from the checkout root and keep the built runner under
-`bin/tester-task-<hash>`, keyed by the checkout, compiler, and runner sources and settings.
 
 Use the [devcontainer](contrib/devcontainer/README.md) for a checkout with Nim and build tools in Docker.
