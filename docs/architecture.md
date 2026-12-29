@@ -240,8 +240,10 @@ encoder finish reading the input before appending anything, even when the
 pixels are part of the destination.
 
 [`tests/tjpegthreads.nim`](../tests/tjpegthreads.nim) compares decode results, pixels,
-metadata copies and encoded bytes from eight threads with a serial run. Each thread
-reuses its own decoder and encoder.
+encoded bytes and the metadata calls from eight threads with a serial run. After
+the threads start, each repeats `copySegments`, `stripMetadata`, `replaceMetadata`
+and `readIccProfile` on the two files that have metadata. Each thread reuses its
+own decoder and encoder.
 
 ## Safety and speed
 Input cannot be trusted. Indices and sizes are checked with ordinary `if`s, except in the
