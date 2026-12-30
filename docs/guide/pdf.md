@@ -11,8 +11,11 @@ the PDF place the image. Leave EXIF orientation unapplied.
 ### Colour transform and ink
 
 ISO 32000's DCTDecode rules give the JPEG's Adobe APP14 transform precedence
-over `/ColorTransform` in `/DecodeParms`. Without APP14, use the PDF value
-to set `JpegOptions.colour`.
+over `/ColorTransform` in `/DecodeParms`. Set `JpegOptions.colour` explicitly
+because, for three components, the library's default gives JFIF precedence over
+APP14. For APP14 transform 0, use `jcRgb` or `jcCmyk`. For other APP14
+transforms, use `jcYCbCr` or `jcYcck`. Without APP14, use the table for the PDF
+value.
 
 | Components | `/ColorTransform 0` | `/ColorTransform 1` | PDF default |
 | --- | --- | --- | --- |
@@ -25,6 +28,9 @@ reports the marker's ink convention. A standalone JPEG reader uses that flag
 to tell whether a byte is ink or 255 minus ink. A PDF reader applies the
 image's `/Decode` to the returned samples regardless of that flag. For
 inverted CMYK, `/Decode [1 0 1 0 1 0 1 0]` reverses all four channels once.
+Apply a CMYK `/Decode` only to `joCmyk` samples. Grey and RGB outputs from a
+CMYK JPEG already interpret the ink using `JpegOptions.inverted`, which follows
+the Adobe marker by default.
 
 This program uses three extracted 2 × 1 streams, `grey.jpg`, `rgb.jpg` and
 `cmyk.jpg`. It writes interleaved 8-bit samples. The grey and RGB dictionaries
@@ -96,5 +102,12 @@ and `/ColorSpace` to the PDF space that describes the samples, such as
 For inverted CMYK, which the encoder writes by default in a complete CMYK
 stream, set `/Decode [1 0 1 0 1 0 1 0]`. For non-inverted DeviceCMYK, such
 as CMYK encoded with `inverted: jiNo`, omit `/Decode` or use `[0 1 0 1 0 1 0 1]`.
-`stripMetadata` drops optional tags while keeping a complete ICC profile. To drop the
+
+An existing four-component JPEG can be embedded unchanged. By convention an
+Adobe marker means 255 minus ink: use the inverted array if
+`peekJpeg(data).info.inverted` is true and omit `/Decode` if it is false. The
+file cannot prove how its ink is stored, so what you know of a file comes
+first: one written with `inverted: jiNo` has the marker and needs no `/Decode`.
+
+`stripMetadata` keeps a complete ICC profile and the EXIF turn. To drop the
 profile too, use `replaceMetadata` with empty `segments`. The PDF supplies `/ColorSpace`.
