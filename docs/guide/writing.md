@@ -110,7 +110,9 @@ let status = encodeJpeg(pixels, 2, 1, jpeg, opts)
 if not status.ok: quit describe(status)
 ```
 
-With `layout` left at `jlRgb`, four bytes a pixel give `jsBufferSize`.
+With `layout` and `stride` left at their defaults, four bytes a pixel give
+`jsBufferSize`. An explicit `stride` can hide that mistake: the same buffer then
+encodes as `jsOk`, and each fourth byte is read as a colour sample.
 The default `alpha: jaDiscard` ignores the alpha byte and `background`.
 Compositing works for RGBA and BGRA, as pixel rows or as a decoded picture.
 The background defaults to white. Give it in red, green, blue order, also for BGRA.
@@ -141,6 +143,10 @@ let opts = JpegEncodeOptions(layout: jlBgr, stride: stride, bottomUp: true)
 let status = writeJpeg("bitmap.jpg", bitmap, width, height, opts)
 if not status.ok: quit describe(status)
 ```
+
+A bitmap whose fourth byte is unused is `jlBgra` with the default `jaDiscard`,
+not `jaStraight`. Many bitmaps write that byte as 0, so compositing would make
+the picture vanish. Composite only when the source defines the byte as alpha.
 
 `encodeJpeg` takes the same options. A `JpegPicture` always has its top row first, so
 the calls that take one ignore `bottomUp`, `stride` and `layout`.
