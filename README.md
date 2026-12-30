@@ -47,6 +47,7 @@ requires "https://github.com/xrfez/nimJPEGio"
 | Remove the place and date before sharing | `stripMetadata` | [Clean a folder of photos](docs/guide/metadata.md#clean-a-folder-of-photos) |
 | Find a file's size in pixels, orientation and resolution | `peekJpegFile`, `pixelsPerInch` | [Read photo facts](docs/guide/reading.md#facts-of-a-photo-without-decoding-it) |
 | Save my own pixels, including transparent ones | `writeJpeg` with `alpha` and `background` options | [Composite transparent pixels](docs/guide/writing.md#composite-transparent-pixels) |
+| Read and write the JPEGs inside a PDF | `decodeJpeg`, `encodeJpeg` | [JPEGs inside a PDF](docs/guide/pdf.md) |
 | Make several sizes for a site from a folder of photos | `readJpeg`, `upright`, `writeJpeg` | [Make three sizes per photo](docs/guide/site-build.md#make-three-sizes-per-photo) |
 | Read pictures larger than memory | `startRows`, `nextRows` | [Write a picture strip by strip](docs/guide/large-pictures.md#write-a-large-picture-strip-by-strip) |
 

@@ -13,6 +13,7 @@
 | Read into a window surface, or write a Windows bitmap (padded or bottom-up rows) | [Read into a surface](guide/reading.md#read-into-a-surface) and [Write a Windows bitmap](guide/writing.md#write-a-windows-bitmap) |
 | Write a file or encode to memory, and choose quality, subsampling or progressive output | [Write a JPEG](guide/writing.md) |
 | Strip private tags, replace a profile, read resolution or turn pixels upright | [JPEG metadata](guide/metadata.md) |
+| Read and write the JPEGs inside a PDF | [JPEGs inside a PDF](guide/pdf.md) |
 | Store and read tiles with one set of JPEG tables | [Share tables across tiles](guide/shared-tables.md) |
 | Move pixels between JPEG and a Pixie image | [Use JPEG with Pixie](guide/pixie.md) |
 | Look up a symbol or see what it raises | [API reference](api.md) |
