@@ -15,10 +15,11 @@
 ## accepted a scan that lacked the restart markers it required.
 ## Seen to fail with format detection disconnected, the signature length and
 ## byte checks removed, or the SOI, empty, RIFF, WEBP, ftyp, brand, whitespace,
-## BOM, markup or 20-byte checks disabled. Ignoring SOF55, dropping its format,
-## or bypassing the peek and decode dispatch broke the refusal checks. Treating
-## SOF55 like an ordinary post-frame error hid it from peek. Changing when ICC
-## reading checks the header ending broke the scan, cut header or JPEG-LS case.
+## BOM, markup or 20-byte checks disabled. Ignoring SOF55 or bypassing the peek
+## and decode dispatch broke the refusal checks.
+## Taking SOF55 for JPEG-LS beside a JPEG frame changed the pixels of the fixtures,
+## and naming HEIC for any `mif1` file or HTML for any `<` gave wrong names. The
+## limits of the compatible brands (box, data, byte 64) each have their own case.
 ## Adding format text to every status failed the message check.
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
@@ -350,7 +351,44 @@ proc checkRefusedFormat(data, path: string, format: JpegFormat, suffix: string) 
     "replace file refusal: " & $format
   doAssert readFile(path) == data, "refusal changed source file"
 
-proc formatRefusals(base: seq[byte]) =
+func fileType(mainBrand: string, brands: varargs[string]): string =
+  ## An `ftyp` box with minor version 0.
+  let rest = "ftyp" & mainBrand & "\0\0\0\0" & brands.join
+  result = "\0\0\0" & char(4 + rest.len) & rest
+
+proc brandRefusals(path: string) =
+  ## Files whose main brand names no codec, so the compatible brands decide.
+  proc check(data: string, format: JpegFormat) =
+    checkRefusedFormat(
+      data,
+      path,
+      format,
+      if format == jfUnknown:
+        ""
+      else:
+        ": this is " & $format,
+    )
+
+  check(fileType("mif1", "mif1", "avif", "miaf"), jfAvif)
+  check(fileType("mif1", "miaf", "avif", "MA1B"), jfAvif)
+  check(fileType("mif1", "mif1", "miaf", "heix"), jfHeic)
+  check(fileType("msf1", "msf1", "hevc", "avis"), jfHeic)
+  check(fileType("msf1", "msf1", "avis", "hevc"), jfAvif)
+  check(fileType("mif1", "mif1", "miaf"), jfUnknown)
+  check(fileType("mif1"), jfUnknown)
+  check(fileType("isom", "avif"), jfUnknown)
+  check(fileType("mif1", "xavi", "fxxx"), jfUnknown) # not on a brand's place
+  check("\0\0\0\x14ftypmif1avifmiaf", jfUnknown) # a minor version, not a brand
+  # Only whole brands inside the box count, and only those before byte 64.
+  check(fileType("mif1", "miaf") & "avif", jfUnknown)
+  check("\0\0\0\x17ftypmif1\0\0\0\0miafavif", jfUnknown)
+  check("\0\0\0\0ftypmif1\0\0\0\0avif", jfUnknown)
+  check("\xFF\xFF\xFF\xFFftypmif1\0\0\0\0miafavif", jfAvif)
+  check("\0\1\0\0ftypmif1\0\0\0\0miafavif", jfAvif)
+  check(fileType("mif1", "miaf".repeat(11), "avif"), jfAvif)
+  check(fileType("mif1", "miaf".repeat(12), "avif"), jfUnknown)
+
+proc formatRefusals() =
   const
     Ftyp = "\0\0\0\x14ftyp"
     Sof55 = "\xFF\xD8\xFF\xF7\0\x0B\x08\0\x01\0\x01\x01\x01\x11\0"
@@ -365,8 +403,6 @@ proc formatRefusals(base: seq[byte]) =
       (Ftyp & "hevx", jfHeic, "HEIC"),
       (Ftyp & "heim", jfHeic, "HEIC"),
       (Ftyp & "heis", jfHeic, "HEIC"),
-      (Ftyp & "mif1", jfHeic, "HEIC"),
-      (Ftyp & "mif1avif", jfHeic, "HEIC"),
       (Ftyp & "msf1\0\0\0\0heic", jfHeic, "HEIC"),
       (Ftyp & "avif", jfAvif, "AVIF"),
       (Ftyp & "avis", jfAvif, "AVIF"),
@@ -380,9 +416,11 @@ proc formatRefusals(base: seq[byte]) =
       ("MM\0\x2A", jfTiff, "TIFF"),
       ("II\x2B\0", jfTiff, "TIFF"),
       ("MM\0\x2B", jfTiff, "TIFF"),
-      ("\t\r\n\xEF\xBB\xBF <", jfHtml, "HTML or XML"),
-      ("                   <", jfHtml, "HTML or XML"),
-      ("<", jfHtml, "HTML or XML"),
+      ("\t\r\n\xEF\xBB\xBF <h", jfHtml, "HTML or XML"),
+      ("                  <h", jfHtml, "HTML or XML"),
+      ("<A", jfHtml, "HTML or XML"),
+      ("<!", jfHtml, "HTML or XML"),
+      ("<?", jfHtml, "HTML or XML"),
       (Sof55, jfJpegLs, "JPEG-LS"),
     ]
   let dir = createTempDir("jpegformats", "")
@@ -397,8 +435,6 @@ proc formatRefusals(base: seq[byte]) =
           jfEmpty
         elif format == jfJpegLs and n >= 2:
           jfJpeg
-        elif n >= 12 and data[8 ..< 12] in ["mif1", "msf1"]:
-          jfHeic
         else:
           jfUnknown
       let prefix = data[0 ..< n]
@@ -411,7 +447,10 @@ proc formatRefusals(base: seq[byte]) =
     "\0\0\0\x14freeavif",
     "RIFF\0\0\0\0WAVE",
     "JUNK\0\0\0\0WEBP",
-    repeat(' ', 20) & "<",
+    repeat(' ', 19) & "<h",
+    "<3 you",
+    "< a",
+    "</p>",
   ]:
     checkRefusedFormat(data, path, jfUnknown, "")
   doAssert describe(jsNotJpeg) == "not a JPEG stream", "status-only message"
@@ -421,14 +460,95 @@ proc formatRefusals(base: seq[byte]) =
     "oversized file format"
   doAssert JpegInfo().format == jfUnknown, "default format"
 
-  # A complete ICC segment before SOF55 still belongs to a refused stream.
-  let withIcc = Sof55[0 ..< 2] & "\xFF\xE2\0\x11ICC_PROFILE\0\x01\x01X" & Sof55[2 ..^ 1]
-  checkRefusedFormat(withIcc, path, jfJpegLs, ": this is JPEG-LS")
+  brandRefusals(path)
+
+  # Nothing that follows SOF55 but a JPEG frame before the first scan takes the name away,
+  # and a complete ICC profile before it does not either.
+  const
+    Icc = "\xFF\xE2\0\x11ICC_PROFILE\0\x01\x01X"
+    Sos = "\xFF\xDA\0\x08\x01\x01\0\0\0\0"
+    Sof0 = "\xFF\xC0\0\x0B\x08\0\x01\0\x01\x01\x01\x11\0"
+  checkRefusedFormat(
+    Sof55[0 .. 1] & Icc & Sof55[2 ..^ 1], path, jfJpegLs, ": this is JPEG-LS"
+  )
+  for ending in [
+    Sos,
+    Sos & Sof0,
+    "\xFF\xD9",
+    "\xFF\xD9" & Sof0,
+    "\xFF\xC4\0\x02" & Sos,
+    "\xFF\xCC\0\x02" & Sos,
+    "\xFF\xC8\0\x02" & Sof0,
+    "\xFF\xFE\0",
+  ]:
+    checkRefusedFormat(Sof55 & ending, path, jfJpegLs, ": this is JPEG-LS")
+
+type Outcome = object ## What the calls that read a stream make of it.
+  peek, started: JpegResult
+  picture: JpegPicture
+  rows, icc, segments: seq[byte]
+  iccStatus, segmentsStatus, tablesStatus: JpegStatus
+
+proc outcome(data: seq[byte]): Outcome =
+  result = Outcome(peek: peekJpeg(data), picture: decodeJpeg(data))
+  result.iccStatus = readIccProfile(data, result.icc)
+  result.segmentsStatus = copySegments(data, result.segments)
+  var tables: JpegTables
+  result.tablesStatus = readJpegTables(data, tables)
+  var rows: JpegRows
+  result.started = startRows(rows, data)
+  if result.started.ok:
+    result.rows = newSeq[byte](outputSize(result.started.info, JpegOptions()))
+    discard nextRows(rows, data, result.rows)
+
+proc skippedSof55() =
+  ## An empty FF F7 segment in a JPEG is skipped wherever it stands: before the frame,
+  ## after it and between scans. The metadata edits refuse it as any reserved marker.
+  let skipped = @[0xFF'u8, 0xF7, 0, 2]
+  var frames, gaps = 0
+  for path in walkDirRec(Dir.parentDir):
+    if path.endsWith(".jpg"):
+      let
+        data = readBytes(path)
+        expected = outcome(data)
+        sof = sofAt(data)
+      var places = @[2]
+      if sof >= 0:
+        inc frames
+        places.add [sof, sof + 2 + be16(data, sof + 2)]
+        let scans = scanSpans(data)
+        for i in 1 .. scans.high:
+          inc gaps
+          places.add scans[i - 1].stop
+      for place in places:
+        let
+          label = path.extractFilename & " with FF F7 at " & $place
+          stream = data[0 ..< place] & skipped & data[place .. ^1]
+        doAssert outcome(stream) == expected, label
+        var edited: seq[byte] = @[]
+        doAssert stripMetadata(stream, edited) == jsBadMarker, label & ": strip"
+        doAssert replaceMetadata(stream, edited, []) == jsBadMarker, label & ": replace"
+        doAssert edited.len == 0, label & ": edited"
+  doAssert frames > 100 and gaps > 100, $frames & " frames, " & $gaps & " gaps"
+
+proc skippedBeforeRefusedFrame(base: seq[byte]) =
+  ## A frame of a kind that is refused is a JPEG frame too, also when its length is cut.
   let sof = sofAt(base)
-  let sofEnd = sof + 2 + be16(base, sof + 2)
-  var mixed = base[0 ..< sofEnd]
-  mixed.add Sof55.toOpenArrayByte(2, Sof55.high)
-  doAssert peekJpeg(mixed).status == jsNotJpeg, "peek ignored SOF55 after a JPEG frame"
+  for (code, status) in [
+    (0xC3, jsLossless),
+    (0xC5, jsHierarchical),
+    (0xC7, jsHierarchical),
+    (0xC9, jsArithmetic),
+    (0xCB, jsLossless),
+    (0xCD, jsHierarchical),
+    (0xCF, jsHierarchical),
+  ]:
+    let refused = patched(base, sof + 1, byte(code))
+    let r = peekJpeg(refused[0 .. 1] & @[0xFF'u8, 0xF7, 0, 2] & refused[2 .. ^1])
+    doAssert r.status == status and r.info.format == jfJpeg, "FF F7 before " & $code
+  let cut = peekJpeg([0xFF'u8, 0xD8, 0xFF, 0xF7, 0, 2, 0xFF, 0xC0, 0])
+  doAssert cut.status == jsTruncated and cut.info.format == jfJpeg,
+    "FF F7 before a cut frame"
 
 proc jpegFormat(base: seq[byte]) =
   doAssert peekJpeg(base).info.format == jfJpeg, "JPEG peek format"
@@ -473,8 +593,11 @@ proc main*() =
     scanRefusals(base)
     outputRefusals(base)
     tableRefusals(base)
-    formatRefusals(base)
+    formatRefusals()
+    skippedBeforeRefusedFrame(base)
     jpegFormat(base)
+
+  skippedSof55()
 
   caps()
 

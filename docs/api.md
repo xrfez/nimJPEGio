@@ -51,7 +51,7 @@ Raises nothing.
 proc peekJpeg(data: openArray[byte]; opts: JpegOptions = JpegOptions()): JpegResult
 ```
 
-Reads through the first scan header without decoding samples. Once the frame and output options are accepted, the result is `jsOk` with the first frame and the marker information read so far, even if the stream is cut or a later segment is invalid or unsupported. The result includes density, orientation, ICC and XMP presence, and the restart interval. `colour` and `inverted` follow from the markers read, so on a cut stream they may differ from a decode of the whole file. An accepted progressive frame sets `info.progressive`. An unsupported first frame gives its own status. A JPEG-LS frame returns `jsNotJpeg`. Checks the frame, limits, output, colour model and stride of `opts` as `decodeJpeg` into a buffer does, including the plane, source-block and progressive memory limits. A frame refused for its size still reports its claimed width, height and component count. `info.format` is set even without a frame.
+Reads through the first scan header without decoding samples. Once the frame and output options are accepted, the result is `jsOk` with the first frame and the marker information read so far, even if the stream is cut or a later segment is invalid or unsupported. The result includes density, orientation, ICC and XMP presence, and the restart interval. `colour` and `inverted` follow from the markers read, so on a cut stream they may differ from a decode of the whole file. An accepted progressive frame sets `info.progressive`. An unsupported first frame gives its own status. A JPEG-LS stream returns `jsNotJpeg`. Checks the frame, limits, output, colour model and stride of `opts` as `decodeJpeg` into a buffer does, including the plane, source-block and progressive memory limits. A frame refused for its size still reports its claimed width, height and component count. `info.format` is set even without a frame.
 
 Raises nothing.
 
@@ -312,7 +312,7 @@ Raises: IOError.
 proc readJpegTables(data: openArray[byte]; tables: var JpegTables): JpegStatus
 ```
 
-Reads a tables-only stream (SOI, DQT and DHT segments, EOI; as in a TIFF's JPEGTables tag or a PDF's shared tables) into `tables`, which keeps what it held before except the tables the stream defines again. APPn, COM and DRI segments are skipped. A JPEG-LS frame returns `jsNotJpeg`. Other frame or scan headers return `jsBadMarker`. After a failure `tables` is unspecified and should be discarded.
+Reads a tables-only stream (SOI, DQT and DHT segments, EOI; as in a TIFF's JPEGTables tag or a PDF's shared tables) into `tables`, which keeps what it held before except the tables the stream defines again. APPn, COM and DRI segments are skipped. A JPEG-LS stream returns `jsNotJpeg`. Other frame or scan headers return `jsBadMarker`. After a failure `tables` is unspecified and should be discarded.
 
 Raises nothing.
 
@@ -350,7 +350,7 @@ Appends a JPEG with replaced metadata to `dst`; `data` and `segments` are only r
 
 Discards everything after the first end-of-image marker (EOI). A stream ending cleanly in a scan can omit EOI. Unmarked bytes stay in the copy while the stream is still in a scan. To ensure the trailer is gone, reject images without EOI or decode the pixels and write a new JPEG.
 
-Checks framing only. Tables, selectors, scan scripts and entropy may still fail to decode. A missing SOI or JPEG-LS frame returns `jsNotJpeg`. Returns `jsBadMetadata` for invalid replacement segments or short identified JFIF or Adobe headers, and `jsTooLarge` if the appended result cannot fit in `dst`. Either input may be a view of `dst`. A failure leaves `dst` unchanged.
+Checks framing only. Tables, selectors, scan scripts and entropy may still fail to decode. A missing SOI or a JPEG-LS stream returns `jsNotJpeg`. Returns `jsBadMetadata` for invalid replacement segments or short identified JFIF or Adobe headers, and `jsTooLarge` if the appended result cannot fit in `dst`. Either input may be a view of `dst`. A failure leaves `dst` unchanged.
 
 Raises nothing.
 
@@ -375,9 +375,9 @@ proc readIccProfile(data: openArray[byte]; dst: var seq[byte];
 
 Appends the ICC profile of a JPEG stream to `dst`, its chunks joined in the order of their numbers. Only the headers up to the first scan header are read, and the profile's content is not checked. On any status but `jsOk`, `dst` is unchanged. `data` must not be a view of `dst`.
 
-Header validation precedes the size check. A malformed or repeated chunk takes precedence over later framing errors, even after a complete set. An end-of-image marker closes the headers, like a first scan header. Framing errors matter only while chunks are incomplete or absent. A JPEG-LS frame is refused even after a complete set of chunks.
+Header validation precedes the size check. A malformed or repeated chunk takes precedence over later framing errors, even after a complete set. An end-of-image marker closes the headers, like a first scan header. Framing errors matter only while chunks are incomplete or absent. A JPEG-LS stream is refused even after a complete set of chunks.
 
-- `jsNotJpeg`: no start-of-image marker or a JPEG-LS frame.
+- `jsNotJpeg`: no start-of-image marker, or a JPEG-LS stream.
 
 - `jsAbsent`: the headers hold no profile.
 
@@ -399,7 +399,7 @@ proc copySegments(data: openArray[byte]; segments: var seq[byte];
 
 Appends the selected metadata segments byte for byte in file order, from SOI up to the first scan header or EOI. Selection is limited to APPn (0xE0..0xEF) and COM, including when `jkOther` is selected. MPF and C2PA (`jkOther`) hold offsets into or a hash of the original file, which become invalid in the new file.
 
-Selecting `jkJfif` or `jkAdobe` returns `jsBadMetadata` first because the encoder writes its own. A missing SOI or JPEG-LS frame returns `jsNotJpeg`. Cut or damaged headers return `jsTruncated` or `jsBadMarker`. Once the headers are whole, `jsTooLarge` takes precedence over `jsOk` if the selected bytes exceed `maxBytes` or the destination's representable length. A negative limit refuses even an empty selection. Otherwise an empty selection returns `jsOk` and appends zero bytes. The byte count includes framing.
+Selecting `jkJfif` or `jkAdobe` returns `jsBadMetadata` first because the encoder writes its own. A missing SOI or a JPEG-LS stream returns `jsNotJpeg`. Cut or damaged headers return `jsTruncated` or `jsBadMarker`. Once the headers are whole, `jsTooLarge` takes precedence over `jsOk` if the selected bytes exceed `maxBytes` or the destination's representable length. A negative limit refuses even an empty selection. Otherwise an empty selection returns `jsOk` and appends zero bytes. The byte count includes framing.
 
 On any failure, `segments` is unchanged. `data` must not be a view of `segments`.
 
@@ -590,7 +590,7 @@ Raises nothing.
 iterator jpegSegments(data: openArray[byte]): JpegSegment
 ```
 
-Yields complete segments after SOI through the first scan header (0xDA). The headers ended early if the iteration yields nothing or its last marker is different from 0xDA. EOI ends iteration. Fill and stray bytes between markers are skipped. TEM and restart markers have empty bodies. A JPEG-LS frame header ends iteration.
+Yields complete segments after SOI through the first scan header (0xDA). The headers ended early if the iteration yields nothing or its last marker is different from 0xDA. EOI ends iteration. Fill and stray bytes between markers are skipped. TEM and restart markers have empty bodies.
 
 Use `data.toOpenArray(s.body.a, s.body.b)` for a view of the body. An empty body gives a zero-length view, including at the end of `data`.
 

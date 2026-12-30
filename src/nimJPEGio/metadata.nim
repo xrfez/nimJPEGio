@@ -50,9 +50,9 @@ proc readIccProfile*(
   ## takes precedence over later framing errors, even after a complete set.
   ## An end-of-image marker closes the headers, like a first scan header.
   ## Framing errors matter only while chunks are incomplete or absent.
-  ## A JPEG-LS frame is refused even after a complete set of chunks.
+  ## A JPEG-LS stream is refused even after a complete set of chunks.
   ##
-  ## - `jsNotJpeg`: no start-of-image marker or a JPEG-LS frame.
+  ## - `jsNotJpeg`: no start-of-image marker, or a JPEG-LS stream.
   ## - `jsAbsent`: the headers hold no profile.
   ## - `jsBadMetadata`: a chunk is missing, repeated, too short for its number and
   ##   count, numbered 0 or above the count, or disagrees about the count; or all
@@ -61,7 +61,7 @@ proc readIccProfile*(
   ##   profile is complete or while it is absent.
   ## - `jsTooLarge`: the profile is longer than `maxBytes`. The default holds any
   ##   profile a JPEG stream can carry.
-  if not hasSoi(data):
+  if identifyFormat(data) != jfJpeg:
     result = jsNotJpeg
   else:
     var
@@ -78,10 +78,8 @@ proc readIccProfile*(
           break
     if result == jsOk:
       let complete = chunks.count > 0 and chunks.found == chunks.count
-      if not scanSeen:
-        let ending = earlyEnd(data, pos)
-        if not complete or ending == jsNotJpeg:
-          result = ending
+      if not complete and not scanSeen:
+        result = earlyEnd(data, pos)
       if result == jsOk:
         if chunks.count == 0:
           result = jsAbsent
@@ -109,7 +107,7 @@ proc copySegments*(
   ## invalid in the new file.
   ##
   ## Selecting `jkJfif` or `jkAdobe` returns `jsBadMetadata` first because the
-  ## encoder writes its own. A missing SOI or JPEG-LS frame returns `jsNotJpeg`.
+  ## encoder writes its own. A missing SOI or a JPEG-LS stream returns `jsNotJpeg`.
   ## Cut or damaged headers return `jsTruncated` or `jsBadMarker`. Once the headers
   ## are whole, `jsTooLarge` takes precedence over `jsOk` if the selected bytes
   ## exceed `maxBytes` or the destination's representable length. A negative
@@ -119,7 +117,7 @@ proc copySegments*(
   ## On any failure, `segments` is unchanged. `data` must not be a view of `segments`.
   if kinds * {jkJfif, jkAdobe} != {}:
     result = jsBadMetadata
-  elif not hasSoi(data):
+  elif identifyFormat(data) != jfJpeg:
     result = jsNotJpeg
   else:
     # Validate the headers and count all selected bytes before growing `segments`.

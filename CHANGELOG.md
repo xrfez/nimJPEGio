@@ -5,7 +5,9 @@
 ### Change your code
 
 - JPEG-LS now returns `jsNotJpeg`. Update code that expected `jsNoFrame` from
-  the decoder or `jsBadMarker` from a metadata edit.
+  the decoder or `jsBadMarker` from a metadata edit. `readIccProfile`,
+  `copySegments` and `readJpegTables` used to accept such a file and now refuse it
+  too, so its ICC profile is no longer handed out.
 - JPEGs written from a `JpegPicture` can grow by the ICC profile and its APP2
   headers. Set `picture.profile = @[]` to omit the profile from the picture.
 - Writing refuses `JpegEncodeOptions.quality` 0 with `jsBadQuality` and writes nothing. It

@@ -141,7 +141,7 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
   ## `inverted` follow from the markers read, so on a cut stream they may differ
   ## from a decode of the whole file. An accepted progressive frame sets
   ## `info.progressive`. An unsupported first frame gives its own status.
-  ## A JPEG-LS frame returns `jsNotJpeg`.
+  ## A JPEG-LS stream returns `jsNotJpeg`.
   ## Checks the frame, limits, output, colour model and stride of `opts` as
   ## `decodeJpeg` into a buffer does, including the plane, source-block and
   ## progressive memory limits.
@@ -154,9 +154,7 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
   else:
     d.pos = 2
     let s = walk(d, data)
-    if s == jsNotJpeg:
-      result.status = s
-    elif d.hasFrame:
+    if d.hasFrame:
       result.status = checkOutput(d)
       result.mcusTotal = d.mcusX * d.mcusY
     elif s == jsOk:

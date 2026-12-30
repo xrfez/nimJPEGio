@@ -184,7 +184,7 @@ proc replace(
     else:
       validateSegments(segments)
   if result == jsOk:
-    if not hasSoi(data):
+    if identifyFormat(data) != jfJpeg:
       result = jsNotJpeg
     else:
       var
@@ -285,7 +285,7 @@ proc replaceMetadata*(
   ## reject images without EOI or decode the pixels and write a new JPEG.
   ##
   ## Checks framing only. Tables, selectors, scan scripts and entropy may still
-  ## fail to decode. A missing SOI or JPEG-LS frame returns `jsNotJpeg`.
+  ## fail to decode. A missing SOI or a JPEG-LS stream returns `jsNotJpeg`.
   ## Returns `jsBadMetadata` for invalid replacement segments
   ## or short identified JFIF or Adobe headers, and `jsTooLarge` if the appended
   ## result cannot fit in `dst`. Either input may be a view of `dst`. A failure

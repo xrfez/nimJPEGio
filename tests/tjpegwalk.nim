@@ -4,6 +4,7 @@
 
 ## Skipping the identifier checks changed the kinds and body offsets. Reading
 ## beyond the first scan or skipping a segment broke the prefix or fixture checks.
+## Matching an identifier past the end of its segment took a stray byte for part of it.
 
 import std/[assertions, os]
 import nimJPEGio
@@ -154,6 +155,13 @@ proc bytesOf(text: string): seq[byte] =
   result = newSeq[byte](text.len)
   for i, c in text:
     result[i] = byte(c)
+
+block identifierInsideSegment:
+  let data = Soi & @[0xFF'u8, 0xEE, 0, 6] & bytesOf("Adob") & bytesOf("e") & Scan
+  var kinds: seq[JpegSegmentKind] = @[]
+  for s in jpegSegments(data):
+    kinds.add s.kind
+  doAssert kinds == @[jkOther, jkOther], "identifier read past its segment"
 
 block kindsAndSlices:
   let data =
