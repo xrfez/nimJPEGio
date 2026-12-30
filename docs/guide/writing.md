@@ -50,9 +50,45 @@ echo picture.width, " x ", picture.height, ", ", picture.channels, " channels"
 # 2 x 2, 3 channels
 ```
 
-For blue-first rows, set `layout: jlBgr` or `layout: jlBgra`. BGRA alpha is
-discarded. Use `stride` in bytes for padded rows, or leave it at zero for
+For blue-first rows, set `layout: jlBgr` or `layout: jlBgra`. Use
+`stride` in bytes for padded rows, or leave it at zero for
 tightly packed rows. See the [BGRA buffer example](reading.md#read-into-a-bgr-or-bgra-buffer).
+
+## Composite transparent pixels
+
+JPEG has no transparency, so see-through pixels need a background colour.
+First find out how your pixels store their colour:
+
+- Straight: the colour is stored as if the pixel were opaque. Half-transparent
+  red is `255, 0, 0, 128`. PNG files and the pictures this library decodes are
+  straight. Set `alpha: jaStraight`.
+- Premultiplied: the colour is already multiplied by its alpha. The same red is
+  `128, 0, 0, 128`. Pixie's images are premultiplied. Set `alpha: jaPremultiplied`.
+
+The wrong choice gives wrong colours at soft edges, and no status tells you.
+
+This example writes a half-transparent red pixel and a fully transparent one
+over dark blue.
+
+```nim
+import nimJPEGio
+
+let pixels = [255'u8, 0, 0, 128,  0, 0, 0, 0]
+let opts = JpegEncodeOptions(layout: jlRgba, alpha: jaStraight, background: [0, 0, 128])
+var jpeg: seq[byte]
+let status = encodeJpeg(pixels, 2, 1, jpeg, opts)
+if not status.ok: quit describe(status)
+```
+
+With `layout` left at `jlRgb`, four bytes a pixel give `jsBufferSize`.
+The default `alpha: jaDiscard` ignores the alpha byte and `background`.
+Compositing works for RGBA and BGRA, as pixel rows or as a decoded picture.
+The background defaults to white. Give it in red, green, blue order, also for BGRA.
+
+The encoder blends the stored sample values, rounds to the nearest byte, and
+caps premultiplied results at 255. Fully opaque pixels keep their colour. Fully
+transparent pixels take the background, including zero-alpha pixels from a
+partially decoded RGBA or BGRA picture written with `jaStraight`.
 
 ## Write a Windows bitmap
 

@@ -27,6 +27,8 @@ type
     restart: uint16
     bgr, adobe, invert, bottomUp: bool
     density: JfifDensity
+    alpha: JpegAlpha
+    background: array[3, byte]
 
   ProgressiveScan = object
     first, last: int ## Inclusive indices of the components in scan order.
@@ -212,6 +214,8 @@ func planEncoding(
           of jiNo: false
         ,
         bottomUp: opts.bottomUp,
+        alpha: opts.alpha,
+        background: opts.background,
       )
       result = jsOk
 
@@ -267,6 +271,8 @@ proc readRows(enc: var JpegEncoder, pixels: openArray[byte], p: EncodePlan, my: 
         p.channels == 4,
         p.colour == jcYCbCr,
         p.bgr,
+        p.alpha,
+        p.background,
       )
 
 proc reduceChroma(rows: var openArray[byte], padded, lines, visibleLines: int) =
@@ -463,7 +469,9 @@ proc encodeJpeg*(
     dst: var seq[byte],
     opts: JpegEncodeOptions = JpegEncodeOptions(),
 ): JpegStatus =
-  ## Appends a JPEG from grey, RGB, RGBA, BGR, BGRA or CMYK rows. Alpha is discarded.
+  ## Appends a JPEG from grey, RGB, RGBA, BGR, BGRA or CMYK rows.
+  ## With `jaStraight` or `jaPremultiplied`, RGBA and BGRA are composited over
+  ## `opts.background` before encoding. The default `jaDiscard` ignores both.
   ## Stored RGB and CMYK use full-size components and Adobe transform 0 in
   ## complete streams. CMYK input is ink amounts, with zero meaning no ink.
   ## Explicit `colour: jcYcck` subsamples the colour and writes Adobe transform 2
@@ -632,6 +640,8 @@ proc encodeJpeg*(
   ## top one. The other options act as in the call for a buffer of pixels.
   ## A picture that is not `ok` but has all its pixels (a cut or damaged file) is
   ## written like any other and gives `jsOk`, so check `picture.ok` first.
+  ## Decoded `joRgba` and `joBgra` pixels use straight alpha. With
+  ## `alpha: jaStraight`, missing pixels with alpha 0 take the background colour.
   ## For `joCmyk`, `picture.inverted` sets the input ink convention and
   ## `opts.inverted` controls how the new JPEG stores the inks.
   ## Pass `upright(picture)` to keep the displayed orientation. Use `copySegments`

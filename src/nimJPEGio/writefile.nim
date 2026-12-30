@@ -12,6 +12,7 @@ proc writeJpeg*(
   ## Returns `jsOk` on success. An encoding refusal returns the encoder's status
   ## and leaves the path untouched. `pixels` follows the length rule of
   ## `encodeJpeg`, and `opts.stride` and `opts.bottomUp` say how its rows are stored.
+  ## Set `opts.alpha` to composite RGBA or BGRA over `opts.background`.
   ## For an ordinary path, the JPEG is written to a new file in the target's
   ## folder, which must be writable. The completed file replaces the target with
   ## a rename. A symbolic link stays in place and its target is replaced. The
@@ -42,6 +43,7 @@ proc writeJpeg*(
   ## `encodeJpeg` for a `JpegPicture`: `opts.layout`, `opts.stride`
   ## and `opts.bottomUp` are not looked at. Check `picture.ok` first, as a
   ## partial picture is written too.
+  ## Use `alpha: jaStraight` to composite decoded RGBA or BGRA over the background.
   ## For `joCmyk`, `picture.inverted` sets the input ink convention and
   ## `opts.inverted` controls how the new JPEG stores the inks.
   ## Pass `upright(picture)` to apply its orientation. The ICC profile follows

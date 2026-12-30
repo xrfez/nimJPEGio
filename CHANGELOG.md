@@ -26,6 +26,9 @@
 
 ### Reading and writing
 
+- Opt in to compositing RGBA and BGRA over a background when writing. Set
+  `alpha: jaStraight` or `alpha: jaPremultiplied`. The background defaults to
+  white, and the default `jaDiscard` preserves existing output.
 - `readJpeg` and `decodeJpeg` collect the ICC profile in `JpegPicture.profile`.
   `upright` keeps it, and `encodeJpeg` and `writeJpeg` carry it over if it fits
   the colours written.

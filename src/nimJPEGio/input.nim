@@ -1,10 +1,64 @@
 ## Splits interleaved pixels into disjoint component rows. Each row repeats its
 ## last sample up to `padded`. Invalid dimensions or short buffers leave all rows intact.
 
+import ./encodeoptions
+
 {.push raises: [].}
 
 func fits(w, padded, pixels, capacity: int): bool =
   w > 0 and w <= padded and w <= pixels and padded <= capacity
+
+func opaque(src: openArray[byte], w: int): bool =
+  # rgbRow checks w <= src.len div 4 before either RGBA kernel runs.
+  when not defined(jpegChecked):
+    {.push boundChecks: off, overflowChecks: off.}
+  var alphas = 255'u8
+  for x in 0 ..< w:
+    alphas = alphas and src[4 * x + 3]
+  result = alphas == 255
+  when not defined(jpegChecked):
+    {.pop.}
+
+proc splitBlended(
+    src: openArray[byte],
+    a, b, c: var openArray[byte],
+    w: int,
+    background: array[3, byte],
+    premultiplied: static bool,
+) =
+  template div255(value: uint16): uint16 =
+    # The numerator is at most 255 * 255, so both sums fit in 16 bits.
+    let biased = value + 128
+    (biased + (biased shr 8)) shr 8
+
+  # rgbRow also checks each destination can hold at least w samples.
+  when not defined(jpegChecked):
+    {.push boundChecks: off, overflowChecks: off.}
+  for x in 0 ..< w:
+    let
+      at = 4 * x
+      alpha = uint16(src[at + 3])
+      uncovered = 255'u16 - alpha
+      # A fully transparent pixel takes the background even with nonzero colour.
+      weight =
+        when premultiplied:
+          uint16(alpha != 0)
+        else:
+          alpha
+    template channel(i: static int): byte =
+      let
+        colour = uint16(src[at + i]) * weight
+        behind = uint16(background[i]) * uncovered
+      when premultiplied:
+        byte(min(255'u16, colour + div255(behind)))
+      else:
+        byte(div255(colour + behind))
+
+    a[x] = channel(0)
+    b[x] = channel(1)
+    c[x] = channel(2)
+  when not defined(jpegChecked):
+    {.pop.}
 
 # Callers divide the input length by the stride before comparing, so even
 # the last byte index fits in int. Each output holds padded >= w > 0 bytes.
@@ -71,9 +125,12 @@ proc rgbRow*(
     w, padded: int,
     alpha, ycc: bool,
     bgr = false,
+    blend = jaDiscard,
+    background: array[3, byte] = [255'u8, 255, 255],
 ) =
   ## Splits `w` pixels into Y, Cb, Cr when `ycc`, otherwise R, G, B.
-  ## Reads blue first when `bgr`, discards alpha and extends each right edge.
+  ## Reads blue first when `bgr`. With alpha present and `blend` enabled,
+  ## composites over the RGB background before conversion and edge extension.
   let stride = if alpha: 4 else: 3
   if fits(w, padded, src.len div stride, min(a.len, min(b.len, c.len))):
     template split(step: static int) =
@@ -83,7 +140,27 @@ proc rgbRow*(
         splitRgb(src, a, b, c, w, step)
 
     if alpha:
-      split(4)
+      if blend != jaDiscard and not opaque(src, w):
+        template composite(premultiplied: static bool) =
+          if bgr:
+            splitBlended(
+              src,
+              c,
+              b,
+              a,
+              w,
+              [background[2], background[1], background[0]],
+              premultiplied,
+            )
+          else:
+            splitBlended(src, a, b, c, w, background, premultiplied)
+
+        if blend == jaPremultiplied:
+          composite(true)
+        else:
+          composite(false)
+      else:
+        split(4)
     else:
       split(3)
     if ycc:
