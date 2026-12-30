@@ -48,6 +48,7 @@ A damaged photo still gives what could be decoded, so check `ok` before you use 
 - Pictures larger than memory, read a few rows at a time: a 24-megapixel test picture to a PPM file in 5.3 MiB. A progressive file needs more. [Large picture guide](docs/guide/large-pictures.md)
 - Padded or bottom-up rows: [read into a window surface](docs/guide/reading.md#read-into-a-surface) or [write a Windows bitmap](docs/guide/writing.md#write-a-windows-bitmap).
 - Composite straight or premultiplied RGBA and BGRA over a background when writing JPEG. [Transparency guide](docs/guide/writing.md#composite-transparent-pixels)
+- Write a JPEG within a byte limit and get back the quality used. [Byte limit guide](docs/guide/writing.md#keep-a-photo-under-a-number-of-bytes)
 - Reads EXIF orientation and resolution, copies EXIF, ICC and XMP, and strips or replaces JPEG metadata in files and byte buffers without decoding. File edits install complete copies of ordinary files by a single rename. [Metadata guide](docs/guide/metadata.md)
 - Files that other programs make: CMYK for print (also stored as YCCK), webcam and AVI frames, and JPEG tiles from TIFF and PDF. [Supported JPEGs](docs/limits.md#what-it-reads)
 - Add or replace a JPEG tile using the tables already stored in a TIFF. [Shared tables guide](docs/guide/shared-tables.md#add-a-tile-to-an-existing-tiff)

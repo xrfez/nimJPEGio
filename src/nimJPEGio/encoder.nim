@@ -462,6 +462,22 @@ proc encodePlanned(
     enc.emitBaseline(p, shared, dst)
   dst.writeEoi()
 
+proc encodeWithInversion*(
+    enc: var JpegEncoder,
+    pixels: openArray[byte],
+    width, height: int,
+    dst: var seq[byte],
+    opts: JpegEncodeOptions,
+    inverted: bool,
+): JpegStatus =
+  ## Encodes prepared input with its CMYK ink convention.
+  var p: EncodePlan
+  result = planEncoding(opts, width, height, pixels.len, dst.len, p)
+  if result == jsOk:
+    # Only CMYK input reads this flag.
+    p.invert = p.invert xor inverted
+    enc.encodePlanned(pixels, p, opts, dst)
+
 proc encodeJpeg*(
     enc: var JpegEncoder,
     pixels: openArray[byte],
@@ -508,10 +524,7 @@ proc encodeJpeg*(
   ## wrong length (see above),
   ## `jsTooLarge` for sides above 65535 or sizes that cannot fit in an int,
   ## and `jsBadColour` for unsupported layouts or stored colour models.
-  var p: EncodePlan
-  result = planEncoding(opts, width, height, pixels.len, dst.len, p)
-  if result == jsOk:
-    enc.encodePlanned(pixels, p, opts, dst)
+  result = encodeWithInversion(enc, pixels, width, height, dst, opts, false)
 
 proc encodeJpeg*(
     pixels: openArray[byte],
@@ -615,12 +628,11 @@ func profileMatches(profile: openArray[byte], layout: JpegLayout): bool =
     of jlRgb, jlRgba, jlBgr, jlBgra: "RGB "
   result = profile.toOpenArray(16, 19) == colourSpace.toOpenArrayByte(0, 3)
 
-# A profile which does not fit is left out so that a photo is never refused for it.
 proc addPictureProfile(
     opts: var JpegEncodeOptions, profile: openArray[byte]
 ): JpegStatus =
   result = jsOk
-  if profile.len > 0 and not opts.sharedTables:
+  if profile.len > 0:
     var hasIcc: bool
     result = validateSegments(opts.segments, hasIcc)
     if result == jsOk and not hasIcc:
@@ -628,6 +640,18 @@ proc addPictureProfile(
         result = jsBadMetadata
       elif profileMatches(profile, opts.layout):
         result = addIccProfile(opts.segments, profile)
+
+proc preparePictureOptions*(
+    picture: JpegPicture, opts: var JpegEncodeOptions, keepProfile: bool
+): JpegStatus =
+  ## Uses the picture's row layout and adds its matching profile when requested.
+  opts.stride = 0
+  opts.bottomUp = false
+  result = opts.qualityStatus
+  if result == jsOk:
+    result = pictureLayout(picture, opts.layout)
+  if result == jsOk and keepProfile:
+    result = addPictureProfile(opts, picture.profile)
 
 proc encodeJpeg*(
     picture: JpegPicture,
@@ -661,24 +685,12 @@ proc encodeJpeg*(
   ## exactly width * height * channels bytes, and otherwise what the call for a
   ## buffer of pixels returns.
   var used = opts
-  used.stride = 0
-  used.bottomUp = false
-  result = used.qualityStatus
+  result = preparePictureOptions(picture, used, not opts.sharedTables)
   if result == jsOk:
-    result = pictureLayout(picture, used.layout)
-  if result == jsOk:
-    result = addPictureProfile(used, picture.profile)
-  if result == jsOk:
-    var p: EncodePlan
-    result =
-      planEncoding(used, picture.width, picture.height, picture.pixels.len, dst.len, p)
-    if result == jsOk:
-      # Inverted samples need one flip more or less than ink amounts to be stored
-      # as `opts.inverted` asks. Only CMYK input reads `p.invert`.
-      if picture.inverted:
-        p.invert = not p.invert
-      var enc: JpegEncoder
-      enc.encodePlanned(picture.pixels, p, used, dst)
+    var enc: JpegEncoder
+    result = encodeWithInversion(
+      enc, picture.pixels, picture.width, picture.height, dst, used, picture.inverted
+    )
 
 proc writeJpegTables*(opts: JpegEncodeOptions, dst: var seq[byte]): JpegStatus =
   ## Appends a tables-only stream for images encoded with `sharedTables`.

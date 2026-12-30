@@ -1010,6 +1010,52 @@ Samples per pixel of `output` for this stream, 0 when the combination is impossi
 
 Raises nothing.
 
+## nimJPEGio/within
+
+### `JpegWritten`
+
+```nim fragment
+JpegWritten = object
+  status*: JpegStatus        ## `jsOk` on success, `jsTooLarge` for the byte limit, or the encoder's refusal.
+  quality*: int              ## quality written, or 0 on refusal
+  bytes*: int                ## bytes appended or written, or 0 on refusal
+```
+
+Outcome of a byte-limited JPEG write.
+
+### `ok`
+
+```nim fragment
+func ok(written: JpegWritten): bool
+```
+
+Whether the JPEG was written.
+
+Raises nothing.
+
+### `encodeJpegWithin`
+
+```nim fragment
+proc encodeJpegWithin(pixels: openArray[byte]; width, height: int;
+                      dst: var seq[byte]; maxBytes, minQuality: int;
+                      opts = JpegEncodeOptions()): JpegWritten
+```
+
+Appends a JPEG at a quality that fits `maxBytes`, including segments. Starts at `opts.quality` or tries only `minQuality` if the floor is higher. Both qualities are clamped to 1..100, with 0 refused as `jsBadQuality`. If the starting quality fits, its bytes match `encodeJpeg` at that quality. Returns `jsTooLarge` if the search reaches the floor and its JPEG exceeds the limit, or if the segments alone reach the limit. The limit must be positive. JPEG sizes can dip as quality rises, so the search can miss higher fits. Uses the pixel and option rules of `encodeJpeg`. On refusal `dst` is unchanged. With `sharedTables`, use the returned quality in `writeJpegTables`.
+
+Raises nothing.
+
+### `encodeJpegWithin`
+
+```nim fragment
+proc encodeJpegWithin(picture: JpegPicture; dst: var seq[byte];
+                      maxBytes, minQuality: int; opts = JpegEncodeOptions()): JpegWritten
+```
+
+Appends a byte-limited JPEG using the picture's size, layout and ink convention. The search and refusal rules match the pixel overload. A matching ICC profile counts toward the limit. Caller ICC segments take precedence. Combining `sharedTables` with a kept profile returns `jsBadMetadata`. With `sharedTables`, use the returned quality in `writeJpegTables`.
+
+Raises nothing.
+
 ## nimJPEGio/writefile
 
 ### `writeJpeg`
@@ -1030,5 +1076,27 @@ proc writeJpeg(path: string; picture: JpegPicture; opts = JpegEncodeOptions()): 
 ```
 
 Writes a picture from `readJpeg` or `decodeJpeg` to a JPEG file. Its size and pixel layout come from the picture, under the rules of `encodeJpeg` for a `JpegPicture`: `opts.layout`, `opts.stride` and `opts.bottomUp` are not looked at. Check `picture.ok` first, as a partial picture is written too. Use `alpha: jaStraight` to composite decoded RGBA or BGRA over the background. For `joCmyk`, `picture.inverted` sets the input ink convention and `opts.inverted` controls how the new JPEG stores the inks. Pass `upright(picture)` to apply its orientation. The ICC profile follows the same rules as `encodeJpeg`. Set `picture.profile = @[]` to omit it. Use `copySegments` to explicitly copy metadata such as EXIF or XMP. A refusal returns the encoder's status and leaves the path untouched. Replacement, direct writes and `IOError` follow the same rules as the call for a buffer of pixels.
+
+Raises: IOError.
+
+### `writeJpegWithin`
+
+```nim fragment
+proc writeJpegWithin(path: string; pixels: openArray[byte]; width, height: int;
+                     maxBytes, minQuality: int; opts = JpegEncodeOptions()): JpegWritten
+```
+
+Writes a JPEG of pixels at a quality that fits `maxBytes`. Searches in memory with the rules of `encodeJpegWithin` before opening the path. File replacement, direct writes and `IOError` follow the rules of `writeJpeg`. With `sharedTables`, use the returned quality in `writeJpegTables`.
+
+Raises: IOError.
+
+### `writeJpegWithin`
+
+```nim fragment
+proc writeJpegWithin(path: string; picture: JpegPicture;
+                     maxBytes, minQuality: int; opts = JpegEncodeOptions()): JpegWritten
+```
+
+Writes a JPEG of a picture at a quality that fits `maxBytes`, including its ICC profile. Searches in memory with the picture overload of `encodeJpegWithin` before opening the path. File replacement, direct writes and `IOError` follow the rules of `writeJpeg`. With `sharedTables`, use the returned quality in `writeJpegTables`.
 
 Raises: IOError.

@@ -29,6 +29,28 @@ if not status.ok: quit describe(status)
 echo describe(status)
 ```
 
+## Keep a photo under a number of bytes
+
+```nim
+import nimJPEGio
+
+let picture = readJpeg("picture.jpg")
+if not picture.ok: quit describe(picture.status)
+let written = writeJpegWithin("out.jpg", picture, maxBytes = 10_000_000, minQuality = 40)
+if not written.ok: quit describe(written.status)
+echo "Wrote ", written.bytes, " bytes at quality ", written.quality
+```
+
+`encodeJpegWithin` appends the same JPEG to a byte sequence. Both calls accept
+a picture or pixel rows and count the bytes of the new JPEG, including its
+metadata. The search starts at the requested quality (75 by default), or
+tries the floor alone if it is higher.
+
+If the search reaches the floor and the JPEG there exceeds the limit, the
+call returns `jsTooLarge` and leaves the output untouched. Shrink the picture
+or lower the floor and try again. JPEG sizes can dip as quality rises, so
+the search can miss higher qualities that fit.
+
 ## Encode to memory
 
 `encodeJpeg` appends the JPEG to a `seq[byte]`, to send or to store in another file.
