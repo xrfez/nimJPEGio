@@ -2,8 +2,8 @@
 
 A web service or a bot gets a request body and has to store a photo and a preview.
 This program reads the body from `picture.jpg` in place of the request and writes
-`photo.jpg`, at most 500,000 bytes, and `preview.jpg`, a quarter of each side.
-Both are upright.
+`photo.jpg`, at most 500,000 bytes, and `preview.jpg`, a quarter of each side
+rounded up. Both are upright.
 
 ```nim
 import nimJPEGio
@@ -64,8 +64,9 @@ handle at once.
 
 ## It is still a stranger's picture
 
-Passing these checks says nothing about what the picture shows. The colour profile
-is also kept, and its bytes are the sender's: they can hold any text. To leave it
-out, declare `picture` and `small` with `var` and set `picture.profile = @[]` and
-`small.profile = @[]` before you encode. Colours of a photo in a wide gamut then
-look different.
+Passing these checks says nothing about what the picture shows. The sender's
+colour profile can hold any text. The files keep it when its colour model matches
+the output. A grey or CMYK photo is written in colour without its profile.
+To leave the profile out, declare `picture` and `small` with `var` and set
+`picture.profile = @[]` and `small.profile = @[]` before `upright`, which copies
+the profile. Colours of a photo in a wide gamut then look different.

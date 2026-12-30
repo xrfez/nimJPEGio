@@ -32,6 +32,8 @@
 ## or too heavy upload.
 ## The site page fails when its example leaves out `upright`, `progressive`, the check
 ## of the times, the check of the photo or the `except`.
+## The missing photos check fails without `checkDir` or its error handler, or when
+## the example creates `site` before checking `photos`.
 ## The Pixie page fails when its program is marked as a fragment.
 ## The upright check fails for each file of `UprightCopies` when its example writes the
 ## pixels as they are stored.
@@ -452,14 +454,14 @@ proc checkFrames(output: string) =
     let report = "frames" / name & ": " & status
     doAssert report in lines, "missing batch status " & report & " in " & $lines
 
-proc checkMissingFrames(file, dir, cache: string, paths: seq[string]) =
-  ## Without a `frames` folder the batch example prints its message, not a stack trace,
-  ## and exits 1.
+proc checkMissingFolder(file, dir, cache, folder: string, paths: seq[string]) =
+  ## The example exits 1 and starts its error message with the folder name.
   createDir(dir)
   let (output, code) = runExample(file, dir, cache, paths)
-  doAssert code == 1, "no frames folder should exit 1, got " & $code & ": " & output
-  doAssert output.startsWith("frames: "),
-    "no frames folder should print its message first: " & output
+  doAssert code == 1,
+    "no " & folder & " folder should exit 1, got " & $code & ": " & output
+  doAssert output.startsWith(folder & ": "),
+    "no " & folder & " folder should print its message first: " & output
 
 proc checkStatuses(page: string) =
   var statuses: set[JpegStatus]
@@ -581,13 +583,19 @@ proc main*() =
       checkLargePicture(run)
     if page == batchPage:
       checkFrames(output)
-      checkMissingFrames(file, scratch / "no-frames", scratch / "cache" & $i, paths)
+      checkMissingFolder(
+        file, scratch / "no-frames", scratch / "cache" & $i, "frames", paths
+      )
     if page == uploadsPage:
       checkNewCopy(run / "picture.jpg", run / "photo.jpg", 40, 64)
       checkNewCopy(run / "picture.jpg", run / "preview.jpg", 10, 16)
       checkRefusals(file, run, scratch / "cache" & $i, paths)
     if page == sitePage:
       checkSite(run, output)
+      let missingPhotos = scratch / "no-photos"
+      checkMissingFolder(file, missingPhotos, scratch / "cache" & $i, "photos", paths)
+      doAssert not dirExists(missingPhotos / "site"),
+        "no photos folder should leave no site"
   doAssert examples(root / "README.md").len > 0, "README.md has no example"
 
 when isMainModule:

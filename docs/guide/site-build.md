@@ -6,11 +6,16 @@ For `photos/beach.jpg` they are `site/beach-half.jpg`, `site/beach-quarter.jpg` 
 Give photos different names before the extension, or their results collide.
 
 ```nim
-import std/[os, strutils, times]
+import std/[os, sequtils, strutils, times]
 import nimJPEGio
 
+let sources =
+  try:
+    toSeq(walkDir("photos", checkDir = true))
+  except OSError as e:
+    quit "photos: " & e.msg
 createDir("site")
-for _, source in walkDir("photos"):
+for (_, source) in sources:
   if source.splitFile.ext.toLowerAscii in [".jpg", ".jpeg"]:
     for (name, scale) in [("half", jscHalf), ("quarter", jscQuarter),
         ("eighth", jscEighth)]:
@@ -28,6 +33,9 @@ for _, source in walkDir("photos"):
       except IOError, OSError:
         echo source, ": ", getCurrentExceptionMsg()
 ```
+
+If `photos` is missing, the program prints a message and exits with code 1
+before creating `site`.
 
 A result is made again only when its source has a newer modification time, so
 delete `site` after you change the quality. A photo that is damaged or cannot be
