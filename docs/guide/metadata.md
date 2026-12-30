@@ -166,8 +166,10 @@ empty byte sequence for the result.
 `writeJpeg` and `encodeJpeg` carry `picture.profile` into the new file. They omit
 it when its colour space differs from that of the pixels. When writing RGB
 pixels, a grey or CMYK profile is left out. An RGB profile is kept even if the
-source photo was grey. ICC segments in `opts.segments` take precedence, and
-`sharedTables` omits the profile. Set `picture.profile = @[]` to omit it.
+source photo was grey. Read a grey photo with `JpegOptions(output: joGrey)`, a
+CMYK one with `joCmyk`, and its own profile stays. ICC segments in
+`opts.segments` take precedence, and `sharedTables` omits the profile. Set
+`picture.profile = @[]` to omit it.
 
 ## Copy metadata to a new file
 
