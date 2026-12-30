@@ -27,11 +27,19 @@
 ## The batch check fails at full scale, with case-sensitive extensions, when directories are
 ## accepted, or when a truncated frame is reported with output dimensions.
 ## Removing the batch worker's empty-path stop leaves it waiting after the last frame.
+## The uploads page fails when its example leaves out `upright` for either file or is
+## marked as a fragment, or loses one of its refusals of a long, foreign, large, damaged
+## or too heavy upload.
+## The site page fails when its example leaves out `upright`, `progressive`, the check
+## of the times, the check of the photo or the `except`.
+## The missing photos check fails without `checkDir` or its error handler, or when
+## the example creates `site` before checking `photos`.
+## The Pixie page fails when its program is marked as a fragment.
 ## The upright check fails for each file of `UprightCopies` when its example writes the
 ## pixels as they are stored.
 ## Writing `bgra` instead of `turned` at reading.md:92 fails the upright check for copy.jpg.
 
-import std/[assertions, os, osproc, sets, strutils, tables]
+import std/[assertions, os, osproc, sets, strutils, tables, times]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
 import nimJPEGio
 import ../tools/apidoc
@@ -44,6 +52,7 @@ const
     "docs/guide/writing.md": "out.jpg",
     "docs/guide/reading.md": "copy.jpg",
     "docs/guide/metadata.md": "with-profile.jpg",
+    "docs/guide/pixie.md": "pixie.jpg",
   } ## pages and the full-size copies of `picture.jpg` that their examples write
 
 type Place = enum
@@ -146,6 +155,116 @@ proc makeTurnedPicture(source, path: string) =
   var segments: seq[byte] = @[]
   doAssert setOrientation(segments, 6) == jsOk
   doAssert replaceMetadata(source, path, segments) == jsOk
+
+proc makePhonePhoto(path, profile: string) =
+  ## A photo stored on its side, large enough that every reduced size shows which way
+  ## it stands, with a colour profile and a comment that stands for private metadata.
+  var pixels = newSeq[byte](64 * 40 * 3)
+  for i, sample in pixels.mpairs:
+    sample = byte(i mod 251)
+  let icc = readFile(profile)
+  var segments: seq[byte] = @[]
+  doAssert setOrientation(segments, 6) == jsOk
+  doAssert addIccProfile(segments, icc.toOpenArrayByte(0, icc.high)) == jsOk
+  const comment = "where and when"
+  doAssert addComment(segments, comment.toOpenArrayByte(0, comment.high)) == jsOk
+  doAssert writeJpeg(path, pixels, 64, 40, JpegEncodeOptions(segments: segments)) == jsOk
+
+proc checkNewCopy(source, copy: string, width, height: int) =
+  ## `copy` is upright at `width` by `height` and takes only the profile from `source`.
+  let
+    original = readJpeg(source)
+    written = readJpeg(copy)
+    name = copy.extractFilename
+  doAssert written.ok, name & " decode"
+  doAssert (written.width, written.height) == (width, height), name & " is not upright"
+  doAssert written.orientation == 0, name & " has EXIF"
+  doAssert written.profile == original.profile, name & " lost the colour profile"
+  doAssert "where and when" notin readFile(copy), name & " kept the comment"
+
+proc claiming(photo: string, width, height: int): string =
+  ## `photo` with another size in its frame header, so only the headers are true.
+  result = photo
+  for segment in jpegSegments(photo.toOpenArrayByte(0, photo.high)):
+    if segment.marker == 0xC0:
+      let at = segment.body.a + 1
+      for i, value in [height, width]:
+        result[at + 2 * i] = char(value shr 8)
+        result[at + 2 * i + 1] = char(value and 255)
+
+proc runExample(file, dir, cache: string, paths: seq[string]): (string, int) =
+  ## Runs one page's program from `dir`, with its output and exit code.
+  execCmdEx(
+    quoteShellCommand(
+      @[getCurrentCompilerExe(), "r", "--hints:off", "--warnings:off"] & paths &
+        @["--nimcache:" & cache, file]
+    ),
+    workingDir = dir,
+  )
+
+proc checkRefusals(file, run, cache: string, paths: seq[string]) =
+  ## Each upload the program must turn down, with the words it gives. It writes no file.
+  let photo = readFile(run / "picture.jpg")
+  var profiled: seq[byte] = @[]
+  # Padded from a real profile: one that does not say "RGB " is left out of the copies.
+  let icc = readFile(run / "profile.icc")
+  var heavy = @(icc.toOpenArrayByte(0, icc.high))
+  heavy.setLen(600_000)
+  doAssert addIccProfile(profiled, heavy) == jsOk
+  doAssert replaceMetadata(run / "picture.jpg", run / "heavy.jpg", profiled) == jsOk
+  let refusals = {
+    "the upload is too long": repeat('x', 16 * 1024 * 1024 + 1),
+    "this is PNG": "\x89PNG\r\n\x1A\n",
+    "too many megapixels": photo.claiming(5000, 5000),
+    describe(jsTooLarge): photo.claiming(6000, 6000),
+    describe(jsTruncated): photo[0 ..< photo.len - 40],
+    describe(jsTooLarge): readFile(run / "heavy.jpg"),
+  }
+  removeFile(run / "photo.jpg")
+  removeFile(run / "preview.jpg")
+  for (words, body) in refusals:
+    writeFile(run / "picture.jpg", body)
+    let (output, code) = runExample(file, run, cache, paths)
+    doAssert code != 0 and words in output, "no refusal '" & words & "': " & output
+    doAssert not fileExists(run / "photo.jpg") and not fileExists(run / "preview.jpg"),
+      "a refused upload was written: " & words
+
+proc fillSite(run: string) =
+  ## One photo to shrink, one with an old result, one with a new result, and two that
+  ## cannot be shrunk: a damaged file and a directory.
+  let photos = run / "photos"
+  createDir(photos / "folder.jpg")
+  createDir(run / "site")
+  makePhonePhoto(photos / "beach.JPG", run / "profile.icc")
+  writeFile(photos / "cut.jpeg", readFile(photos / "beach.JPG")[0 ..< 100])
+  writeFile(photos / "notes.txt", "no picture")
+  for (name, age) in [("old", -1), ("kept", 1)]:
+    copyFile(photos / "beach.JPG", photos / name & ".jpg")
+    for size in ["half", "quarter", "eighth"]:
+      let target = run / "site" / name & "-" & size & ".jpg"
+      writeFile(target, "earlier")
+      setLastModificationTime(
+        target,
+        getLastModificationTime(photos / name & ".jpg") + initDuration(hours = age),
+      )
+
+proc checkSite(run, output: string) =
+  var made: seq[string] = @[]
+  for path in walkDirRec(run / "site", relative = true):
+    made.add path
+  var expected: seq[string] = @[]
+  for (size, width, height) in [("half", 20, 32), ("quarter", 10, 16), ("eighth", 5, 8)]:
+    for name in ["beach", "old"]:
+      let copy = run / "site" / name & "-" & size & ".jpg"
+      checkNewCopy(run / "photos" / "beach.JPG", copy, width, height)
+      doAssert peekJpegFile(copy).info.progressive, name & " is not progressive"
+    doAssert readFile(run / "site" / "kept-" & size & ".jpg") == "earlier",
+      "a result newer than its photo was made again"
+    for name in ["beach", "old", "kept"]:
+      expected.add name & "-" & size & ".jpg"
+  doAssert made.toHashSet == expected.toHashSet, "the site example made " & $made
+  for name in ["cut.jpeg", "folder.jpg"]:
+    doAssert name & ":" in output, "the site example did not name " & name
 
 proc checkUpright(source, copy: string) =
   let expected = upright(readJpeg(source))
@@ -335,24 +454,14 @@ proc checkFrames(output: string) =
     let report = "frames" / name & ": " & status
     doAssert report in lines, "missing batch status " & report & " in " & $lines
 
-proc runExample(file, dir, cache: string, paths: seq[string]): (string, int) =
-  ## Runs one page's program from `dir`, with its output and exit code.
-  execCmdEx(
-    quoteShellCommand(
-      @[getCurrentCompilerExe(), "r", "--hints:off", "--warnings:off"] & paths &
-        @["--nimcache:" & cache, file]
-    ),
-    workingDir = dir,
-  )
-
-proc checkMissingFrames(file, dir, cache: string, paths: seq[string]) =
-  ## Without a `frames` folder the batch example prints its message, not a stack trace,
-  ## and exits 1.
+proc checkMissingFolder(file, dir, cache, folder: string, paths: seq[string]) =
+  ## The example exits 1 and starts its error message with the folder name.
   createDir(dir)
   let (output, code) = runExample(file, dir, cache, paths)
-  doAssert code == 1, "no frames folder should exit 1, got " & $code & ": " & output
-  doAssert output.startsWith("frames: "),
-    "no frames folder should print its message first: " & output
+  doAssert code == 1,
+    "no " & folder & " folder should exit 1, got " & $code & ": " & output
+  doAssert output.startsWith(folder & ": "),
+    "no " & folder & " folder should print its message first: " & output
 
 proc checkStatuses(page: string) =
   var statuses: set[JpegStatus]
@@ -424,6 +533,9 @@ proc main*() =
   let metadataPage = root / "docs/guide/metadata.md"
   let largePage = root / "docs/guide/large-pictures.md"
   let batchPage = root / "docs/guide/many-pictures.md"
+  let uploadsPage = root / "docs/guide/uploads.md"
+  let sitePage = root / "docs/guide/site-build.md"
+  let pixiePage = root / "docs/guide/pixie.md"
   let scratch = getTempDir() / "nimJPEGio-pages-" & $getCurrentProcessId()
   let plain = root / "tests/data/jpeg/grey_7x5_q75.jpg"
   createDir(scratch)
@@ -436,6 +548,9 @@ proc main*() =
       doAssert page != metadataPage,
         "metadata.md has no whole examples to write upright.jpg"
       doAssert page != batchPage, "many-pictures.md has no whole batch example"
+      doAssert page != uploadsPage, "uploads.md has no whole example"
+      doAssert page != sitePage, "site-build.md has no whole example"
+      doAssert page != pixiePage, "pixie.md has no whole example"
       continue
     createDir(run)
     makeTurnedPicture(plain, run / "picture.jpg")
@@ -447,6 +562,10 @@ proc main*() =
       makeLargePicture(run / "large.jpg")
     if page == batchPage:
       makeFrames(run / "frames")
+    if page == uploadsPage:
+      makePhonePhoto(run / "picture.jpg", run / "profile.icc")
+    if page == sitePage:
+      fillSite(run)
     let file = scratch / "page" & $i & ".nim"
     writeFile(file, program)
     let (output, code) = runExample(file, run, scratch / "cache" & $i, paths)
@@ -464,7 +583,19 @@ proc main*() =
       checkLargePicture(run)
     if page == batchPage:
       checkFrames(output)
-      checkMissingFrames(file, scratch / "no-frames", scratch / "cache" & $i, paths)
+      checkMissingFolder(
+        file, scratch / "no-frames", scratch / "cache" & $i, "frames", paths
+      )
+    if page == uploadsPage:
+      checkNewCopy(run / "picture.jpg", run / "photo.jpg", 40, 64)
+      checkNewCopy(run / "picture.jpg", run / "preview.jpg", 10, 16)
+      checkRefusals(file, run, scratch / "cache" & $i, paths)
+    if page == sitePage:
+      checkSite(run, output)
+      let missingPhotos = scratch / "no-photos"
+      checkMissingFolder(file, missingPhotos, scratch / "cache" & $i, "photos", paths)
+      doAssert not dirExists(missingPhotos / "site"),
+        "no photos folder should leave no site"
   doAssert examples(root / "README.md").len > 0, "README.md has no example"
 
 when isMainModule:

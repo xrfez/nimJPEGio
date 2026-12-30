@@ -85,9 +85,10 @@ proc peekJpegFile*(
   ## with `jfUnknown` possible for other formats when `maxBytes` is below 64.
   ## Returns `jsTooLarge` if the header cannot be settled within `maxBytes` bytes
   ## or the limit is negative. The end of the file is not looked for at the limit
-  ## itself, so a cut file of exactly `maxBytes` gives `jsTooLarge`.
+  ## itself, so a file of exactly `maxBytes` bytes cut within its headers gives
+  ## `jsTooLarge`.
   ## File reads can block. A file whose headers never end is read to `maxBytes`
-  ## and takes up to twice that in memory, so a program for files from strangers
-  ## passes a small one. Raises `IOError` naming `path` for file errors.
+  ## and can take about three times that in memory. Use a small `maxBytes` for
+  ## files from strangers. Raises `IOError` naming `path` for file errors.
   var data: seq[byte] = @[]
   result = readJpegHeaders(path, opts, maxBytes, data)
