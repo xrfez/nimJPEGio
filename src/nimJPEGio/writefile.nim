@@ -79,7 +79,7 @@ proc writeJpegWithin*(
     maxBytes, minQuality: int,
     opts = JpegEncodeOptions(),
 ): JpegWritten {.raises: [IOError].} =
-  ## Writes a JPEG of a picture at a quality that fits `maxBytes`, including its ICC profile.
+  ## Writes a JPEG of a picture at a quality that fits `maxBytes`.
   ## Searches in memory with the picture overload of `encodeJpegWithin` before opening
   ## the path. File replacement, direct writes and `IOError` follow the rules of `writeJpeg`.
   ## With `sharedTables`, use the returned quality in `writeJpegTables`.

@@ -1052,7 +1052,7 @@ proc encodeJpegWithin(picture: JpegPicture; dst: var seq[byte];
                       maxBytes, minQuality: int; opts = JpegEncodeOptions()): JpegWritten
 ```
 
-Appends a byte-limited JPEG using the picture's size, layout and ink convention. The search and refusal rules match the pixel overload. A matching ICC profile counts toward the limit. Caller ICC segments take precedence. Combining `sharedTables` with a kept profile returns `jsBadMetadata`. With `sharedTables`, use the returned quality in `writeJpegTables`.
+Appends a byte-limited JPEG using the picture's size, layout and ink convention. The search and refusal rules match the pixel overload. ICC profile handling follows `encodeJpeg` for a picture. Any profile written to the JPEG counts toward the limit. With `sharedTables`, use the returned quality in `writeJpegTables`.
 
 Raises nothing.
 
@@ -1097,6 +1097,6 @@ proc writeJpegWithin(path: string; picture: JpegPicture;
                      maxBytes, minQuality: int; opts = JpegEncodeOptions()): JpegWritten
 ```
 
-Writes a JPEG of a picture at a quality that fits `maxBytes`, including its ICC profile. Searches in memory with the picture overload of `encodeJpegWithin` before opening the path. File replacement, direct writes and `IOError` follow the rules of `writeJpeg`. With `sharedTables`, use the returned quality in `writeJpegTables`.
+Writes a JPEG of a picture at a quality that fits `maxBytes`. Searches in memory with the picture overload of `encodeJpegWithin` before opening the path. File replacement, direct writes and `IOError` follow the rules of `writeJpeg`. With `sharedTables`, use the returned quality in `writeJpegTables`.
 
 Raises: IOError.

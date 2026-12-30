@@ -96,13 +96,13 @@ proc encodeJpegWithin*(
 ): JpegWritten =
   ## Appends a byte-limited JPEG using the picture's size, layout and ink convention.
   ## The search and refusal rules match the pixel overload.
-  ## A matching ICC profile counts toward the limit. Caller ICC segments take
-  ## precedence. Combining `sharedTables` with a kept profile returns `jsBadMetadata`.
+  ## ICC profile handling follows `encodeJpeg` for a picture. Any profile written
+  ## to the JPEG counts toward the limit.
   ## With `sharedTables`, use the returned quality in `writeJpegTables`.
   result.status = budgetStatus(opts, maxBytes, minQuality)
   if result.ok:
     var used = opts
-    result.status = preparePictureOptions(picture, used, true)
+    result.status = preparePictureOptions(picture, used)
     if result.ok:
       if used.segments.len >= maxBytes:
         result.status = jsTooLarge

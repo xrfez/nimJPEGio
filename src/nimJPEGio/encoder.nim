@@ -628,11 +628,12 @@ func profileMatches(profile: openArray[byte], layout: JpegLayout): bool =
     of jlRgb, jlRgba, jlBgr, jlBgra: "RGB "
   result = profile.toOpenArray(16, 19) == colourSpace.toOpenArrayByte(0, 3)
 
+# A profile which does not fit is left out so that a photo is never refused for it.
 proc addPictureProfile(
     opts: var JpegEncodeOptions, profile: openArray[byte]
 ): JpegStatus =
   result = jsOk
-  if profile.len > 0:
+  if profile.len > 0 and not opts.sharedTables:
     var hasIcc: bool
     result = validateSegments(opts.segments, hasIcc)
     if result == jsOk and not hasIcc:
@@ -642,15 +643,15 @@ proc addPictureProfile(
         result = addIccProfile(opts.segments, profile)
 
 proc preparePictureOptions*(
-    picture: JpegPicture, opts: var JpegEncodeOptions, keepProfile: bool
+    picture: JpegPicture, opts: var JpegEncodeOptions
 ): JpegStatus =
-  ## Uses the picture's row layout and adds its matching profile when requested.
+  ## Uses the picture's row layout and the ICC profile rules of `encodeJpeg`.
   opts.stride = 0
   opts.bottomUp = false
   result = opts.qualityStatus
   if result == jsOk:
     result = pictureLayout(picture, opts.layout)
-  if result == jsOk and keepProfile:
+  if result == jsOk:
     result = addPictureProfile(opts, picture.profile)
 
 proc encodeJpeg*(
@@ -685,7 +686,7 @@ proc encodeJpeg*(
   ## exactly width * height * channels bytes, and otherwise what the call for a
   ## buffer of pixels returns.
   var used = opts
-  result = preparePictureOptions(picture, used, not opts.sharedTables)
+  result = preparePictureOptions(picture, used)
   if result == jsOk:
     var enc: JpegEncoder
     result = encodeWithInversion(

@@ -3,7 +3,8 @@
 ## Seen to fail with the quality and size checks bypassed, a search continued
 ## past a terminal trial, a fitting buffer overwritten, or fresh workspace or
 ## output buffers per trial. Omitting the kept profile, ignoring encoder errors
-## or writing files after a refusal also failed.
+## or writing files after a refusal also failed. Adding a picture's ICC profile
+## to a shared-tables stream makes the byte-limited calls refuse it.
 
 import std/[assertions, os, tempfiles]
 when defined(posix):
@@ -74,41 +75,45 @@ proc layoutsAndFiles(dir: string) =
           opts.colour = jcYcck
         doAssert addComment(opts.segments, [4'u8, 5, 6]) == jsOk
         for fromPicture in [false, true]:
-          var ordinary, floor: seq[byte] = @[]
-          var lowOpts = opts
-          lowOpts.quality = 35
-          if fromPicture:
-            ordinary = reference(picture, opts, opts.quality)
-            floor = reference(picture, opts, lowOpts.quality)
-          else:
-            doAssert encodeJpeg(pixels, 19, 23, ordinary, opts) == jsOk
-            doAssert encodeJpeg(pixels, 19, 23, floor, lowOpts) == jsOk
-          doAssert ordinary.len > floor.len
-          for limit in [ordinary.len, floor.len]:
-            var dst = @Prefix
-            writeFile(path, "old file")
-            let memory =
-              if fromPicture:
-                encodeJpegWithin(picture, dst, limit, 35, opts)
-              else:
-                encodeJpegWithin(pixels, 19, 23, dst, limit, 35, opts)
-            let written =
-              if fromPicture:
-                writeJpegWithin(path, picture, limit, 35, opts)
-              else:
-                writeJpegWithin(path, pixels, 19, 23, limit, 35, opts)
-            doAssert memory.ok and memory.quality in 35 .. 91 and memory.bytes <= limit,
-              "reported quality or length differs: " & $memory & " at limit " & $limit
-            var expected: seq[byte] = @[]
-            if limit == ordinary.len:
-              doAssert memory.quality == 91, "a fitting requested quality was skipped"
-              expected = ordinary
-            elif fromPicture:
-              expected = reference(picture, opts, memory.quality)
+          template ordinary(atQuality: int): seq[byte] =
+            if fromPicture:
+              reference(picture, opts, atQuality)
             else:
               var used = opts
-              used.quality = memory.quality
-              doAssert encodeJpeg(pixels, 19, 23, expected, used) == jsOk
+              used.quality = atQuality
+              var jpeg: seq[byte] = @[]
+              doAssert encodeJpeg(pixels, 19, 23, jpeg, used) == jsOk
+              jpeg
+
+          template encodeLimited(dst: var seq[byte], limit: int): JpegWritten =
+            if fromPicture:
+              encodeJpegWithin(picture, dst, limit, 35, opts)
+            else:
+              encodeJpegWithin(pixels, 19, 23, dst, limit, 35, opts)
+
+          template writeLimited(limit: int): JpegWritten =
+            if fromPicture:
+              writeJpegWithin(path, picture, limit, 35, opts)
+            else:
+              writeJpegWithin(path, pixels, 19, 23, limit, 35, opts)
+
+          let requested = ordinary(opts.quality)
+          let floor = ordinary(35)
+          doAssert requested.len > floor.len
+          for limit in [requested.len, floor.len]:
+            var dst = @Prefix
+            writeFile(path, "old file")
+            let memory = encodeLimited(dst, limit)
+            let written = writeLimited(limit)
+            doAssert memory.ok and memory.quality in 35 .. 91 and memory.bytes <= limit,
+              "reported quality or length differs: " & $memory & " at limit " & $limit
+            if limit == requested.len:
+              doAssert memory.quality == 91, "a fitting requested quality was skipped"
+            let expected =
+              if limit == requested.len:
+                requested
+              else:
+                ordinary(memory.quality)
             doAssert dst == @Prefix & expected,
               "limited encode differs from ordinary bytes"
             doAssert memory.bytes == expected.len,
@@ -117,16 +122,8 @@ proc layoutsAndFiles(dir: string) =
               "limited file differs from ordinary bytes"
           var dst = @Prefix
           writeFile(path, "kept file")
-          if fromPicture:
-            refused(encodeJpegWithin(picture, dst, floor.len - 1, 35, opts), jsTooLarge)
-            refused(writeJpegWithin(path, picture, floor.len - 1, 35, opts), jsTooLarge)
-          else:
-            refused(
-              encodeJpegWithin(pixels, 19, 23, dst, floor.len - 1, 35, opts), jsTooLarge
-            )
-            refused(
-              writeJpegWithin(path, pixels, 19, 23, floor.len - 1, 35, opts), jsTooLarge
-            )
+          refused(encodeLimited(dst, floor.len - 1), jsTooLarge)
+          refused(writeLimited(floor.len - 1), jsTooLarge)
           doAssert dst == @Prefix and readFile(path) == "kept file",
             "refusal changed output"
 
@@ -216,42 +213,44 @@ proc profileAndTables(dir: string) =
   doAssert dst == @Prefix & expected
 
   opts.sharedTables = true
-  refused(encodeJpegWithin(picture, dst, expected.len, 40, opts), jsBadMetadata)
-  refused(writeJpegWithin(path, picture, expected.len, 40, opts), jsBadMetadata)
-  doAssert dst == @Prefix & expected and readFile(path) == cast[string](expected),
-    "shared tables dropped a kept profile"
-  picture.profile = @[]
+  var plain = picture
+  plain.profile = @[]
   for progressive in [false, true]:
     opts.progressive = progressive
-    opts.quality = 90
-    let limit = reference(picture, opts, 55).len
-    for fromPicture in [false, true]:
-      dst.setLen(0)
-      let written =
-        if fromPicture:
-          encodeJpegWithin(picture, dst, limit, 35, opts)
-        else:
-          encodeJpegWithin(picture.pixels, 29, 20, dst, limit, 35, opts)
-      let file =
-        if fromPicture:
-          writeJpegWithin(path, picture, limit, 35, opts)
-        else:
-          writeJpegWithin(path, picture.pixels, 29, 20, limit, 35, opts)
-      doAssert written.ok and written == file and written.quality < opts.quality
-      doAssert dst == reference(picture, opts, written.quality)
-      doAssert readFile(path) == cast[string](dst)
-      var tablesBytes: seq[byte] = @[]
-      var used = opts
-      used.quality = written.quality
-      doAssert writeJpegTables(used, tablesBytes) == jsOk
-      var tables: JpegTables
-      doAssert readJpegTables(tablesBytes, tables) == jsOk
-      var decoded = newSeq[byte](picture.pixels.len)
-      let status = decodeJpeg(dst, tables, decoded)
-      used.sharedTables = false
-      let full = decodeJpeg(reference(picture, used, written.quality))
-      doAssert status.ok and full.ok and decoded == full.pixels,
-        "returned quality does not reproduce the shared tables"
+    let requested = reference(plain, opts, opts.quality).len
+    let reduced = reference(plain, opts, 55).len
+    for limit in [floor.len, requested, reduced]:
+      for fromPicture in [true, false]:
+        dst.setLen(0)
+        let written =
+          if fromPicture:
+            encodeJpegWithin(picture, dst, limit, 35, opts)
+          else:
+            encodeJpegWithin(picture.pixels, 29, 20, dst, limit, 35, opts)
+        let file =
+          if fromPicture:
+            writeJpegWithin(path, picture, limit, 35, opts)
+          else:
+            writeJpegWithin(path, picture.pixels, 29, 20, limit, 35, opts)
+        doAssert written.ok and file.ok,
+          "shared tables refused the picture: " & $written.status & ", " & $file.status
+        doAssert written.quality in 35 .. opts.quality and written.bytes in 1 .. limit
+        doAssert (written.quality == opts.quality) == (limit >= requested)
+        doAssert written == file and written.bytes == dst.len
+        doAssert dst == reference(picture, opts, written.quality)
+        doAssert readFile(path) == cast[string](dst)
+        var tablesBytes: seq[byte] = @[]
+        var used = opts
+        used.quality = written.quality
+        doAssert writeJpegTables(used, tablesBytes) == jsOk
+        var tables: JpegTables
+        doAssert readJpegTables(tablesBytes, tables) == jsOk
+        var decoded = newSeq[byte](picture.pixels.len)
+        let status = decodeJpeg(dst, tables, decoded)
+        used.sharedTables = false
+        let full = decodeJpeg(reference(picture, used, written.quality))
+        doAssert status.ok and full.ok and decoded == full.pixels,
+          "returned quality does not reproduce the shared tables"
 
 proc fileTargets(dir: string) =
   let

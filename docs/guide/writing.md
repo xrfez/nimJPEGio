@@ -46,6 +46,9 @@ a picture or pixel rows and count the bytes of the new JPEG, including its
 metadata. The search starts at the requested quality (75 by default), or
 tries the floor alone if it is higher.
 
+With `sharedTables`, both calls omit the picture's ICC profile. Use the returned
+quality in `writeJpegTables`.
+
 If the search reaches the floor and the JPEG there exceeds the limit, the
 call returns `jsTooLarge` and leaves the output untouched. Shrink the picture
 or lower the floor and try again. JPEG sizes can dip as quality rises, so
