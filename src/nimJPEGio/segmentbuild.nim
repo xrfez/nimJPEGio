@@ -63,10 +63,11 @@ proc addXmp*(segments: var seq[byte], packet: openArray[byte]): JpegStatus =
     segments.addIdentified(0xE1, "http://ns.adobe.com/xap/1.0/\0", packet, 65_502)
 
 proc addIccProfile*(segments: var seq[byte], profile: openArray[byte]): JpegStatus =
-  ## Appends an ICC profile as consecutive APP2 segments. Chunks hold at most
-  ## 65,519 profile bytes and are numbered from 1. Returns `jsBadMetadata` for
-  ## an empty profile and `jsTooLarge` above 255 chunks. Leaves `segments`
-  ## unchanged on failure. `profile` must not be a view of `segments`.
+  ## Appends an ICC profile as consecutive APP2 segments to `segments`, which
+  ## is the only argument written to. Chunks hold at most 65,519 profile bytes
+  ## and are numbered from 1. Returns `jsBadMetadata` for an empty profile and
+  ## `jsTooLarge` above 255 chunks. Leaves `segments` unchanged on failure.
+  ## `profile` must not be a view of `segments`.
   if profile.len == 0:
     result = jsBadMetadata
   elif profile.len > MaxIccChunks * IccChunkSize:

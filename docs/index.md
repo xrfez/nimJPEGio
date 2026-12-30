@@ -20,8 +20,10 @@
 Several calls take two byte buffers of the same type, so a swapped pair compiles.
 The order of the arguments is: byte inputs, sizes and tables, then `dst`, then
 options and limits. The `add...` calls (`addSegment`, `addExif`, `addXmp`,
-`addComment`) take the `segments` they grow first. `replaceMetadata(data, dst,
-segments)` is the one call with a byte input behind `dst`. Name `dst` at each call
+`addIccProfile`, `addComment`) take the `segments` they grow first.
+`writeJpegTables(opts, dst)` takes its options before `dst`.
+`replaceMetadata(data, dst, segments)` is the one call with a byte input behind
+`dst`. Name `dst` at each call
 that writes to one, as `dst = out`, and read the doc comment for which buffer it
 writes to.
 
