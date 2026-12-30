@@ -12,9 +12,10 @@ the PDF place the image. Leave EXIF orientation unapplied.
 
 ISO 32000's DCTDecode rules give the JPEG's Adobe APP14 transform precedence
 over `/ColorTransform` in `/DecodeParms`. Set `JpegOptions.colour` explicitly
-because the library's default gives JFIF precedence over APP14. For APP14
-transform 0, use `jcRgb` or `jcCmyk`. For other APP14 transforms, use `jcYCbCr`
-or `jcYcck`. Without APP14, use the table for the PDF value.
+because, for three components, the library's default gives JFIF precedence over
+APP14. For APP14 transform 0, use `jcRgb` or `jcCmyk`. For other APP14
+transforms, use `jcYCbCr` or `jcYcck`. Without APP14, use the table for the PDF
+value.
 
 | Components | `/ColorTransform 0` | `/ColorTransform 1` | PDF default |
 | --- | --- | --- | --- |
@@ -102,11 +103,12 @@ For inverted CMYK, which the encoder writes by default in a complete CMYK
 stream, set `/Decode [1 0 1 0 1 0 1 0]`. For non-inverted DeviceCMYK, such
 as CMYK encoded with `inverted: jiNo`, omit `/Decode` or use `[0 1 0 1 0 1 0 1]`.
 
-For an existing four-component JPEG embedded unchanged, use the inverted array
-if `peekJpeg(data).info.inverted` is true (Adobe marker present).
-Without the marker, omit `/Decode`. The marker signals a convention. This
-library can write ink amounts with the marker using `inverted: jiNo`. For a
-stream taken from another PDF, keep that image's own `/Decode`.
+An existing four-component JPEG can be embedded unchanged, but the file cannot
+prove how its ink is stored. Decide `/Decode` in this order. If the stream
+comes from another PDF, keep that image's own `/Decode`. If this library wrote
+it with `inverted: jiNo`, omit `/Decode`, although the Adobe marker is present.
+Otherwise follow the convention: use the inverted array if
+`peekJpeg(data).info.inverted` is true, and omit `/Decode` if it is false.
 
 `stripMetadata` keeps a complete ICC profile and the EXIF turn. To drop the
 profile too, use `replaceMetadata` with empty `segments`. The PDF supplies `/ColorSpace`.
