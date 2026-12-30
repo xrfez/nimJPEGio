@@ -1041,7 +1041,7 @@ proc encodeJpegWithin(pixels: openArray[byte]; width, height: int;
                       opts = JpegEncodeOptions()): JpegWritten
 ```
 
-Appends a JPEG at a quality that fits `maxBytes`, including segments. Starts at `opts.quality` or tries only `minQuality` if the floor is higher. Both qualities are clamped to 1..100, with 0 refused as `jsBadQuality`. If the starting quality fits, its bytes match `encodeJpeg` at that quality. Returns `jsTooLarge` if the search reaches the floor and its JPEG exceeds the limit, or if the segments alone reach the limit. The limit must be positive. JPEG sizes can dip as quality rises, so the search can miss higher fits. Uses the pixel and option rules of `encodeJpeg`. On refusal `dst` is unchanged. With `sharedTables`, use the returned quality in `writeJpegTables`.
+Appends a JPEG at a quality that fits `maxBytes`, including segments. Starts at `opts.quality` or tries only `minQuality` if the floor is higher. Both qualities are clamped to 1..100, with 0 refused as `jsBadQuality`. If the starting quality fits, its bytes match `encodeJpeg` at that quality. Returns `jsTooLarge` if the search reaches the floor and its JPEG exceeds the limit, or if the segments alone reach the limit. A limit of 0 or below returns `jsTooLarge`. JPEG sizes can dip as quality rises, so the search can miss higher fits. Uses the pixel and option rules of `encodeJpeg`. On refusal `dst` is unchanged. With `sharedTables`, use the returned quality in `writeJpegTables`.
 
 Raises nothing.
 

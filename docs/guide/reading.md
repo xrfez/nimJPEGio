@@ -68,7 +68,8 @@ Set `output: joBgr` for blue, green, red byte order or `output: joBgra` for
 blue, green, red, alpha. Both give tightly packed rows unless you set a
 [stride](#read-into-a-surface). BGRA gives decoded pixels alpha 255 and uses `fillAlpha` for filled pixels, just like RGBA.
 
-This example sizes a BGRA buffer, decodes into it and writes it back as JPEG.
+This example sizes a BGRA buffer, decodes into it, turns the
+pixels upright and writes them back as JPEG.
 
 ```nim
 import nimJPEGio
@@ -82,9 +83,13 @@ var bgra = newSeq[byte](outputSize(header.info, opts))
 let decoded = decodeJpeg(data.toOpenArrayByte(0, data.high), bgra, opts)
 if not decoded.ok: quit describe(decoded)
 
-let width = outputWidth(header.info, opts.scale)
-let height = outputHeight(header.info, opts.scale)
-let status = writeJpeg("copy.jpg", bgra, width, height, JpegEncodeOptions(layout: jlBgra))
+var width = outputWidth(header.info, opts.scale)
+var height = outputHeight(header.info, opts.scale)
+var turned = newSeq[byte](bgra.len)
+var status = orientPixels(bgra, width, height, 4, header.info.orientation, turned)
+if not status.ok: quit describe(status)
+if header.info.orientation >= 5: swap(width, height)
+status = writeJpeg("copy.jpg", turned, width, height, JpegEncodeOptions(layout: jlBgra))
 if not status.ok: quit describe(status)
 ```
 

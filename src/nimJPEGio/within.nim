@@ -15,7 +15,8 @@ func ok*(written: JpegWritten): bool {.inline.} =
   written.status == jsOk
 
 iterator trialQualities(first, floor: int, fits: var bool): int =
-  # Read the result of each probe before choosing the next quality.
+  # The caller sets `fits` in the loop's body. It is read when the loop goes on,
+  # to choose the next quality.
   yield first
   if not fits and floor < first:
     yield floor
@@ -80,7 +81,8 @@ proc encodeJpegWithin*(
   ## Both qualities are clamped to 1..100, with 0 refused as `jsBadQuality`.
   ## If the starting quality fits, its bytes match `encodeJpeg` at that quality.
   ## Returns `jsTooLarge` if the search reaches the floor and its JPEG exceeds
-  ## the limit, or if the segments alone reach the limit. The limit must be positive.
+  ## the limit, or if the segments alone reach the limit. A limit of 0 or below
+  ## returns `jsTooLarge`.
   ## JPEG sizes can dip as quality rises, so the search can miss higher fits.
   ## Uses the pixel and option rules of `encodeJpeg`. On refusal `dst` is unchanged.
   ## With `sharedTables`, use the returned quality in `writeJpegTables`.
