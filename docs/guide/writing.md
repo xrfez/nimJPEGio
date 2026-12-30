@@ -50,9 +50,22 @@ echo picture.width, " x ", picture.height, ", ", picture.channels, " channels"
 # 2 x 2, 3 channels
 ```
 
-For blue-first rows, set `layout: jlBgr` or `layout: jlBgra`. BGRA alpha is
-discarded. Use `stride` in bytes for padded rows, or leave it at zero for
+For blue-first rows, set `layout: jlBgr` or `layout: jlBgra`. Use
+`stride` in bytes for padded rows, or leave it at zero for
 tightly packed rows. See the [BGRA buffer example](reading.md#read-into-a-bgr-or-bgra-buffer).
+
+## Composite transparent pixels
+
+The default `alpha: jaDiscard` ignores the alpha byte and `background`.
+For RGBA or BGRA buffers and pictures, set `alpha: jaStraight` for straight
+samples or `alpha: jaPremultiplied` for premultiplied samples such as Pixie's.
+The background defaults to white. Set `background: [0, 0, 128]` for dark blue.
+Give the background in red, green, blue order for either layout.
+
+The encoder blends the stored sample values, rounds to the nearest byte, and
+caps premultiplied results at 255. Fully opaque pixels keep their colour. Fully
+transparent pixels take the background, including zero-alpha pixels from a
+partially decoded RGBA or BGRA picture written with `jaStraight`.
 
 ## Write a Windows bitmap
 

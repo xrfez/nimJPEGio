@@ -13,6 +13,10 @@
 ## caller's tables and in `writeJpeg` alone), turned the rows from `height` instead of
 ## `height - 1`, turned them inside each MCU row only, began padded rows one byte late,
 ## and allowed a buffer one byte short, with a stride and without.
+## Discarded alpha even when compositing was requested, then composited with
+## jaDiscard. Skipped the last alpha in the opaque scan, used straight math for
+## premultiplied samples, reversed the blend channels, kept colour at alpha zero,
+## wrapped bright results, and changed the rounding bias.
 
 import std/[algorithm, assertions, os, random, tempfiles]
 import nimJPEGio
@@ -354,3 +358,199 @@ block bottomUpFile:
   doAssert encodeJpeg(rows.topDown, rows.width, rows.height, expected, plain) == jsOk
   doAssert writeJpeg(path, rows.bottomUp, rows.width, rows.height, turned) == jsOk
   doAssert readFile(path) == cast[string](expected), "bottom-up file"
+
+block alphaSamples:
+  const white = [255'u8, 255, 255]
+  for bgr in [false, true]:
+    for (mode, sample, background, expected) in [
+      (jaStraight, [255'u8, 0, 0, 0], white, white),
+      (jaStraight, [255'u8, 0, 0, 128], white, [255'u8, 127, 127]),
+      (jaPremultiplied, [128'u8, 0, 0, 128], white, [255'u8, 127, 127]),
+      (jaStraight, [128'u8, 0, 0, 128], white, [191'u8, 127, 127]),
+      (jaStraight, [200'u8, 100, 0, 1], white, [255'u8, 254, 254]),
+      (jaStraight, [200'u8, 100, 0, 254], white, [200'u8, 101, 1]),
+      (jaStraight, [1'u8, 254, 0, 128], [0'u8, 0, 0], [1'u8, 127, 0]),
+      (jaPremultiplied, [200'u8, 100, 0, 128], white, [255'u8, 227, 127]),
+      (jaPremultiplied, [200'u8, 100, 0, 0], [0'u8, 0, 128], [0'u8, 0, 128]),
+      (jaStraight, [255'u8, 25, 10, 0], [0'u8, 0, 128], [0'u8, 0, 128]),
+    ]:
+      const width = 65
+      const padded = 72
+      var src: array[4 * width + 8, byte]
+      for x in 0 ..< width:
+        src[x * 4] = 180
+        src[x * 4 + 1] = 90
+        src[x * 4 + 2] = 30
+        src[x * 4 + 3] = 255
+      for i in 0 .. 3:
+        src[4 * (width - 1) + i] = sample[i]
+      if bgr:
+        for x in 0 ..< width:
+          swap(src[x * 4], src[x * 4 + 2])
+      var r, g, b = buffer(padded)
+      rgbRow(src, r, g, b, width, padded, true, false, bgr, mode, background)
+      let label = $mode & " " & $sample & " bgr=" & $bgr
+      for x in 0 ..< width - 1:
+        doAssert [r[x], g[x], b[x]] == [180'u8, 90, 30], "opaque sample " & label
+      doAssert [r[width - 1], g[width - 1], b[width - 1]] == expected,
+        "last transparent sample " & label
+      for x in width ..< padded:
+        doAssert [r[x], g[x], b[x]] == expected, "composited right edge " & label
+      doAssert [r[^1], g[^1], b[^1]] == [Guard, Guard, Guard]
+
+proc checkAlphaWrites(
+    rows: Rows,
+    rgb: openArray[byte],
+    output: JpegOutput,
+    opts: JpegEncodeOptions,
+    enc: var JpegEncoder,
+    path: string,
+) =
+  let
+    w = rows.width
+    h = rows.height
+    label = $opts.layout & " " & $opts.alpha & " progressive=" & $opts.progressive
+    tables = callerTables(opts)
+    pic = JpegPicture(
+      width: w, height: h, output: output, channels: 4, pixels: rows.topDown
+    )
+  var
+    refOpts = opts
+    packed = opts
+    expected, got, tile, refTile: seq[byte] = @[]
+  refOpts.layout = jlRgb
+  refOpts.stride = 0
+  refOpts.bottomUp = false
+  packed.stride = 0
+  packed.bottomUp = false
+  doAssert encodeJpeg(rgb, w, h, expected, refOpts) == jsOk, label
+  doAssert encodeJpeg(rows.topDown, w, h, got, packed) == jsOk, label
+  doAssert got == expected, "packed compositing " & label
+  got.setLen(0)
+  doAssert encodeJpeg(enc, rows.bottomUp, w, h, got, opts) == jsOk, label
+  doAssert got == expected, "strided bottom-up compositing " & label
+  got.setLen(0)
+  doAssert encodeJpeg(pic, got, opts) == jsOk, label
+  doAssert got == expected, "picture compositing " & label
+  doAssert writeJpeg(path, rows.bottomUp, w, h, opts) == jsOk, label
+  doAssert readFile(path) == cast[string](expected), "file from pixels " & label
+  doAssert writeJpeg(path, pic, opts) == jsOk, label
+  doAssert readFile(path) == cast[string](expected), "file from picture " & label
+  doAssert encodeJpeg(enc, rgb, w, h, tables, refTile, refOpts) == jsOk, label
+  doAssert encodeJpeg(enc, rows.bottomUp, w, h, tables, tile, opts) == jsOk, label
+  doAssert tile == refTile, "caller-table compositing " & label
+
+block alphaWrites:
+  let
+    dir = createTempDir("tjpegrows-alpha", "")
+    path = dir / "alpha.jpg"
+  defer:
+    removeDir(dir)
+  var enc: JpegEncoder
+  for (layout, output) in [(jlRgba, joRgba), (jlBgra, joBgra)]:
+    for mode in [jaStraight, jaPremultiplied]:
+      const w = 19
+      const h = 17
+      const background = [17'u8, 80, 230]
+      var rows = storedRows(w, h, 5, layout, 0, 42)
+      var rgb: array[3 * w * h, byte]
+      for y in 0 ..< h:
+        for x in 0 ..< w:
+          let
+            at = (y * w + x) * 4
+            stored = (h - 1 - y) * rows.stride + x * 4
+            alpha =
+              if y mod 2 == 1:
+                255
+              elif x == w - 1:
+                0
+              else:
+                x * 13 + 1
+          rows.topDown[at + 3] = byte(alpha)
+          for j in 0 .. 2:
+            let
+              channel =
+                if layout == jlBgra:
+                  2 - j
+                else:
+                  j
+              sample = int(rows.topDown[at + channel])
+              uncovered = int(background[j]) * (255 - alpha)
+            rgb[3 * (y * w + x) + j] = byte(
+              if mode == jaStraight:
+                (sample * alpha + uncovered + 127) div 255
+              elif alpha == 0:
+                int(background[j])
+              else:
+                min(255, sample + (uncovered + 127) div 255)
+            )
+          for k in 0 .. 3:
+            rows.bottomUp[stored + k] = rows.topDown[at + k]
+      for progressive in [false, true]:
+        for sharedTables in [false, true]:
+          let opts = JpegEncodeOptions(
+            layout: layout,
+            quality: 100,
+            alpha: mode,
+            background: background,
+            stride: rows.stride,
+            bottomUp: true,
+            progressive: progressive,
+            sharedTables: sharedTables,
+          )
+          checkAlphaWrites(rows, rgb, output, opts, enc, path)
+
+block ignoredAlphaOptions:
+  var enc: JpegEncoder
+  for layout in JpegLayout:
+    let rows = storedRows(19, 17, 5, layout, 0, 51)
+    var
+      opts = JpegEncodeOptions(layout: layout, stride: rows.stride, bottomUp: true)
+      expected, got: seq[byte] = @[]
+    doAssert encodeJpeg(enc, rows.bottomUp, 19, 17, expected, opts) == jsOk
+    opts.background = [0, 0, 128]
+    doAssert encodeJpeg(enc, rows.bottomUp, 19, 17, got, opts) == jsOk
+    doAssert got == expected, "background alone " & $layout
+    if layout notin {jlRgba, jlBgra}:
+      for mode in [jaStraight, jaPremultiplied]:
+        opts.alpha = mode
+        got.setLen(0)
+        doAssert encodeJpeg(enc, rows.bottomUp, 19, 17, got, opts) == jsOk
+        doAssert got == expected, "alpha on a layout without it " & $layout
+    else:
+      var opaque = rows.bottomUp
+      for y in 0 ..< 17:
+        for x in 0 ..< 19:
+          opaque[y * rows.stride + 4 * x + 3] = 255
+      expected.setLen(0)
+      doAssert encodeJpeg(enc, opaque, 19, 17, expected, opts) == jsOk
+      for mode in [jaStraight, jaPremultiplied]:
+        opts.alpha = mode
+        got.setLen(0)
+        doAssert encodeJpeg(enc, opaque, 19, 17, got, opts) == jsOk
+        doAssert got == expected, "opaque rows with zero padding " & $layout
+
+block missingMcuBackground:
+  var source: seq[byte] = @[]
+  let stored = JpegEncodeOptions(colour: jcRgb, quality: 100, restartInterval: 1)
+  doAssert encodeJpeg(newSeq[byte](16 * 8 * 3), 16, 8, source, stored) == jsOk
+  for i in 2 ..< source.high:
+    if source[i] == 255 and source[i + 1] == 0xd0:
+      source.setLen(i + 2)
+      break
+  for output in [joRgba, joBgra]:
+    let pic = decodeJpeg(source, JpegOptions(output: output))
+    doAssert pic.status == jsTruncated and pic.pixels[3] == 255 and pic.pixels[^1] == 0,
+      "fixture must have one good and one missing MCU"
+    var opts = stored
+    var discarded, blended: seq[byte] = @[]
+    doAssert encodeJpeg(pic, discarded, opts) == jsOk
+    opts.alpha = jaStraight
+    doAssert encodeJpeg(pic, blended, opts) == jsOk
+    let
+      black = decodeJpeg(discarded)
+      white = decodeJpeg(blended)
+    doAssert black.ok and black.pixels[^3 .. ^1] == @[0'u8, 0, 0]
+    doAssert white.ok and white.pixels[^3 .. ^1] == @[255'u8, 255, 255],
+      "missing MCU must take the default background"
+    doAssert white.pixels[0 .. 2] == @[0'u8, 0, 0], "good MCU must keep its colour"

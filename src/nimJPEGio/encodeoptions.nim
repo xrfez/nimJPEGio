@@ -6,10 +6,20 @@ type
   JpegLayout* = enum ## Interleaved 8-bit samples, row after row.
     jlGrey ## one grey sample
     jlRgb ## red, green, blue
-    jlRgba ## red, green, blue, alpha (alpha is discarded)
+    jlRgba
+      ## Discards alpha and ignores the background unless `alpha` enables compositing.
+      ## Samples are red, green, blue, alpha.
     jlCmyk ## cyan, magenta, yellow, black ink amounts (0: no ink)
     jlBgr ## blue, green, red
-    jlBgra ## blue, green, red, alpha (alpha is discarded)
+    jlBgra
+      ## Discards alpha and ignores the background unless `alpha` enables compositing.
+      ## Samples are blue, green, red, alpha.
+
+  JpegAlpha* = enum ## How to composite RGBA or BGRA input before encoding.
+    jaDiscard ## Ignore the alpha sample.
+    jaStraight ## Weight each colour by alpha before adding the uncovered background.
+    jaPremultiplied
+      ## Add the uncovered background to the weighted colour, capped at 255.
 
   JpegSubsampling* = enum ## Chroma sampling of a written picture.
     jss420 ## half width and half height
@@ -74,6 +84,11 @@ type
       ## The first row in the buffer is the bottom row of the picture, as in most
       ## Windows bitmaps. Works with every layout and `stride`. The calls that
       ## take a `JpegPicture` ignore it, as its rows run from the top down
+    alpha*: JpegAlpha = jaDiscard
+      ## Composite RGBA or BGRA over `background`, rounding to the nearest sample.
+      ## Other layouts ignore this option.
+    background*: array[3, byte] = [255'u8, 255, 255]
+      ## Ignored unless `alpha` enables compositing. Red, green, blue for either layout.
 
 func qualityStatus*(opts: JpegEncodeOptions): JpegStatus {.raises: [].} =
   ## `jsBadQuality` for options that were never set. Every writer asks this before

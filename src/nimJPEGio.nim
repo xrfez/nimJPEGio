@@ -222,5 +222,5 @@ export
   stripMetadata
 
 export
-  JpegLayout, JpegSubsampling, JpegHuffman, JpegEncodeOptions, JpegEncoder, encodeJpeg,
-  writeJpeg, writeJpegTables
+  JpegLayout, JpegAlpha, JpegSubsampling, JpegHuffman, JpegEncodeOptions, JpegEncoder,
+  encodeJpeg, writeJpeg, writeJpegTables
