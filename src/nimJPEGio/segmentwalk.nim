@@ -157,18 +157,7 @@ func isJpegLs(data: openArray[byte], needsMore: var bool): bool =
         break
       result = result or span.marker == 0xF7
 
-func matchesSignature(
-    data: openArray[byte], pos: int, signature: string, needsMore: var bool
-): bool =
-  ## Records whether the bytes seen so far can still complete this signature.
-  let count = min(max(0, data.len - pos), signature.len)
-  for i in 0 ..< count:
-    if data[pos + i] != byte(signature[i]):
-      return false
-  result = count == signature.len
-  needsMore = needsMore or not result
-
-func brandFormat(data: openArray[byte], pos: int, needsMore: var bool): JpegFormat =
+func brandFormat(data: openArray[byte], pos: int): JpegFormat =
   ## The format that the four-byte brand at `pos` stands for.
   const Brands = [
     ("heic", jfHeic),
@@ -182,21 +171,20 @@ func brandFormat(data: openArray[byte], pos: int, needsMore: var bool): JpegForm
   ]
   result = jfUnknown
   for (brand, format) in Brands:
-    if data.matchesSignature(pos, brand, needsMore):
+    if data.matches(pos, brand):
       return format
 
-func fileTypeFormat(data: openArray[byte], needsMore: var bool): JpegFormat =
+func fileTypeFormat(data: openArray[byte]): JpegFormat =
   ## Names HEIC or AVIF from the brands of a file that starts with an `ftyp` box.
-  result = brandFormat(data, 8, needsMore)
-  if data.matchesSignature(8, "mif1", needsMore) or
-      data.matchesSignature(8, "msf1", needsMore):
+  result = brandFormat(data, 8)
+  if data.matches(8, "mif1") or data.matches(8, "msf1"):
     # These main brands say nothing about the codec. Bytes 12 to 15 are the minor
     # version, and the compatible brands fill the rest of the box.
     let
       boxSize = int64(be16(data, 0)) shl 16 or be16(data, 2)
       finish = int(min(boxSize, 64))
     for pos in countup(16, finish - 4, 4):
-      result = brandFormat(data, pos, needsMore)
+      result = brandFormat(data, pos)
       if result != jfUnknown:
         break
 
@@ -207,23 +195,17 @@ func skipWhitespace(data: openArray[byte], start: int): int =
       break
     inc result
 
-const MarkupLimit = 20
-
-func markupFormat(data: openArray[byte], needsMore: var bool): JpegFormat =
+func markupFormat(data: openArray[byte]): JpegFormat =
   var pos = skipWhitespace(data, 0)
-  # The BOM and at least two markup bytes must fit the detection window.
-  if pos + 5 <= MarkupLimit:
-    if data.matchesSignature(pos, "\xEF\xBB\xBF", needsMore):
-      pos = skipWhitespace(data, pos + 3)
+  if data.matches(pos, "\xEF\xBB\xBF"):
+    pos = skipWhitespace(data, pos + 3)
   result = jfUnknown
-  if pos + 2 <= MarkupLimit and data.matchesSignature(pos, "<", needsMore):
-    if pos + 1 == data.len:
-      needsMore = true
-    elif char(data[pos + 1]) in Letters + {'!', '?'}:
+  if data.matches(pos, "<") and pos + 1 < data.len:
+    if char(data[pos + 1]) in Letters + {'!', '?'}:
       result = jfHtml
 
 func prefixFormat*(data: openArray[byte], needsMore: var bool): JpegFormat =
-  ## Identifies the format and reports whether a longer prefix could name it differently.
+  ## Identifies the format. Only a stream starting with SOI can need more bytes.
   const Signatures = [
     ("\x89PNG\r\n\x1A\n", jfPng),
     ("GIF87a", jfGif),
@@ -242,21 +224,16 @@ func prefixFormat*(data: openArray[byte], needsMore: var bool): JpegFormat =
     result = if isJpegLs(data, needsMore): jfJpegLs else: jfJpeg
   elif data.len == 0:
     result = jfEmpty
-    needsMore = true
   else:
-    var pending = false
     for (signature, format) in Signatures:
-      if data.matchesSignature(0, signature, pending):
+      if data.matches(0, signature):
         return format
-    if data.matches(0, "RIFF"):
-      if data.matchesSignature(8, "WEBP", pending):
-        return jfWebp
-    if data.matchesSignature(4, "ftyp", pending):
-      result = fileTypeFormat(data, pending)
+    if data.matches(0, "RIFF") and data.matches(8, "WEBP"):
+      result = jfWebp
+    elif data.matches(4, "ftyp"):
+      result = fileTypeFormat(data)
     else:
-      result =
-        markupFormat(data.toOpenArray(0, min(data.len, MarkupLimit) - 1), pending)
-    needsMore = result == jfUnknown and pending
+      result = markupFormat(data.toOpenArray(0, min(data.len, 20) - 1))
 
 func identifyFormat*(data: openArray[byte]): JpegFormat =
   ## Identifies the format from at most 64 bytes, or for a stream that starts with

@@ -1,7 +1,7 @@
 ## Checks path and byte peeks against the same fixtures and cut headers.
 ## Seen to fail with whole-file and buffered reads, either byte cap removed,
-## EOF or EOI treated as provisional, truncated segments or unfinished format
-## signatures treated as final, and read errors without the path.
+## EOF or EOI treated as provisional, truncated JPEG segments treated as final,
+## and read errors without the path.
 import std/[assertions, os, strutils, tempfiles]
 import nimJPEGio
 import utils/jpegread
@@ -170,40 +170,14 @@ proc checkFormats(path: string, grey: seq[byte]) =
     avif = "\0\0\0\x40ftypmif1" & repeat('\0', 48) & "avif" & repeat('\0', Chunk)
     ls = @[0xFF'u8, 0xD8, 0xFF, 0xF7, 0, 2]
     eoi = @[0xFF'u8, 0xD9]
-    tooLarge = JpegResult(status: jsTooLarge)
   writeFile(path, png)
   readWithin(path, peekJpeg(png), Chunk, "PNG refusal")
-  readWithin(path, peekJpeg(png), 8, "complete PNG signature", 8)
-  readWithin(path, tooLarge, 7, "partial PNG signature", 7)
-  for (data, limit) in [
-    ("xyz12345", 8),
-    ("RIFFabcdWEBP", 12),
-    ("  <html>", 4),
-    (repeat(' ', 19) & "<x", 20),
-    ("\xEF\xBB\xBF <x>", 6),
-  ]:
-    writeFile(path, data)
-    readWithin(path, peekJpeg(data), limit, "format at byte limit " & $limit, limit)
 
   doAssert peekJpeg(avif).info.format == jfAvif
   writeFile(path, avif)
   readWithin(path, peekJpeg(avif), Chunk, "AVIF compatible brand")
-  readWithin(path, tooLarge, 63, "partial AVIF compatible brand", 63)
-  writeFile(path, "GIF89a")
-  readWithin(path, tooLarge, 2, "partial GIF signature", 2)
-  writeFile(path, "RIFFftypWEBP")
-  readWithin(path, tooLarge, 10, "partial WebP signature", 10)
   writeFile(path, "abcd<q")
   readWithin(path, peekJpeg("abcd<q"), 6, "unknown at EOF", 8)
-  writeFile(path, "example   ")
-  readWithin(path, peekJpeg("example   "), 7, "signature mismatch", 7)
-  let
-    markup = repeat(' ', 8) & "<x"
-    lateBom = repeat(' ', 16) & "\xEF\xBB\xBF<x"
-  writeFile(path, markup)
-  readWithin(path, tooLarge, 9, "partial markup delimiter", 9)
-  writeFile(path, lateBom)
-  readWithin(path, peekJpeg(lateBom), 18, "BOM too late to introduce markup", 18)
 
   # A reserved marker cannot change SOF55's classification even if its payload is cut.
   let reserved = ls & @[0xFF'u8, 0x02, 0, 8] & newSeq[byte](6)

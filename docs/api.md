@@ -310,7 +310,7 @@ Raises: IOError.
 proc peekJpegFile(path: string; opts = JpegOptions(); maxBytes = 1 shl 28): JpegResult
 ```
 
-Reads a file's header without decoding pixels. Reads up to 64 KiB first, then doubles the prefix until the first scan header, end of image, EOF or a final refusal. Gives the same header and status as `peekJpeg` on the file's bytes. Returns `jsTooLarge` if the header cannot be settled within `maxBytes` bytes or the limit is negative. Raises `IOError` naming `path` for file errors.
+Reads a file's header without decoding pixels. Reads up to 64 KiB first, then doubles the prefix until the first scan header, end of image, EOF or a final refusal. Gives the same header and status as `peekJpeg` on the file's bytes, with `jfUnknown` possible for other formats when `maxBytes` is below 64. Returns `jsTooLarge` if the header cannot be settled within `maxBytes` bytes or the limit is negative. Raises `IOError` naming `path` for file errors.
 
 Raises: IOError.
 
