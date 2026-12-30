@@ -5,6 +5,8 @@
 ## or pixels dropped;
 ## the empty `pixels` of a refused picture left as it was or only shortened to
 ## length 0; `close(file)` removed; a FIFO read with one `read` call per chunk.
+## A sound peek, a peek over the byte limit and a failed peek left a file open
+## with `close(file)` taken out of `readJpegHeaders`.
 ## The original Huffman check refused the grey fixture with its DHT removed.
 ## The FIFO test hung with an immediate child exit when the reader was in the
 ## parent. Blocking I/O, no deadline, no writer close and no forced kill each
@@ -240,6 +242,14 @@ when defined(linux):
     doAssertRaises IOError:
       discard readJpeg("/proc/self/mem")
     doAssert openHandles() == before, "a failed read leaves a file open"
+    doAssert peekJpegFile(Grey).status == jsOk, "sound peek"
+    doAssert openHandles() == before, "a sound peek leaves a file open"
+    # Two bytes are only the SOI, so the header is not settled within the limit.
+    doAssert peekJpegFile(Grey, maxBytes = 2).status == jsTooLarge, "too large peek"
+    doAssert openHandles() == before, "a too large peek leaves a file open"
+    doAssertRaises IOError:
+      discard peekJpegFile("/proc/self/mem")
+    doAssert openHandles() == before, "a failed peek leaves a file open"
 
 proc checkFiles(dir: string) =
   doAssertRaises IOError:

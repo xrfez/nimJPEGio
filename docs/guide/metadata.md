@@ -69,7 +69,7 @@ the display orientation in a minimal EXIF block.
 ```nim
 import nimJPEGio
 
-let header = peekJpeg(readFile("camera.jpg"))
+let header = peekJpegFile("camera.jpg")
 if not header.ok: quit describe(header)
 let profile = readFile("profile.icc")
 var segments: seq[byte]
