@@ -35,6 +35,11 @@
 ## The uploads page fails when its example leaves out `upright` for either file or is
 ## marked as a fragment, or loses one of its refusals of a long, foreign, large, damaged
 ## or too heavy upload.
+## Leaving the HEIC diagnostic out of uploads.md fails its documentation check.
+## The PDF samples differ when the example applies EXIF, ignores the PDF or Adobe
+## colour transform, or reverses samples with no inverted Decode array.
+## Removing the peek, dictionary or decode check loses the refusal for an empty,
+## mismatched or cut stream, respectively.
 ## The site page fails when its example leaves out `upright`, `progressive`, the check
 ## of the times, the check of the photo or the `except`.
 ## The missing photos check fails without `checkDir` or its error handler, or when
@@ -51,6 +56,12 @@ import ../tools/apidoc
 
 const
   ReadmeLines = 110
+  HeicRefusal = "not a JPEG stream: this is HEIC"
+  PdfStreams = [
+    ("grey", jlGrey, "\x2D\x4F"),
+    ("rgb", jlRgb, "\x8E\x79\x80\x8E\x79\x80"),
+    ("cmyk", jlCmyk, "\x03\x35\x67\x99\x03\x35\x67\x99"),
+  ]
   UprightCopies = {
     "docs/guide/writing.md": "progressive.jpg",
     "docs/guide/writing.md": "out.jpg",
@@ -219,6 +230,7 @@ proc checkRefusals(file, run, cache: string, paths: seq[string]) =
   let refusals = {
     "the upload is too long": repeat('x', 16 * 1024 * 1024 + 1),
     "this is PNG": "\x89PNG\r\n\x1A\n",
+    HeicRefusal: "\0\0\0\x14ftypheic\0\0\0\0heic",
     "too many megapixels": photo.claiming(5000, 5000),
     describe(jsTooLarge): photo.claiming(6000, 6000),
     describe(jsTruncated): photo[0 ..< photo.len - 40],
@@ -232,6 +244,63 @@ proc checkRefusals(file, run, cache: string, paths: seq[string]) =
     doAssert code != 0 and words in output, "no refusal '" & words & "': " & output
     doAssert not fileExists(run / "photo.jpg") and not fileExists(run / "preview.jpg"),
       "a refused upload was written: " & words
+
+proc fillPdfStreams(run: string) =
+  ## The grey stream has an EXIF turn. The CMYK stream has Adobe transform 0
+  ## and stores inverted ink, the default for a complete CMYK stream.
+  for (name, layout, pixels) in PdfStreams:
+    var opts = JpegEncodeOptions(layout: layout, quality: 100)
+    if layout == jlGrey:
+      doAssert setOrientation(opts.segments, 8) == jsOk
+    var jpeg: seq[byte] = @[]
+    doAssert encodeJpeg(pixels.toOpenArrayByte(0, pixels.high), 2, 1, jpeg, opts) == jsOk
+    writeFile(run / (name & ".jpg"), jpeg)
+
+proc checkPdfSamples(file, run, cache: string, paths: seq[string]) =
+  for (name, _, expected) in PdfStreams:
+    doAssert readFile(run / (name & ".raw")) == expected,
+      "wrong PDF samples for " & name
+
+  let path = run / "grey.jpg"
+  let grey = readFile(path)
+  var cut = ""
+  for segment in jpegSegments(grey.toOpenArrayByte(0, grey.high)):
+    if segment.marker == 0xDA:
+      cut = grey[0 .. segment.body.b]
+  doAssert peekJpeg(cut).ok and decodeJpeg(cut).status == jsTruncated
+  const mismatch =
+    "PDF image dictionary disagrees with JPEG dimensions or component count"
+  for (data, message) in [
+    ("", describe(jsNotJpeg)),
+    (grey.claiming(3, 1), mismatch),
+    (readFile(run / "rgb.jpg"), mismatch),
+    (cut, describe(jsTruncated)),
+  ]:
+    writeFile(path, data)
+    let (output, code) = runExample(file, run, cache, paths)
+    doAssert code != 0 and message in output,
+      "no PDF refusal '" & message & "': " & output
+
+proc checkPdfInk(dir: string) =
+  ## The reference samples were decoded by Pillow, with its inversion undone.
+  for (name, colour, inverted) in [
+    ("cmyk_32x24_q90", jcCmyk, true),
+    ("enc_cmyk_jfif_24x16", jcCmyk, false),
+    ("ycck_32x24_q90", jcYcck, true),
+  ]:
+    let data = readFile(dir / (name & ".jpg"))
+    var opts = JpegOptions(output: joCmyk)
+    let picture = decodeJpeg(data, opts)
+    doAssert picture.ok and picture.info.colour == colour, name & " colour model"
+    doAssert picture.inverted == inverted, name & " ink convention"
+    let expected = readFile(dir / (name & ".stored"))
+    doAssert picture.pixels.len == expected.len, name & " sample count"
+    for i, sample in expected:
+      doAssert abs(int(picture.pixels[i]) - ord(sample)) <= 1, name & " CMYK samples"
+    opts.inverted = if inverted: jiNo else: jiYes
+    let override = decodeJpeg(data, opts)
+    doAssert override.ok and override.inverted != inverted and
+      override.pixels == picture.pixels, name & " changing the flag changed the samples"
 
 proc fillSite(run: string) =
   ## One photo to shrink, one with an old result, one with a new result, and two that
@@ -552,6 +621,7 @@ proc main*() =
   let largePage = root / "docs/guide/large-pictures.md"
   let batchPage = root / "docs/guide/many-pictures.md"
   let uploadsPage = root / "docs/guide/uploads.md"
+  let pdfPage = root / "docs/guide/pdf.md"
   let sitePage = root / "docs/guide/site-build.md"
   let pixiePage = root / "docs/guide/pixie.md"
   let scratch = getTempDir() / "nimJPEGio-pages-" & $getCurrentProcessId()
@@ -567,6 +637,7 @@ proc main*() =
         "metadata.md has no whole examples to write upright.jpg"
       doAssert page != batchPage, "many-pictures.md has no whole batch example"
       doAssert page != uploadsPage, "uploads.md has no whole example"
+      doAssert page != pdfPage, "pdf.md has no whole example"
       doAssert page != sitePage, "site-build.md has no whole example"
       doAssert page != pixiePage, "pixie.md has no whole example"
       continue
@@ -584,6 +655,8 @@ proc main*() =
       makeFrames(run / "frames")
     if page == uploadsPage:
       makePhonePhoto(run / "picture.jpg", run / "profile.icc")
+    if page == pdfPage:
+      fillPdfStreams(run)
     if page == sitePage:
       fillSite(run)
     let file = scratch / "page" & $i & ".nim"
@@ -610,9 +683,13 @@ proc main*() =
         file, scratch / "no-frames", scratch / "cache" & $i, "frames", paths
       )
     if page == uploadsPage:
+      doAssert HeicRefusal in readFile(page), "uploads.md omits the HEIC diagnostic"
       checkNewCopy(run / "picture.jpg", run / "photo.jpg", 40, 64)
       checkNewCopy(run / "picture.jpg", run / "preview.jpg", 10, 16)
       checkRefusals(file, run, scratch / "cache" & $i, paths)
+    if page == pdfPage:
+      checkPdfSamples(file, run, scratch / "cache" & $i, paths)
+      checkPdfInk(root / "tests/data/jpeg")
     if page == sitePage:
       checkSite(run, output)
       let missingPhotos = scratch / "no-photos"
