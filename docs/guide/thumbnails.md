@@ -13,6 +13,8 @@ For EXIF orientations 5 to 8 the sides are compared swapped, since the scale
 applies to the stored picture. Then resample the pixels yourself, or with Pixie after you
 [move them into an image](pixie.md).
 
+## Make an upright thumbnail
+
 This example writes `thumbnail.jpg`. For a sound 7 by 5 JPEG, it prints
 `1 x 1` and `no problem`.
 It starts from `uploadLimits`, the [limits for uploads](../limits.md#limits-for-uploads),

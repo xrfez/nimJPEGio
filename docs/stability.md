@@ -47,7 +47,8 @@ requires "https://github.com/xrfez/nimJPEGio == 0.4.0"
 
 ## Tested builds
 
-The package requires Nim 2.4.2 or newer. The [CI configuration](../.github/workflows/ci.yml)
+The package requires Nim 2.4.2 or newer and uses only the Nim standard library.
+The [CI configuration](../.github/workflows/ci.yml)
 runs these builds.
 
 | Nim version | Memory manager | Backend | System | Tests |

@@ -10,8 +10,10 @@
 ## orientation update removed separately. Removing the `jsAbsent` table row
 ## fails the status coverage check.
 ## Seen to fail after removing one example's `import nimJPEGio`, marking all
-## guide examples as fragments, and padding the README to 151 lines. A README
-## with 150 newline-terminated lines passes after removing one final line ending.
+## guide examples as fragments, and padding the README to 111 lines. A README
+## with 110 newline-terminated lines passes after removing one final line ending.
+## The README's preview.jpg differs from after.jpg when its program reads at full scale,
+## leaves out `upright` or the quality, or gets before.jpg without the orientation tag.
 ## Marking the metadata example as a fragment fails the upright.jpg example check.
 ## Removing its density swap still fails the JFIF density check on the new page.
 ## The folder example fails its check when it matches `.jpg` in lower case only or
@@ -48,9 +50,8 @@ import nimJPEGio
 import ../tools/apidoc
 
 const
-  ReadmeLines = 150
+  ReadmeLines = 110
   UprightCopies = {
-    "README.md": "upright.jpg",
     "docs/guide/writing.md": "progressive.jpg",
     "docs/guide/writing.md": "out.jpg",
     "docs/guide/reading.md": "copy.jpg",
@@ -546,6 +547,7 @@ proc main*() =
     if line.startsWith("--path:"):
       paths.add "--path:" & root / line["--path:".len .. ^1].strip(chars = {'"', ' '})
 
+  let pictures = root / "docs" / "images"
   let metadataPage = root / "docs/guide/metadata.md"
   let largePage = root / "docs/guide/large-pictures.md"
   let batchPage = root / "docs/guide/many-pictures.md"
@@ -572,6 +574,8 @@ proc main*() =
     makeTurnedPicture(plain, run / "picture.jpg")
     copyFile(root / "tests/data/meta/camera.icc", run / "profile.icc")
     copyFile(root / "tests/data/meta/camera.jpg", run / "camera.jpg")
+    if page == pages[0]:
+      makeTurnedPicture(pictures / "before.jpg", run / "photo.jpg")
     if page == metadataPage:
       fillPhotos(root, run / "photos")
     if page == largePage:
@@ -587,6 +591,9 @@ proc main*() =
     let (output, code) = runExample(file, run, scratch / "cache" & $i, paths)
     doAssert code == 0,
       "the examples of " & page.relativePath(root) & " fail:\n" & output
+    if page == pages[0]:
+      doAssert readFile(run / "preview.jpg") == readFile(pictures / "after.jpg"),
+        "the README preview differs from docs/images/after.jpg"
     for (name, copy) in UprightCopies:
       if page == root / name:
         checkUpright(run / "picture.jpg", run / copy)

@@ -1,5 +1,7 @@
 # Make a site's images
 
+## Make three sizes per photo
+
 This program makes three progressive JPEGs of each `.jpg` and `.jpeg` in `photos`.
 For `photos/beach.jpg` they are `site/beach-half.jpg`, `site/beach-quarter.jpg` and
 `site/beach-eighth.jpg`, upright, each side that part of the original, rounded up.
