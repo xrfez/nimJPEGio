@@ -83,6 +83,62 @@ if not status.ok: quit describe(status)
 
 See [the framing rules](../limits.md#editing-metadata) for what success means.
 
+## Turn a photo a quarter to the right
+
+Change the EXIF orientation to turn the **displayed** photo 90° clockwise.
+The new tag depends on the old one, including for mirrored photos.
+Treat an absent orientation (0) as 1.
+
+| Current EXIF orientation | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| After a clockwise quarter turn | 6 | 7 | 8 | 5 | 2 | 3 | 4 | 1 |
+
+```nim
+import nimJPEGio
+
+const clockwise = [6, 7, 8, 5, 2, 3, 4, 1]
+let photo = readFile("camera.jpg")
+let header = peekJpeg(photo)
+if not header.ok: quit describe(header.status)
+
+var segments: seq[byte]
+var status = copySegments(photo.toOpenArrayByte(0, photo.high), segments)
+if not status.ok: quit describe(status)
+status = setOrientation(segments, clockwise[max(1, header.info.orientation) - 1])
+if not status.ok: quit describe(status)
+status = replaceMetadata("camera.jpg", "turned.jpg", segments)
+if not status.ok: quit describe(status)
+```
+
+The edit copies the first picture's coded pixels byte for byte and carries
+its ICC profile with `copySegments`. With no EXIF block, `setOrientation`
+can add one. If a block exists but lacks a writable orientation entry,
+setting a turn returns `jsBadMetadata` and the example stops before writing.
+If the source also specifies orientation in XMP, update that value or leave
+`jkXmp` and `jkXmpExtended` out of the copy.
+A viewer that ignores EXIF orientation shows the photo as before. The library
+does not yet offer lossless rotation of the stored JPEG pixels.
+
+For the orientation-6 example, `upright(readJpeg("turned.jpg"))` has the
+same dimensions and pixels as `upright(readJpeg("camera.jpg"))` after applying
+`orientPixels` with orientation 6 to that upright image.
+
+## What a metadata edit drops
+
+Both `stripMetadata` and `replaceMetadata` keep only the first picture. They
+discard everything after its end-of-image marker, including secondary photos
+and the gain-map image that some phones append for HDR. Both can return
+`jsOk` when they do this. A photo that relied on that gain map then displays
+in SDR. See [photos without an end marker](#photos-without-an-end-marker)
+for the case where there is no EOI.
+
+The public API does not report where the first picture ends or whether
+another picture follows it. `jpegSegments` stops at the first scan header.
+An APP2 marker (`0xE2`) with a body starting with `MPF\0` is a clue that the
+file has a Multi-Picture Format index. Checking that prefix alone cannot
+confirm that an indexed image is present. Use a JPEG-aware parser that
+locates the first EOI if you need to check for trailing bytes before editing.
+
 ## Edit a JPEG in memory
 
 Both calls also take the bytes of a JPEG and append the result to a byte

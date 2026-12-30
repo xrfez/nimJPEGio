@@ -15,6 +15,11 @@
 ## copies the photos as they are.
 ## The large picture's example fails its check when it leaves its loop after the first part or
 ## writes the whole strip each time.
+## The quarter-turn check fails when orientation 6 is mapped to 8.
+## The metadata trailer check fails when the expected first picture includes the second JPEG.
+## The batch check fails at full scale, with case-sensitive extensions, when directories are
+## accepted, or when a truncated frame is reported with output dimensions.
+## Removing the batch worker's empty-path stop leaves it waiting after the last frame.
 
 import std/[assertions, os, osproc, sets, strutils, tables]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
@@ -158,6 +163,41 @@ proc checkCleanedPhotos(dir: string) =
     doAssert photo.len < original.len and
       expected == @(photo.toOpenArrayByte(0, photo.high)), name & " was not cleaned"
 
+proc checkQuarterTurn(dir: string) =
+  let original = readJpeg(dir / "camera.jpg")
+  let turned = readJpeg(dir / "turned.jpg")
+  doAssert original.status == jsOk and turned.status == jsOk, "quarter-turn JPEG decode"
+  doAssert turned.orientation == 3, "quarter-turn expected EXIF orientation 3"
+  doAssert original.pixels == turned.pixels and original.profile == turned.profile,
+    "quarter-turn changed stored pixels or ICC profile"
+  let before = upright(original)
+  let after = upright(turned)
+  var expected = newSeq[byte](before.pixels.len)
+  doAssert orientPixels(
+    before.pixels, before.width, before.height, before.channels, 6, expected
+  ) == jsOk
+  doAssert after.width == before.height and after.height == before.width and
+    after.pixels == expected, "quarter-turn display pixels"
+
+proc checkMetadataTrailer(dir: string) =
+  let first = readFile(dir / "picture.jpg")
+  let second = readFile(dir / "camera.jpg")
+  let withMpf = first[0 .. 1] & "\xFF\xE2\x00\x06MPF\0" & first[2 ..^ 1]
+  let both = withMpf & second
+  var mpfFound = false
+  for segment in jpegSegments(both.toOpenArrayByte(0, both.high)):
+    if segment.marker == 0xE2:
+      mpfFound = both[segment.body] == "MPF\0"
+  doAssert mpfFound, "synthetic MPF APP2"
+
+  let path = dir / "two-pictures.jpg"
+  let edited = dir / "first-picture.jpg"
+  writeFile(path, both)
+  doAssert stripMetadata(path, edited) == jsOk, "strip with MPF trailer status"
+  doAssert readFile(edited) == first, "strip with MPF trailer kept extra bytes"
+  doAssert replaceMetadata(path, edited, []) == jsOk, "replace with MPF trailer status"
+  doAssert readFile(edited) == first, "replace with MPF trailer kept extra bytes"
+
 proc makeLargePicture(path: string) =
   ## 90 by 200 pixels, more rows than the example reads at a time.
   var pixels = newSeq[byte](90 * 200 * 3)
@@ -173,6 +213,33 @@ proc checkLargePicture(dir: string) =
   doAssert ppm.startsWith(head), "large.ppm has another header"
   doAssert ppm.toOpenArrayByte(head.len, ppm.high) == whole.pixels,
     "large.ppm has other pixels"
+
+proc makeFrames(dir: string) =
+  createDir(dir)
+  createDir(dir / "directory.jpg")
+  writeFile(dir / "notes.txt", "no picture")
+  let pixels = newSeq[byte](32 * 16 * 3)
+  let fullPath = dir / "full.jpg"
+  doAssert writeJpeg(fullPath, pixels, 32, 16, JpegEncodeOptions(huffman: jhStandard)) ==
+    jsOk
+  let full = readFile(fullPath)
+  var abbreviated = full[0 .. 1]
+  var scanEnd = 2
+  for segment in jpegSegments(full.toOpenArrayByte(0, full.high)):
+    if segment.marker != 0xC4:
+      abbreviated.add full[segment.whole]
+    scanEnd = segment.whole.b + 1
+  writeFile(dir / "cut.jpeg", full[0 ..< scanEnd])
+  writeFile(dir / "CAMERA.JPG", abbreviated & full[scanEnd ..^ 1])
+
+proc checkFrames(output: string) =
+  let expected =
+    [("full.jpg", "jsOk 8x4"), ("cut.jpeg", "jsTruncated"), ("CAMERA.JPG", "jsOk 8x4")]
+  let lines = output.strip.splitLines
+  doAssert lines.len == expected.len, "batch example reported " & $lines
+  for (name, status) in expected:
+    let report = "frames" / name & ": " & status
+    doAssert report in lines, "missing batch status " & report & " in " & $lines
 
 proc checkStatuses(page: string) =
   var statuses: set[JpegStatus]
@@ -243,6 +310,7 @@ proc main*() =
 
   let metadataPage = root / "docs/guide/metadata.md"
   let largePage = root / "docs/guide/large-pictures.md"
+  let batchPage = root / "docs/guide/many-pictures.md"
   let scratch = getTempDir() / "nimJPEGio-pages-" & $getCurrentProcessId()
   createDir(scratch)
   defer:
@@ -253,6 +321,7 @@ proc main*() =
     if program.len == 0:
       doAssert page != metadataPage,
         "metadata.md has no whole examples to write upright.jpg"
+      doAssert page != batchPage, "many-pictures.md has no whole batch example"
       continue
     createDir(run)
     copyFile(root / "tests/data/jpeg/grey_7x5_q75.jpg", run / "picture.jpg")
@@ -262,6 +331,8 @@ proc main*() =
       fillPhotos(root, run / "photos")
     if page == largePage:
       makeLargePicture(run / "large.jpg")
+    if page == batchPage:
+      makeFrames(run / "frames")
     let file = scratch / "page" & $i & ".nim"
     writeFile(file, program)
     let (output, code) = execCmdEx(
@@ -276,8 +347,12 @@ proc main*() =
     if page == metadataPage:
       checkCopiedPicture(run)
       checkCleanedPhotos(run)
+      checkQuarterTurn(run)
+      checkMetadataTrailer(run)
     if page == largePage:
       checkLargePicture(run)
+    if page == batchPage:
+      checkFrames(output)
   doAssert examples(root / "README.md").len > 0, "README.md has no example"
 
 when isMainModule:
