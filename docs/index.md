@@ -5,6 +5,7 @@
 | Install nimJPEGio and run a first example | [README](../README.md) |
 | Read a file, decode bytes or handle uploads and damaged JPEGs | [Read a JPEG](guide/reading.md) |
 | Take a photo from a stranger in a web service or a bot | [Take a photo from a stranger](guide/uploads.md) |
+| Make reduced sizes of a folder of photos for a site | [Make a site's images](guide/site-build.md) |
 | Get a photo's dimensions, orientation and resolution by path | [Facts of a photo without decoding it](guide/reading.md#facts-of-a-photo-without-decoding-it) |
 | Make a preview without the full-size picture | [Decode a thumbnail](guide/thumbnails.md) |
 | Read camera or video frames and batches at reduced scale | [Read many JPEGs](guide/many-pictures.md) |

@@ -30,11 +30,13 @@
 ## The uploads page fails when its example leaves out `upright` for either file or is
 ## marked as a fragment, or loses one of its refusals of a long, foreign, large, damaged
 ## or too heavy upload.
+## The site page fails when its example leaves out `upright`, `progressive`, the check
+## of the times, the check of the photo or the `except`.
 ## The upright check fails for each file of `UprightCopies` when its example writes the
 ## pixels as they are stored.
 ## Writing `bgra` instead of `turned` at reading.md:92 fails the upright check for copy.jpg.
 
-import std/[assertions, os, osproc, sets, strutils, tables]
+import std/[assertions, os, osproc, sets, strutils, tables, times]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
 import nimJPEGio
 import ../tools/apidoc
@@ -212,6 +214,43 @@ proc checkRefusals(file, run, cache: string, paths: seq[string]) =
     doAssert code != 0 and words in output, "no refusal '" & words & "': " & output
     doAssert not fileExists(run / "photo.jpg") and not fileExists(run / "preview.jpg"),
       "a refused upload was written: " & words
+
+proc fillSite(run: string) =
+  ## One photo to shrink, one with an old result, one with a new result, and two that
+  ## cannot be shrunk: a damaged file and a directory.
+  let photos = run / "photos"
+  createDir(photos / "folder.jpg")
+  createDir(run / "site")
+  makePhonePhoto(photos / "beach.JPG", run / "profile.icc")
+  writeFile(photos / "cut.jpeg", readFile(photos / "beach.JPG")[0 ..< 100])
+  writeFile(photos / "notes.txt", "no picture")
+  for (name, age) in [("old", -1), ("kept", 1)]:
+    copyFile(photos / "beach.JPG", photos / name & ".jpg")
+    for size in ["half", "quarter", "eighth"]:
+      let target = run / "site" / name & "-" & size & ".jpg"
+      writeFile(target, "earlier")
+      setLastModificationTime(
+        target,
+        getLastModificationTime(photos / name & ".jpg") + initDuration(hours = age),
+      )
+
+proc checkSite(run, output: string) =
+  var made: seq[string] = @[]
+  for path in walkDirRec(run / "site", relative = true):
+    made.add path
+  var expected: seq[string] = @[]
+  for (size, width, height) in [("half", 20, 32), ("quarter", 10, 16), ("eighth", 5, 8)]:
+    for name in ["beach", "old"]:
+      let copy = run / "site" / name & "-" & size & ".jpg"
+      checkNewCopy(run / "photos" / "beach.JPG", copy, width, height)
+      doAssert peekJpegFile(copy).info.progressive, name & " is not progressive"
+    doAssert readFile(run / "site" / "kept-" & size & ".jpg") == "earlier",
+      "a result newer than its photo was made again"
+    for name in ["beach", "old", "kept"]:
+      expected.add name & "-" & size & ".jpg"
+  doAssert made.toHashSet == expected.toHashSet, "the site example made " & $made
+  for name in ["cut.jpeg", "folder.jpg"]:
+    doAssert name & ":" in output, "the site example did not name " & name
 
 proc checkUpright(source, copy: string) =
   let expected = upright(readJpeg(source))
@@ -491,6 +530,7 @@ proc main*() =
   let largePage = root / "docs/guide/large-pictures.md"
   let batchPage = root / "docs/guide/many-pictures.md"
   let uploadsPage = root / "docs/guide/uploads.md"
+  let sitePage = root / "docs/guide/site-build.md"
   let scratch = getTempDir() / "nimJPEGio-pages-" & $getCurrentProcessId()
   let plain = root / "tests/data/jpeg/grey_7x5_q75.jpg"
   createDir(scratch)
@@ -504,6 +544,7 @@ proc main*() =
         "metadata.md has no whole examples to write upright.jpg"
       doAssert page != batchPage, "many-pictures.md has no whole batch example"
       doAssert page != uploadsPage, "uploads.md has no whole example"
+      doAssert page != sitePage, "site-build.md has no whole example"
       continue
     createDir(run)
     makeTurnedPicture(plain, run / "picture.jpg")
@@ -517,6 +558,8 @@ proc main*() =
       makeFrames(run / "frames")
     if page == uploadsPage:
       makePhonePhoto(run / "picture.jpg", run / "profile.icc")
+    if page == sitePage:
+      fillSite(run)
     let file = scratch / "page" & $i & ".nim"
     writeFile(file, program)
     let (output, code) = runExample(file, run, scratch / "cache" & $i, paths)
@@ -539,6 +582,8 @@ proc main*() =
       checkNewCopy(run / "picture.jpg", run / "photo.jpg", 40, 64)
       checkNewCopy(run / "picture.jpg", run / "preview.jpg", 10, 16)
       checkRefusals(file, run, scratch / "cache" & $i, paths)
+    if page == sitePage:
+      checkSite(run, output)
   doAssert examples(root / "README.md").len > 0, "README.md has no example"
 
 when isMainModule:
