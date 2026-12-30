@@ -41,8 +41,9 @@ A result is made again only when its source has a newer modification time, so
 delete `site` after you change the quality. A photo that is damaged or cannot be
 read is named and passed over; an older result of it stays.
 
-A result keeps the colour profile. Place, date, camera and other metadata are not
-carried over. A grey or CMYK photo is written in colour, without its profile.
+A result keeps the photo's RGB profile if it has one, even for a grey photo.
+A grey or CMYK photo is written in colour. A grey or CMYK profile is left out.
+Place, date, camera and other metadata are left out too.
 
 The sizes are halves, quarters and eighths, not a width you name. For that,
 resample the pixels yourself or with Pixie: see [Use JPEG with Pixie](pixie.md).

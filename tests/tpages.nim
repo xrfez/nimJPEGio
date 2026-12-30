@@ -3,6 +3,9 @@
 ## Seen to fail after adding a link to a missing file or heading or adding an
 ## unlinked page.
 ## Seen to fail after editing the generated reference and misspelling `describe`.
+## Removing the API comments for `MaxProgressiveScans`, `outputSize` and `readJpeg` leaves
+## an empty entry and two with only a raises note. All three fail the comment check.
+## Without `--raw`, the generated reference comparison fails.
 ## The copying example was also checked with its density swap, ICC segment and
 ## orientation update removed separately. Removing the `jsAbsent` table row
 ## fails the status coverage check.
@@ -509,6 +512,18 @@ proc checkLinks(root: string, pages: seq[string]) =
     "README.md has over " & $ReadmeLines & " lines: move detail to docs/"
   doAssert "docs/index.md" in pages[0].links, "README.md does not lead to docs/index.md"
 
+proc checkApiComments(api: string) =
+  var missing: seq[string] = @[]
+  for entry in api.split("\n### ")[1 .. ^1]:
+    let prose =
+      entry.split("\n```\n", maxsplit = 1)[^1].split("\n## ", maxsplit = 1)[0].strip
+    let onlyEffects =
+      '\n' notin prose and (prose == "Raises nothing." or prose.startsWith("Raises: "))
+    if prose.len == 0 or onlyEffects:
+      missing.add entry.split('\n', maxsplit = 1)[0]
+  doAssert missing.len == 0,
+    "docs/api.md has symbols without a doc comment: " & missing.join(", ")
+
 proc main*() =
   let root = currentSourcePath().parentDir.parentDir
   var pages = @[root / "README.md"]
@@ -518,9 +533,10 @@ proc main*() =
 
   checkLinks(root, pages)
 
+  let api = readFile(root / "docs" / "api.md")
+  checkApiComments(api)
   when not defined(windows): # the compiler words some effects by platform
-    doAssert readFile(root / "docs" / "api.md") == apiText(root),
-      "docs/api.md is out of date: run `nim apidoc`"
+    doAssert api == apiText(root), "docs/api.md is out of date: run `nim apidoc`"
 
   checkStatuses(root / "docs" / "limits.md")
 

@@ -1,5 +1,5 @@
 ## Generates the Markdown API reference from the symbols exported by nimJPEGio.
-## Run `nim apidoc` after editing public doc comments.
+## Public doc comments are copied as Markdown. Run `nim apidoc` after editing them.
 ##
 ## Exports may name whole modules, modules with exceptions, or individual symbols.
 
@@ -61,34 +61,6 @@ proc exported(source: string): Exported =
       else:
         result.symbols.add ("", last)
 
-proc plain(html: string): string =
-  ## The doc comment of `nim jsondoc`, back from HTML to Markdown.
-  var text = html.multiReplace(
-    ("<tt class=\"docutils literal\">", "`"),
-    ("<tt>", "`"),
-    ("</tt>", "`"),
-    ("<li>", "\n- "),
-    ("</p>", "\n\n"),
-    ("<strong>", "**"),
-    ("</strong>", "**"),
-    ("<em>", "*"),
-    ("</em>", "*"),
-    ("<pre", "\n```\n<pre"),
-    ("</pre>", "\n```\n"),
-  )
-  while true:
-    let first = text.find('<')
-    let last = text.find('>', first + 1)
-    if first < 0 or last < 0:
-      break
-    text.delete(first .. last)
-  text = text.multiReplace(
-    ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")
-  )
-  while "\n\n\n" in text:
-    text = text.replace("\n\n\n", "\n\n")
-  text.strip
-
 proc signature(entry: JsonNode): (string, string) =
   ## The declaration without the compiler's notes on effects, and what it raises, in words.
   var code = entry["code"].getStr.strip
@@ -115,7 +87,7 @@ proc section(title: string, entries: seq[JsonNode]): string =
     let (code, raises) = entry.signature
     result.add "\n### `" & entry["name"].getStr.strip(chars = {'`'}) &
       "`\n\n```nim fragment\n" & code & "\n```\n"
-    let description = entry{"description"}.getStr.plain
+    let description = entry{"description"}.getStr
     if description.len > 0:
       result.add "\n" & description & "\n"
     if raises.len > 0:
@@ -135,6 +107,7 @@ proc apiText*(root: string): string =
       [
         getCurrentCompilerExe(),
         "jsondoc",
+        "--raw",
         "--project",
         "--docCmd:skip",
         "--hints:off",

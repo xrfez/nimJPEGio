@@ -94,6 +94,7 @@ jobs:
         run: nim docs
 
   builds:
+    name: builds (${{ matrix.version }}, ${{ matrix.flags }})
     if: ${{ !github.event.repository.private }}   # free on public repositories only
     runs-on: ubuntu-latest
     timeout-minutes: 60
