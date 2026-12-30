@@ -40,6 +40,37 @@ When the input is recognized as another format, `describe(picture)` names it. Th
 detected format is in `picture.info.format`, including on a refusal. For a peek,
 a buffer decode or a row read, use `describe(result)` and `result.info.format`.
 
+## Facts of a photo without decoding it
+
+Use `peekJpegFile` to read a photo's stored dimensions, EXIF orientation and
+resolution from a path. For file bytes already in memory, use `peekJpeg`.
+
+```nim
+import std/[os, strutils]
+import nimJPEGio
+
+for kind, path in walkDir("."):
+  if kind in {pcFile, pcLinkToFile} and path.splitFile.ext.toLowerAscii in [".jpg", ".jpeg"]:
+    try:
+      let header = peekJpegFile(path)
+      if header.ok:
+        let
+          info = header.info
+          ppi = pixelsPerInch(info)
+        echo path, " ", info.width, " x ", info.height, ", orientation ", info.orientation
+        if ppi.x > 0:
+          echo "  ", ppi.x, " x ", ppi.y, " pixels per inch"
+      else:
+        echo path, " ", describe(header)
+    except IOError as e:
+      echo e.msg
+```
+
+`peekJpegFile` starts with up to 64 KiB and doubles the prefix as needed to
+settle the result. `maxBytes` caps the bytes read for the header. If the header
+needs more, the status is `jsTooLarge`. File access errors raise `IOError`.
+`pixelsPerInch` uses JFIF density when available and falls back to EXIF.
+
 ## Decode bytes in memory
 
 `decodeJpeg` takes a `seq[byte]`, an array, a view or a string. A string is the contents

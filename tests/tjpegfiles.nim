@@ -9,7 +9,8 @@
 ## The FIFO test hung with an immediate child exit when the reader was in the
 ## parent. Blocking I/O, no deadline, no writer close and no forced kill each
 ## caused a stall. With SIGPIPE protection removed and runtime signal handling
-## disabled, an interrupted write killed the parent.
+## disabled, an interrupted write killed the parent. Seeking before reading
+## the header made the file peek fail on a FIFO.
 
 import std/[assertions, os, strutils, tempfiles]
 when defined(posix):
@@ -53,7 +54,9 @@ proc checkDecode(
       label & " empty output dimensions"
 
 when defined(posix):
-  const PipeReader = "pipe-reader"
+  const
+    PipeReader = "pipe-reader"
+    PipePeeker = "pipe-peeker"
 
   proc pausePipe(deadline: MonoTime, stage: string) =
     if getMonoTime() >= deadline:
@@ -86,15 +89,14 @@ when defined(posix):
           raiseOSError(err, "writing to the JPEG pipe")
       pausePipe(deadline, "writing")
 
-  proc checkPipe(dir: string) =
-    let fifo = dir / "fifo.jpg"
+  proc checkPipe(dir, mode: string) =
+    let fifo = dir / (mode & ".jpg")
     if mkfifo(fifo.cstring, 0o600) != 0:
       raiseOSError(osLastError(), "creating the JPEG pipe")
     let data = readFile(Camera)
     let deadline = getMonoTime() + initDuration(seconds = 10)
-    let child = startProcess(
-      getAppFilename(), args = [PipeReader, fifo], options = {poParentStreams}
-    )
+    let child =
+      startProcess(getAppFilename(), args = [mode, fifo], options = {poParentStreams})
     # A reader that exits mid-write must report EPIPE so cleanup can run.
     signal(SIGPIPE, SIG_IGN)
     try:
@@ -116,6 +118,10 @@ when defined(posix):
 
   if paramCount() == 2 and paramStr(1) == PipeReader:
     doAssert readJpeg(paramStr(2)) == readJpeg(Camera), "a pipe in small pieces"
+    quit()
+  if paramCount() == 2 and paramStr(1) == PipePeeker:
+    doAssert peekJpegFile(paramStr(2)) == peekJpeg(readFile(Camera)),
+      "peek at a pipe in small pieces"
     quit()
 
 block fixtures:
@@ -293,7 +299,8 @@ proc checkAll() =
     checkStandardHuffman(dir)
     checkRefusedPixels(dir)
     when defined(posix):
-      checkPipe(dir)
+      checkPipe(dir, PipeReader)
+      checkPipe(dir, PipePeeker)
     when defined(linux):
       checkHandles()
   finally:

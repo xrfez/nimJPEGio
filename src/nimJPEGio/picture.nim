@@ -49,13 +49,13 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
 
 proc decodeJpeg*(data: string, opts = JpegOptions()): JpegPicture =
   ## Decodes the bytes held in a string, such as the result of `readFile`.
-  ## The string is not copied. It is the file's contents, not its path: use
-  ## `readJpeg` for a path. The rows are packed from the top as in the byte overload.
+  ## The string holds the file's bytes and is not copied. To decode by path, use
+  ## `readJpeg`. The rows are packed from the top as in the byte overload.
   ## The ICC profile is collected as in the byte overload.
   ## For `joCmyk`, `picture.inverted` records the ink convention as in the byte overload.
   decodeJpeg(data.toOpenArrayByte(0, data.high), opts)
 
 proc peekJpeg*(data: string, opts = JpegOptions()): JpegResult =
-  ## Peeks at the bytes held in a string, not at a path; see the `openArray[byte]`
-  ## overload.
+  ## Peeks at the file bytes held in a string, as the `openArray[byte]` overload does.
+  ## To peek by path, use `peekJpegFile`.
   peekJpeg(data.toOpenArrayByte(0, data.high), opts)

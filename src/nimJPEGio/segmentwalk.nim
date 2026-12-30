@@ -41,6 +41,9 @@ proc nextMarker(data: openArray[byte], pos, start: var int): int =
       inc p
   pos = p
 
+func reservedMarker(marker: int): bool {.inline.} =
+  marker in {0x02 .. 0xBF, 0xC8}
+
 proc nextSegment*(
     data: openArray[byte], pos: var int, span: var SegmentSpan
 ): JpegStatus =
@@ -70,7 +73,7 @@ proc nextSegment*(
         span.a = pos + 2
         pos += len
         span.b = pos
-        if span.marker in {0x02 .. 0xBF, 0xC8}:
+        if reservedMarker(span.marker):
           result = jsBadMarker
 
 type SegmentIdentifier = object
@@ -131,7 +134,7 @@ iterator jpegSegments*(data: openArray[byte]): JpegSegment {.raises: [].} =
       if span.marker == 0xDA:
         break
 
-func isJpegLs(data: openArray[byte]): bool =
+func isJpegLs(data: openArray[byte], needsMore: var bool): bool =
   ## Whether the headers after SOI hold a JPEG-LS frame (SOF55) and no JPEG frame.
   # The decoder skips an FF F7 segment in a JPEG, so a JPEG frame decides against it.
   var
@@ -143,14 +146,29 @@ func isJpegLs(data: openArray[byte]): bool =
     case span.marker
     of 0xC0 .. 0xC3, 0xC5 .. 0xC7, 0xC9 .. 0xCB, 0xCD .. 0xCF:
       return false
-    of -1, 0xD9, 0xDA:
+    of -1:
+      needsMore = true
+      break
+    of 0xD9, 0xDA:
       break
     else:
       if status != jsOk:
+        needsMore = status == jsTruncated and not reservedMarker(span.marker)
         break
       result = result or span.marker == 0xF7
 
-func brandFormat(data: openArray[byte], pos: int): JpegFormat =
+func matchesSignature(
+    data: openArray[byte], pos: int, signature: string, needsMore: var bool
+): bool =
+  ## Records whether the bytes seen so far can still complete this signature.
+  let count = min(max(0, data.len - pos), signature.len)
+  for i in 0 ..< count:
+    if data[pos + i] != byte(signature[i]):
+      return false
+  result = count == signature.len
+  needsMore = needsMore or not result
+
+func brandFormat(data: openArray[byte], pos: int, needsMore: var bool): JpegFormat =
   ## The format that the four-byte brand at `pos` stands for.
   const Brands = [
     ("heic", jfHeic),
@@ -164,20 +182,21 @@ func brandFormat(data: openArray[byte], pos: int): JpegFormat =
   ]
   result = jfUnknown
   for (brand, format) in Brands:
-    if data.matches(pos, brand):
+    if data.matchesSignature(pos, brand, needsMore):
       return format
 
-func fileTypeFormat(data: openArray[byte]): JpegFormat =
+func fileTypeFormat(data: openArray[byte], needsMore: var bool): JpegFormat =
   ## Names HEIC or AVIF from the brands of a file that starts with an `ftyp` box.
-  result = brandFormat(data, 8)
-  if data.matches(8, "mif1") or data.matches(8, "msf1"):
+  result = brandFormat(data, 8, needsMore)
+  if data.matchesSignature(8, "mif1", needsMore) or
+      data.matchesSignature(8, "msf1", needsMore):
     # These main brands say nothing about the codec. Bytes 12 to 15 are the minor
     # version, and the compatible brands fill the rest of the box.
     let
       boxSize = int64(be16(data, 0)) shl 16 or be16(data, 2)
       finish = int(min(boxSize, 64))
     for pos in countup(16, finish - 4, 4):
-      result = brandFormat(data, pos)
+      result = brandFormat(data, pos, needsMore)
       if result != jfUnknown:
         break
 
@@ -188,19 +207,23 @@ func skipWhitespace(data: openArray[byte], start: int): int =
       break
     inc result
 
-func markupFormat(data: openArray[byte]): JpegFormat =
+const MarkupLimit = 20
+
+func markupFormat(data: openArray[byte], needsMore: var bool): JpegFormat =
   var pos = skipWhitespace(data, 0)
-  if data.matches(pos, "\xEF\xBB\xBF"):
-    pos = skipWhitespace(data, pos + 3)
+  # The BOM and at least two markup bytes must fit the detection window.
+  if pos + 5 <= MarkupLimit:
+    if data.matchesSignature(pos, "\xEF\xBB\xBF", needsMore):
+      pos = skipWhitespace(data, pos + 3)
   result = jfUnknown
-  if data.matches(pos, "<") and pos + 1 < data.len:
-    if char(data[pos + 1]) in Letters + {'!', '?'}:
+  if pos + 2 <= MarkupLimit and data.matchesSignature(pos, "<", needsMore):
+    if pos + 1 == data.len:
+      needsMore = true
+    elif char(data[pos + 1]) in Letters + {'!', '?'}:
       result = jfHtml
 
-func identifyFormat*(data: openArray[byte]): JpegFormat =
-  ## Identifies the format from at most 64 bytes, or for a stream that starts with
-  ## SOI from its headers up to the first frame or scan. `jfJpeg` also covers a JPEG
-  ## that is refused later.
+func prefixFormat*(data: openArray[byte], needsMore: var bool): JpegFormat =
+  ## Identifies the format and reports whether a longer prefix could name it differently.
   const Signatures = [
     ("\x89PNG\r\n\x1A\n", jfPng),
     ("GIF87a", jfGif),
@@ -214,17 +237,30 @@ func identifyFormat*(data: openArray[byte]): JpegFormat =
     ("II\x2B\0", jfTiff),
     ("MM\0\x2B", jfTiff),
   ]
+  needsMore = false
   if hasSoi(data):
-    result = if isJpegLs(data): jfJpegLs else: jfJpeg
+    result = if isJpegLs(data, needsMore): jfJpegLs else: jfJpeg
   elif data.len == 0:
     result = jfEmpty
+    needsMore = true
   else:
+    var pending = false
     for (signature, format) in Signatures:
-      if data.matches(0, signature):
+      if data.matchesSignature(0, signature, pending):
         return format
-    if data.matches(0, "RIFF") and data.matches(8, "WEBP"):
-      result = jfWebp
-    elif data.matches(4, "ftyp"):
-      result = fileTypeFormat(data)
+    if data.matches(0, "RIFF"):
+      if data.matchesSignature(8, "WEBP", pending):
+        return jfWebp
+    if data.matchesSignature(4, "ftyp", pending):
+      result = fileTypeFormat(data, pending)
     else:
-      result = markupFormat(data.toOpenArray(0, min(data.len, 20) - 1))
+      result =
+        markupFormat(data.toOpenArray(0, min(data.len, MarkupLimit) - 1), pending)
+    needsMore = result == jfUnknown and pending
+
+func identifyFormat*(data: openArray[byte]): JpegFormat =
+  ## Identifies the format from at most 64 bytes, or for a stream that starts with
+  ## SOI from its headers up to the first frame or scan. `jfJpeg` also covers a JPEG
+  ## that is refused later.
+  var needsMore: bool
+  result = prefixFormat(data, needsMore)

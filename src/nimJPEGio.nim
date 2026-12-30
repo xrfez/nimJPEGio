@@ -1,6 +1,7 @@
 ## Reads sequential and progressive JPEG and writes both with 8-bit
 ## samples. Use `readJpeg` to read a file or `decodeJpeg` to decode bytes in
-## memory; both give a `JpegPicture`, checked with `ok`. To decode into your own
+## memory; both give a `JpegPicture`, checked with `ok`. Use `peekJpegFile` for
+## a file's dimensions and metadata without decoding. To decode into your own
 ## buffer, size it with `peekJpeg` and `outputSize`, and set `stride` and `bottomUp`
 ## for the rows of a surface or a bitmap. Use `startRows` and `nextRows` to read a
 ## picture larger than memory a few rows at a time. Use `writeJpeg` to write
@@ -217,7 +218,8 @@ export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,
   JpegFormat, JpegResult, JpegTables, JpegDecoder, JpegPicture, MaxProgressiveScans,
   uploadLimits, describe, ok, outputChannels, outputWidth, outputHeight, outputSize,
-  peekJpeg, decodeJpeg, readJpeg, readJpegTables, JpegRows, startRows, nextRows
+  peekJpeg, peekJpegFile, decodeJpeg, readJpeg, readJpegTables, JpegRows, startRows,
+  nextRows
 
 export
   JpegSegmentKind, JpegSegment, jpegSegments, readIccProfile, JpegDensityUnit,

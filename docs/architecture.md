@@ -68,8 +68,10 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   existing target's permissions, removes the sibling on failure and turns every
   `OSError` into an `IOError` with the path.
 - `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
-- `files` reads a path in growing chunks with a byte limit and an EOF probe. It provides
-  `readJpeg`, which passes the resulting bytes to `picture`. Imports `picture` and `types`.
+- `files` reads a path in growing chunks with a byte limit. `readJpeg` probes for
+  EOF and passes the bytes to `picture`. `peekJpegFile` uses the decoder's header
+  and format checks to decide when to stop reading. Imports `decoder`, `picture`
+  and `types`.
 - `picture` turns bytes into a `JpegPicture` with pixels of its own, collects its
   ICC profile, and peeks at a string. Imports `decoder`, `decoderstate`, `metadata`
   and `types`.
