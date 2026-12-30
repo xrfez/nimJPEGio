@@ -36,8 +36,11 @@
 ## marked as a fragment, or loses one of its refusals of a long, foreign, large, damaged
 ## or too heavy upload.
 ## Leaving the HEIC diagnostic out of uploads.md fails its documentation check.
-## The PDF samples differ when the example applies EXIF, ignores the PDF or Adobe
-## colour transform, or reverses samples with no inverted Decode array.
+## The PDF samples differ when the example applies EXIF or reverses samples with
+## no inverted Decode array. Without APP14, the RGB sample check fails with both
+## `opts.colour` assignments deleted or with `ord(space) == 3` in place of
+## `colourTransform == 1`. The Adobe transform 2 sample check fails with
+## `adobeTransform == 1` in place of `adobeTransform != 0`.
 ## Removing the peek, dictionary or decode check loses the refusal for an empty,
 ## mismatched or cut stream, respectively.
 ## The site page fails when its example leaves out `upright`, `progressive`, the check
@@ -53,6 +56,7 @@ import std/[assertions, os, osproc, sets, strutils, tables, times]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
 import nimJPEGio
 import ../tools/apidoc
+from utils/jpegread import Dir, dropSegment, fixture, headerSegment, readBytes
 
 const
   ReadmeLines = 110
@@ -256,10 +260,25 @@ proc fillPdfStreams(run: string) =
     doAssert encodeJpeg(pixels.toOpenArrayByte(0, pixels.high), 2, 1, jpeg, opts) == jsOk
     writeFile(run / (name & ".jpg"), jpeg)
 
+  # With JFIF in place of APP14, the default decoder would treat this RGB data as YCbCr.
+  let rgb = dropSegment(fixture("rgb_33x17_q90"), 0xEE)
+  let jfif = headerSegment(readBytes(run / "rgb.jpg"), 0xE0)
+  writeFile(run / "rgb-no-app14.jpg", rgb[0 .. 1] & jfif & rgb[2 ..^ 1])
+  copyFile(Dir / "ycck_32x24_q90.jpg", run / "ycck.jpg")
+
 proc checkPdfSamples(file, run, cache: string, paths: seq[string]) =
   for (name, _, expected) in PdfStreams:
     doAssert readFile(run / (name & ".raw")) == expected,
       "wrong PDF samples for " & name
+
+  for (name, reference) in [
+    ("rgb-no-app14", "rgb_33x17_q90.rgb"), ("ycck", "ycck_32x24_q90.stored")
+  ]:
+    let actual = readFile(run / (name & ".raw"))
+    let expected = readFile(Dir / reference)
+    doAssert actual.len == expected.len, "wrong PDF sample count for " & name
+    for i, sample in expected:
+      doAssert abs(ord(actual[i]) - ord(sample)) <= 1, "wrong PDF samples for " & name
 
   let path = run / "grey.jpg"
   let grey = readFile(path)
@@ -631,7 +650,7 @@ proc main*() =
     removeDir(scratch)
   for i, page in pages:
     let run = scratch / "run" & $i
-    let program = page.examples
+    var program = page.examples
     if program.len == 0:
       doAssert page != metadataPage,
         "metadata.md has no whole examples to write upright.jpg"
@@ -657,6 +676,10 @@ proc main*() =
       makePhonePhoto(run / "picture.jpg", run / "profile.icc")
     if page == pdfPage:
       fillPdfStreams(run)
+      program.add """
+  writeFile("rgb-no-app14.raw", samples(readFile("rgb-no-app14.jpg"), 33, 17, pdfRgb, 0))
+  writeFile("ycck.raw", samples(readFile("ycck.jpg"), 32, 24, pdfCmyk, 0))
+"""
     if page == sitePage:
       fillSite(run)
     let file = scratch / "page" & $i & ".nim"
