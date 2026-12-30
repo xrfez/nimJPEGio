@@ -4,6 +4,7 @@ Use reduced decoding for camera previews, batches of video frames and smaller
 machine-learning inputs. This program reads `.jpg` and `.jpeg` files in
 `frames` and reports one status per file. Its two workers use quarter-scale
 RGB. They take paths from a bounded queue, so reports can arrive out of order.
+Without a `frames` folder the program stops with a message and exit status 1.
 
 ```nim
 import std/[os, strutils]
@@ -44,6 +45,8 @@ try:
   for kind, path in walkDir("frames", checkDir = true):
     if kind in {pcFile, pcLinkToFile} and path.splitFile.ext.toLowerAscii in [".jpg", ".jpeg"]:
       jobs.send(path)
+except OSError as e:
+  quit "frames: " & e.msg
 finally:
   for _ in workers:
     jobs.send("")
@@ -76,4 +79,4 @@ not add to the retained buffers.
 
 In a Nim 2.4.4 release build on x86-64 Linux (kernel 7.3.10), the two workers
 read 400 copies of a baseline JPEG encoded from 640 × 480 RGB pixels. Process
-RSS sampled from `/proc/self/status` every 20 reads per worker settled at 8,144 KiB.
+RSS sampled from `/proc/self/status` every 20 reads per worker settled at about 8 MiB.

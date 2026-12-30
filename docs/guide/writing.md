@@ -34,7 +34,7 @@ echo describe(status)
 ```nim
 import nimJPEGio
 
-let picture = readJpeg("picture.jpg")
+var picture = readJpeg("picture.jpg")
 if not picture.ok: quit describe(picture)
 let written = writeJpegWithin("out.jpg", upright(picture),
   maxBytes = 10_000_000, minQuality = 40)
@@ -110,7 +110,9 @@ let status = encodeJpeg(pixels, 2, 1, jpeg, opts)
 if not status.ok: quit describe(status)
 ```
 
-With `layout` left at `jlRgb`, four bytes a pixel give `jsBufferSize`.
+With `layout` and `stride` left at their defaults, four bytes a pixel give
+`jsBufferSize`. With an explicit `stride` that mistake goes unnoticed: `jsOk`,
+and wrong colours.
 The default `alpha: jaDiscard` ignores the alpha byte and `background`.
 Compositing works for RGBA and BGRA, as pixel rows or as a decoded picture.
 The background defaults to white. Give it in red, green, blue order, also for BGRA.
@@ -142,6 +144,10 @@ let status = writeJpeg("bitmap.jpg", bitmap, width, height, opts)
 if not status.ok: quit describe(status)
 ```
 
+A bitmap whose fourth byte is unused is `jlBgra` with the default `jaDiscard`,
+not `jaStraight`. Many bitmaps write that byte as 0, so compositing would make
+the picture vanish. Composite only when the source defines the byte as alpha.
+
 `encodeJpeg` takes the same options. A `JpegPicture` always has its top row first, so
 the calls that take one ignore `bottomUp`, `stride` and `layout`.
 
@@ -156,11 +162,12 @@ import nimJPEGio
 let opts = JpegOptions(scale: jscEighth)  # RGB unless `output` says otherwise
 let picture = decodeJpeg(readFile("picture.jpg"), opts)
 if not picture.ok: quit describe(picture)
+let turned = upright(picture)
 # For a sound 7 by 5 picture this prints: 1 x 1: no problem
-echo picture.width, " x ", picture.height, ": ", describe(picture)
+echo turned.width, " x ", turned.height, ": ", describe(picture)
 
 var jpeg: seq[byte]
-let status = encodeJpeg(upright(picture), jpeg, JpegEncodeOptions(quality: 85))
+let status = encodeJpeg(turned, jpeg, JpegEncodeOptions(quality: 85))
 if not status.ok: quit describe(status)
 echo jpeg.len > 0  # true
 ```

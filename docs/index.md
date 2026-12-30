@@ -25,7 +25,7 @@ options and limits. The `add...` calls (`addSegment`, `addExif`, `addXmp`,
 `writeJpegTables(opts, dst)` takes its options before `dst`.
 `replaceMetadata(data, dst, segments)` is the one call with a byte input behind
 `dst`. Name `dst` at each call
-that writes to one, as `dst = out`, and read the doc comment for which buffer it
+that writes to one, as `dst = jpeg`, and read the doc comment for which buffer it
 writes to.
 
 A fenced block labelled `nim` is a whole program. Blocks labelled `nim fragment`

@@ -16,12 +16,20 @@
 ## The large picture's example fails its check when it leaves its loop after the first part or
 ## writes the whole strip each time.
 ## The quarter-turn check fails when orientation 6 is mapped to 8.
+## It also fails when one number of the page's quarter-turn row is changed, as 1 to 2 in
+## the first column, when the row has seven tags, or when tags 5 to 8 keep the stored axes.
+## It also fails when one number of the example's clockwise array is changed, as 7 to 1
+## in the second slot, while the table stays.
+## The batch check fails when the example without a `frames` folder prints a stack trace,
+## seen with the batch example's `except OSError` removed.
+## It also fails when that run does not exit 1, seen with its `quit` changed to `echo`.
 ## The metadata trailer check fails when the expected first picture includes the second JPEG.
 ## The batch check fails at full scale, with case-sensitive extensions, when directories are
 ## accepted, or when a truncated frame is reported with output dimensions.
 ## Removing the batch worker's empty-path stop leaves it waiting after the last frame.
 ## The upright check fails for each file of `UprightCopies` when its example writes the
 ## pixels as they are stored.
+## Writing `bgra` instead of `turned` at reading.md:92 fails the upright check for copy.jpg.
 
 import std/[assertions, os, osproc, sets, strutils, tables]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
@@ -145,6 +153,13 @@ proc checkUpright(source, copy: string) =
   doAssert expected.ok and written.ok, copy.extractFilename & " decode"
   doAssert (written.width, written.height) == (expected.width, expected.height),
     copy.extractFilename & " is not upright"
+  # The copy is lossy, so the pixels differ by a few levels (at most 3 here);
+  # stored order or a turn would differ by tens.
+  var total = 0
+  for i in 0 ..< written.pixels.len:
+    total += abs(int(written.pixels[i]) - int(expected.pixels[i]))
+  doAssert total <= 4 * written.pixels.len,
+    copy.extractFilename & " pixels are not upright"
 
 proc checkCopiedPicture(dir: string) =
   let
@@ -186,7 +201,48 @@ proc checkCleanedPhotos(dir: string) =
     doAssert photo.len < original.len and
       expected == @(photo.toOpenArrayByte(0, photo.high)), name & " was not cleaned"
 
-proc checkQuarterTurn(dir: string) =
+proc oriented(pixels: seq[byte], width, height, channels, orientation: int): seq[byte] =
+  ## The pixels turned as EXIF `orientation` turns them. The comparison in the caller
+  ## fails if `orientPixels` did not write them.
+  result = newSeq[byte](pixels.len)
+  discard orientPixels(pixels, width, height, channels, orientation, result)
+
+proc clockwiseTurns(page: string): seq[int] =
+  ## The tags of the quarter-turn row of `page`, for the tags 1 to 8 in order.
+  for line in readFile(page).splitLines:
+    if line.startsWith("| After a clockwise quarter turn |"):
+      for cell in line.strip(chars = {'|', ' '}).split('|')[1 .. ^1]:
+        result.add parseInt(cell.strip)
+
+proc clockwiseExample(page: string): seq[int] =
+  ## The tags of the example's `clockwise` array, in the order written.
+  for place, line in page.places:
+    if place == example:
+      let bare = line.strip
+      if bare.startsWith("const clockwise = ["):
+        let open = bare.find('[')
+        let close = bare.find(']', open)
+        doAssert close > open, "the example's clockwise array is not closed"
+        for cell in bare[open + 1 ..< close].split(','):
+          result.add parseInt(cell.strip)
+
+proc holdsQuarterTurns(
+    pixels: seq[byte], width, height, channels: int, turns: seq[int], where: string
+) =
+  ## A clockwise turn of the picture shown for each tag shows the picture `turns` names.
+  doAssert turns.len == 8, where & " has " & $turns.len & " tags"
+  for tag in 1 .. 8:
+    let (shownWidth, shownHeight) =
+      if tag in 5 .. 8:
+        (height, width)
+      else:
+        (width, height)
+    let shown = oriented(pixels, width, height, channels, tag)
+    doAssert oriented(shown, shownWidth, shownHeight, channels, 6) ==
+      oriented(pixels, width, height, channels, turns[tag - 1]),
+      where & " gives tag " & $turns[tag - 1] & " for tag " & $tag
+
+proc checkQuarterTurn(dir, page: string) =
   let original = readJpeg(dir / "camera.jpg")
   let turned = readJpeg(dir / "turned.jpg")
   doAssert original.status == jsOk and turned.status == jsOk, "quarter-turn JPEG decode"
@@ -201,6 +257,21 @@ proc checkQuarterTurn(dir: string) =
   ) == jsOk
   doAssert after.width == before.height and after.height == before.width and
     after.pixels == expected, "quarter-turn display pixels"
+
+  # The page's table and the example's own array: a clockwise turn of the picture
+  # shown for each tag must show the picture of the tag they give.
+  let (w, h, channels) = (original.width, original.height, original.channels)
+  holdsQuarterTurns(
+    original.pixels, w, h, channels, clockwiseTurns(page), "the quarter-turn row"
+  )
+  holdsQuarterTurns(
+    original.pixels,
+    w,
+    h,
+    channels,
+    clockwiseExample(page),
+    "the example's clockwise array",
+  )
 
 proc checkMetadataTrailer(plain, dir: string) =
   let first = readFile(plain)
@@ -263,6 +334,25 @@ proc checkFrames(output: string) =
   for (name, status) in expected:
     let report = "frames" / name & ": " & status
     doAssert report in lines, "missing batch status " & report & " in " & $lines
+
+proc runExample(file, dir, cache: string, paths: seq[string]): (string, int) =
+  ## Runs one page's program from `dir`, with its output and exit code.
+  execCmdEx(
+    quoteShellCommand(
+      @[getCurrentCompilerExe(), "r", "--hints:off", "--warnings:off"] & paths &
+        @["--nimcache:" & cache, file]
+    ),
+    workingDir = dir,
+  )
+
+proc checkMissingFrames(file, dir, cache: string, paths: seq[string]) =
+  ## Without a `frames` folder the batch example prints its message, not a stack trace,
+  ## and exits 1.
+  createDir(dir)
+  let (output, code) = runExample(file, dir, cache, paths)
+  doAssert code == 1, "no frames folder should exit 1, got " & $code & ": " & output
+  doAssert output.startsWith("frames: "),
+    "no frames folder should print its message first: " & output
 
 proc checkStatuses(page: string) =
   var statuses: set[JpegStatus]
@@ -359,13 +449,7 @@ proc main*() =
       makeFrames(run / "frames")
     let file = scratch / "page" & $i & ".nim"
     writeFile(file, program)
-    let (output, code) = execCmdEx(
-      quoteShellCommand(
-        @[getCurrentCompilerExe(), "r", "--hints:off", "--warnings:off"] & paths &
-          @["--nimcache:" & scratch / "cache" & $i, file]
-      ),
-      workingDir = run,
-    )
+    let (output, code) = runExample(file, run, scratch / "cache" & $i, paths)
     doAssert code == 0,
       "the examples of " & page.relativePath(root) & " fail:\n" & output
     for (name, copy) in UprightCopies:
@@ -374,12 +458,13 @@ proc main*() =
     if page == metadataPage:
       checkCopiedPicture(run)
       checkCleanedPhotos(run)
-      checkQuarterTurn(run)
+      checkQuarterTurn(run, metadataPage)
       checkMetadataTrailer(plain, run)
     if page == largePage:
       checkLargePicture(run)
     if page == batchPage:
       checkFrames(output)
+      checkMissingFrames(file, scratch / "no-frames", scratch / "cache" & $i, paths)
   doAssert examples(root / "README.md").len > 0, "README.md has no example"
 
 when isMainModule:
