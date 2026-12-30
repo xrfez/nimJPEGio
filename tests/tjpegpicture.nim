@@ -5,11 +5,48 @@
 ## only shortened to length 0; the partial pixels of a cut file dropped; `ok` of
 ## a picture or of a status made always true; the string overload of `decodeJpeg`
 ## or `peekJpeg` removed (does not compile).
+## The ICC checks exercise omitted extraction, omitted preservation by `upright`
+## and accepting ICC bytes from incomplete chunks or a refused decode.
 
 import std/[assertions, os, tempfiles]
 import nimJPEGio
 
 const Data = currentSourcePath().parentDir / "data"
+
+block sourceProfile:
+  let
+    path = Data / "meta" / "camera.jpg"
+    contents = readFile(path)
+    data = @(contents.toOpenArrayByte(0, contents.high))
+    icc = readFile(Data / "meta" / "camera.icc")
+    profile = @(icc.toOpenArrayByte(0, icc.high))
+  for (source, picture) in [
+    ("path", readJpeg(path)),
+    ("bytes", decodeJpeg(data)),
+    ("string", decodeJpeg(contents)),
+  ]:
+    doAssert picture.ok and picture.profile == profile, source & " lost the ICC profile"
+    let turned = upright(picture)
+    doAssert picture.orientation == 6 and turned.orientation == 1
+    doAssert turned.profile == profile, "upright lost the ICC profile"
+
+  let refused = decodeJpeg(data, JpegOptions(maxSamples: 1))
+  doAssert refused.info.icc and refused.pixels.len == 0 and not refused.ok
+  doAssert refused.profile.len == 0, "refused decode kept an ICC profile"
+  doAssert readJpeg(path, maxBytes = 1).profile.len == 0
+
+  var duplicate, incomplete = data
+  for segment in jpegSegments(data):
+    if segment.kind == jkIcc and data[segment.body.a] == 2:
+      duplicate[segment.body.a] = 1
+      incomplete[segment.whole.a + 1] = 0xE3 # The second chunk is no longer APP2.
+  for (label, damaged) in [("incomplete", incomplete), ("duplicate", duplicate)]:
+    var joined: seq[byte] = @[]
+    doAssert readIccProfile(damaged, joined) == jsBadMetadata, label
+    let picture = decodeJpeg(damaged)
+    doAssert picture.ok and picture.info.icc, label
+    doAssert picture.profile.len == 0, label & " ICC chunks kept a profile"
+  doAssert readJpeg(Data / "jpeg" / "grey_7x5_q75.jpg").profile.len == 0
 
 proc checkSame(a, b: JpegPicture, label: string) =
   doAssert a.status == b.status, label & " status"

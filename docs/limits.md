@@ -29,9 +29,9 @@
 - Arithmetic, lossless and hierarchical JPEG, higher sample precision and
   DNL markers need a decoder that supports them. Use 8-bit Huffman JPEG
   that gives the height only in the frame header when you control the input.
-- Colour conversion from CMYK to grey or RGB is approximate. For
-  profile-based conversion, read the ICC profile with `readIccProfile` and
-  pass the source samples and profile to a colour management library.
+- Colour conversion from CMYK to grey or RGB is approximate. For profile-based
+  conversion, pass the source samples and `picture.profile` to a colour management
+  library. `readIccProfile` also extracts the profile without decoding the pixels.
 - Resizing to a size you name. A reduced decode only halves each side, to
   1/2, 1/4 or 1/8, rounded up. A 4000 by 3000 photo is 2000, 1000 or 500
   pixels wide, never 256. See [decode a thumbnail](guide/thumbnails.md).
@@ -75,6 +75,11 @@ target and rename it into place. The target's folder must be writable. A failed
 replacement leaves the old file intact or the path absent. A process killed
 while writing can leave a file named `.jpeg-*.tmp` there. The calls can leave
 data unflushed if power is lost.
+
+Picture writes can include the source ICC profile, up to 255 chunks of 65,519
+profile bytes. Reading discards a joined profile shorter than 128 bytes.
+A nonempty profile assigned to `picture.profile` needs a full header.
+See [read and copy metadata](guide/metadata.md) for the colour space and override rules.
 
 - A replacement keeps the old permission bits. A new file gets the usual ones.
   The replacement has its own owner, group, times, access control lists and
@@ -207,6 +212,9 @@ At reduced scales that store is capped at four times `maxSamples` bytes plus 8 M
 the rows. A buffer you size with `outputSize` and a stride can therefore be larger than
 `maxSamples`. When the size does not fit an `int`, `outputSize` gives 0 and the decode
 `jsBufferSize`.
+
+A decoded `JpegPicture` can also hold up to 255 chunks of 65,519 ICC profile bytes
+independently of `maxSamples`.
 
 The default `maxSamples` admits 89 megapixels in RGB or BGR, or 67 megapixels in
 RGBA, BGRA or from a CMYK file. The default `maxSourceBlocks` admits 178 megapixels at

@@ -3,7 +3,7 @@
 import
   ./[
     bitwriter, downsampling, encodeoptions, enctables, fdct, input, progwriter, quant,
-    scanwriter, segments, types,
+    scanwriter, segmentbuild, segments, types,
   ]
 
 {.push raises: [].}
@@ -598,6 +598,27 @@ func pictureLayout(picture: JpegPicture, layout: var JpegLayout): JpegStatus =
   if result == jsOk and picture.channels != inputLayout(layout).channels:
     result = jsBadSize
 
+func profileMatches(profile: openArray[byte], layout: JpegLayout): bool =
+  let colourSpace =
+    case layout
+    of jlGrey: "GRAY"
+    of jlCmyk: "CMYK"
+    of jlRgb, jlRgba, jlBgr, jlBgra: "RGB "
+  result = profile.toOpenArray(16, 19) == colourSpace.toOpenArrayByte(0, 3)
+
+proc addPictureProfile(
+    opts: var JpegEncodeOptions, profile: openArray[byte]
+): JpegStatus =
+  result = jsOk
+  if profile.len > 0 and not opts.sharedTables:
+    var hasIcc: bool
+    result = validateSegments(opts.segments, hasIcc)
+    if result == jsOk and not hasIcc:
+      if profile.len < IccHeaderSize:
+        result = jsBadMetadata
+      elif profileMatches(profile, opts.layout):
+        result = addIccProfile(opts.segments, profile)
+
 proc encodeJpeg*(
     picture: JpegPicture,
     dst: var seq[byte],
@@ -611,8 +632,14 @@ proc encodeJpeg*(
   ## written like any other and gives `jsOk`, so check `picture.ok` first.
   ## For `joCmyk`, `picture.inverted` sets the input ink convention and
   ## `opts.inverted` controls how the new JPEG stores the inks.
-  ## The orientation is not applied: pass `upright(picture)` to keep the displayed
-  ## orientation. Metadata is not copied (see `copySegments`).
+  ## Pass `upright(picture)` to keep the displayed orientation. Use `copySegments`
+  ## to explicitly copy metadata such as EXIF or XMP.
+  ## Writes `picture.profile` unless its colour space differs from that of the
+  ## pixels, as when a CMYK file is read as RGB. ICC segments in `opts.segments`
+  ## take precedence.
+  ## `sharedTables` omits the profile. To write without it, set `picture.profile = @[]`.
+  ## A nonempty profile assigned to the picture returns `jsBadMetadata` if shorter
+  ## than its header. A matching profile too large for 255 chunks returns `jsTooLarge`.
   ## Writes single-component `joStored` pictures as grey and returns
   ## `jsBadColour` for two to four stored components. Decode colour input as
   ## RGB, RGBA, BGR, BGRA or CMYK to write it back.
@@ -627,6 +654,8 @@ proc encodeJpeg*(
   result = used.qualityStatus
   if result == jsOk:
     result = pictureLayout(picture, used.layout)
+  if result == jsOk:
+    result = addPictureProfile(used, picture.profile)
   if result == jsOk:
     var p: EncodePlan
     result =

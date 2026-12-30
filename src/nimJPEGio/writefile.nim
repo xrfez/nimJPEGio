@@ -44,8 +44,9 @@ proc writeJpeg*(
   ## partial picture is written too.
   ## For `joCmyk`, `picture.inverted` sets the input ink convention and
   ## `opts.inverted` controls how the new JPEG stores the inks.
-  ## The orientation is not applied (see `upright`) and metadata is not copied
-  ## (see `copySegments`).
+  ## Pass `upright(picture)` to apply its orientation. The ICC profile follows
+  ## the same rules as `encodeJpeg`. Set `picture.profile = @[]` to omit it.
+  ## Use `copySegments` to explicitly copy metadata such as EXIF or XMP.
   ## A refusal returns the encoder's status and leaves the path untouched.
   ## Replacement, direct writes and `IOError` follow the same rules as the call
   ## for a buffer of pixels.

@@ -13,6 +13,8 @@ const
   DefaultMaxSourceBlocks* = 1 shl 22
     ## The default limit on padded source blocks at a reduced scale.
 
+  IccHeaderSize* = 128 ## Bytes in an ICC profile header.
+
   FastBits* = 9
     ## Mask an index into `Huff.fast` to this many bits, and hold at least that many.
 
@@ -278,6 +280,10 @@ type
       ## decode options and source markers. False: they are ink amounts, 0 for no
       ## ink. Always false for the other outputs.
     pixels*: seq[byte] ## interleaved samples in packed rows, empty without a picture
+    profile*: seq[byte]
+      ## Source ICC profile, empty if the chunks are missing or damaged, contain
+      ## fewer than 128 bytes, or the decode wrote no pixels.
+      ## Set `picture.profile = @[]` to omit it when writing the picture.
 
   JpegTables* = object
     ## Quantisation and Huffman tables, read from a tables-only stream or

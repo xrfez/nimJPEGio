@@ -32,7 +32,7 @@ if not status.ok: quit describe(status)
 echo "Wrote upright.jpg"
 ```
 
-The new file has the pixels but not the metadata, such as the colour profile: [copy it](docs/guide/metadata.md) if you need it.
+The new file keeps the photo's colour profile. Other metadata, such as the date, is not carried over: [copy it](docs/guide/metadata.md) if you need it.
 
 - Safe on files from strangers: the size limits you set are checked before memory is taken for the pixels, and bad JPEG data gives a status, not an exception. [Hostile input tests](tests/tjpegreadhostile.nim)
 - The same files as libjpeg-turbo at the same settings, baseline and progressive. Tests compare 900 of them by length and checksum. [Reference cases](tests/data/enc)

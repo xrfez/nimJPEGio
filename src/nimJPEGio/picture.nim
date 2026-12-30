@@ -1,7 +1,7 @@
 ## Turns JPEG bytes into a `JpegPicture` that owns its pixels.
 
 import std/importutils
-import ./[decoder, decoderstate, types]
+import ./[decoder, decoderstate, metadata, types]
 
 {.push raises: [].}
 
@@ -15,6 +15,7 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
   ## The rows are tightly packed from the top: `opts.stride` and `opts.bottomUp` are
   ## not looked at.
   ## A picture whose decode wrote nothing has an empty `pixels` that holds no memory.
+  ## See `JpegPicture.profile` for the source ICC profile.
   ## For `joCmyk`, `picture.inverted` records the ink convention resolved from
   ## `opts.inverted` and the source markers.
   ## The pixels take at most `opts.maxSamples` bytes, and the decode needs working
@@ -40,11 +41,15 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
     result.height = outputHeight(decoded.info, opts.scale)
     result.channels = outputChannels(decoded.info, opts.output)
     result.inverted = opts.output == joCmyk and dec.inverted
+    discard readIccProfile(data, result.profile)
+    if result.profile.len < IccHeaderSize:
+      result.profile = @[]
 
 proc decodeJpeg*(data: string, opts = JpegOptions()): JpegPicture =
   ## Decodes the bytes held in a string, such as the result of `readFile`.
   ## The string is not copied. It is the file's contents, not its path: use
   ## `readJpeg` for a path. The rows are packed from the top as in the byte overload.
+  ## The ICC profile is collected as in the byte overload.
   ## For `joCmyk`, `picture.inverted` records the ink convention as in the byte overload.
   decodeJpeg(data.toOpenArrayByte(0, data.high), opts)
 
