@@ -3,9 +3,9 @@
 Use `writeJpeg` for a file and `encodeJpeg` to append to a byte sequence.
 Both take a decoded picture or your own pixel rows. Check a decoded picture's
 status before writing. Use `upright` if the new file should display in the
-source's EXIF orientation. Picture writes carry the source ICC colour profile.
+source's EXIF orientation. Picture writes carry the source ICC colour profile
+if it fits the colours written.
 For other metadata or control over the profile, see [read and copy metadata](metadata.md).
-When writing pixel buffers, pass a `JpegEncoder` to reuse the workspace.
 
 Quality defaults to 75. Higher values retain more detail and usually take
 more bytes. For YCbCr and YCCK, `jss420` (the default) halves both colour
@@ -32,7 +32,8 @@ echo describe(status)
 ## Encode to memory
 
 `encodeJpeg` appends the JPEG to a `seq[byte]`, to send or to store in another file.
-If it refuses the picture, the sequence stays as it was. This example gives it pixel
+If it refuses the picture, the sequence stays as it was. When writing pixel buffers,
+pass a `JpegEncoder` to reuse the workspace. This example gives it pixel
 rows of your own, then reads the bytes back.
 
 ```nim

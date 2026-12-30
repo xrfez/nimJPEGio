@@ -213,8 +213,9 @@ the rows. A buffer you size with `outputSize` and a stride can therefore be larg
 `maxSamples`. When the size does not fit an `int`, `outputSize` gives 0 and the decode
 `jsBufferSize`.
 
-A decoded `JpegPicture` can also hold up to 255 chunks of 65,519 ICC profile bytes
-independently of `maxSamples`.
+A decoded `JpegPicture` can also hold the source ICC profile, up to the size a
+[picture write includes](#writing-files), independently of `maxSamples`.
+Writing it takes about twice that again.
 
 The default `maxSamples` admits 89 megapixels in RGB or BGR, or 67 megapixels in
 RGBA, BGRA or from a CMYK file. The default `maxSourceBlocks` admits 178 megapixels at

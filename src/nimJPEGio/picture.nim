@@ -42,6 +42,8 @@ proc decodeJpeg*(data: openArray[byte], opts = JpegOptions()): JpegPicture =
     result.channels = outputChannels(decoded.info, opts.output)
     result.inverted = opts.output == joCmyk and dec.inverted
     discard readIccProfile(data, result.profile)
+    # The encoder refuses one under 128 bytes, and a photo must not be refused
+    # for its own profile.
     if result.profile.len < IccHeaderSize:
       result.profile = @[]
 

@@ -599,6 +599,7 @@ func pictureLayout(picture: JpegPicture, layout: var JpegLayout): JpegStatus =
     result = jsBadSize
 
 func profileMatches(profile: openArray[byte], layout: JpegLayout): bool =
+  # Bytes 16..19 are the header's colour space field.
   let colourSpace =
     case layout
     of jlGrey: "GRAY"
@@ -606,6 +607,7 @@ func profileMatches(profile: openArray[byte], layout: JpegLayout): bool =
     of jlRgb, jlRgba, jlBgr, jlBgra: "RGB "
   result = profile.toOpenArray(16, 19) == colourSpace.toOpenArrayByte(0, 3)
 
+# A profile which does not fit is left out so that a photo is never refused for it.
 proc addPictureProfile(
     opts: var JpegEncodeOptions, profile: openArray[byte]
 ): JpegStatus =
