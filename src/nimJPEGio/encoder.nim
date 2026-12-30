@@ -511,7 +511,7 @@ proc encodeJpeg*(
   ## quantisation tables. Grey and YCbCr write the rounded `opts.density` in JFIF.
   ## Returns `jsBadMetadata` for invalid density or segment bytes, a nondefault
   ## density with stored RGB, CMYK or YCCK, or metadata incompatible with `sharedTables`.
-  ## With `opts.stride` 0, `pixels` must hold exactly width * height * channels
+  ## With `opts.stride` 0, `pixels` must hold exactly `width * height * channels`
   ## bytes: a longer buffer is often a picture of another layout, which would be
   ## written skewed. Pass part of a larger buffer as a view (`toOpenArray`). With
   ## a stride, `pixels` needs at least the rows, and the last row in the buffer need not be
@@ -683,7 +683,7 @@ proc encodeJpeg*(
   ## On failure `dst` is unchanged. Returns `jsBadQuality` for quality 0, before
   ## any other check, `jsBadSize` for nonpositive sides or
   ## channels that do not fit `output`, `jsBufferSize` unless `pixels` holds
-  ## exactly width * height * channels bytes, and otherwise what the call for a
+  ## exactly `width * height * channels` bytes, and otherwise what the call for a
   ## buffer of pixels returns.
   var used = opts
   result = preparePictureOptions(picture, used)
