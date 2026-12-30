@@ -8,15 +8,22 @@ Read JPEG photos, turn them upright, make them smaller, remove private metadata,
 | --- | --- |
 | <img src="docs/images/before.jpg" width="144" alt="A drawing of a house, with the roof and sky on the left"> | <img src="docs/images/after.jpg" width="256" alt="The same house upright, with blue sky above and a path leading down from the door"> |
 
-The drawing leaves out the phone's EXIF tag so browsers show the stored pixels. The example supplies its orientation value, 6.
+Left, the pixels as a phone stores them; the photo's EXIF tag tells which way is up, and `upright` turns them.
 
 ```nim
 import nimJPEGio
 
-var photo = readJpeg("before.jpg", JpegOptions(scale: jscHalf))
-photo.orientation = 6
-if not photo.ok or not writeJpeg("after.jpg", upright(photo)).ok: quit "Could not make preview"
+let photo = readJpeg("photo.jpg", JpegOptions(scale: jscHalf))
+if not photo.ok: quit describe(photo)
+let status = writeJpeg("preview.jpg", upright(photo), JpegEncodeOptions(quality: 85))
+if not status.ok: quit describe(status)
 ```
+
+A problem with the file (missing, no rights, disk full) raises `IOError`. A problem with the JPEG is a [status](docs/limits.md#what-a-status-means), `photo.status`, and `describe(photo)` puts it into words, for a PNG: `not a JPEG stream: this is PNG`.
+A damaged photo still gives what could be decoded, so check `ok` before you use it.
+
+The new file keeps the photo's colour profile ([grey and CMYK photos](docs/guide/metadata.md#read-resolution-and-profiles) need another read).
+It keeps no other metadata, but you can [copy what you need](docs/guide/metadata.md#copy-metadata-to-a-new-file).
 
 ## Install
 
@@ -30,31 +37,12 @@ For a package, add this line to its `.nimble` file:
 requires "https://github.com/xrfez/nimJPEGio"
 ```
 
-## Read and write
-
-```nim
-import nimJPEGio
-
-let picture = readJpeg("picture.jpg")
-if not picture.ok: quit describe(picture)
-let turned = upright(picture)
-
-let status = writeJpeg("upright.jpg", turned, JpegEncodeOptions(quality: 85))
-if not status.ok: quit describe(status)
-echo "Wrote upright.jpg"
-```
-
-The new file keeps the photo's RGB profile, even for a grey photo, and you can [keep a grey or CMYK profile by reading in its colour space](docs/guide/metadata.md#read-resolution-and-profiles). [Copy other metadata](docs/guide/metadata.md#copy-metadata-to-a-new-file) if you need it, such as the date.
-
-A problem with the file (missing, no rights, disk full) raises `IOError`. A problem with the JPEG is a [status](docs/limits.md#what-a-status-means), `picture.status`, and `describe(picture)` puts it into words, for a PNG: `not a JPEG stream: this is PNG`.
-A damaged photo still gives what could be decoded, so check `ok` before you use it.
-
 ## Your job, your call
 
 | I want to… | Call | Example |
 | --- | --- | --- |
 | Accept a photo upload | `decodeJpeg(body, uploadLimits)` | [Store a photo and preview](docs/guide/uploads.md#store-a-photo-and-preview) |
-| Show a smaller, upright preview | `readJpeg` with `scale`, then `upright` | [Make an upright thumbnail](docs/guide/thumbnails.md#make-an-upright-thumbnail) |
+| Show a smaller, upright preview | `readJpeg(path, JpegOptions(scale: jscQuarter))`, then `upright` | [Make an upright thumbnail](docs/guide/thumbnails.md#make-an-upright-thumbnail) |
 | Keep a photo under a byte limit | `writeJpegWithin` | [Set a byte limit and quality floor](docs/guide/writing.md#keep-a-photo-under-a-number-of-bytes) |
 | Remove the place and date before sharing | `stripMetadata` | [Clean a folder of photos](docs/guide/metadata.md#clean-a-folder-of-photos) |
 | Find a file's size in pixels, orientation and resolution | `peekJpegFile`, `pixelsPerInch` | [Read photo facts](docs/guide/reading.md#facts-of-a-photo-without-decoding-it) |

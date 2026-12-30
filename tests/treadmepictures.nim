@@ -57,7 +57,7 @@ proc writePictures(dir: string) =
   var photo = readJpeg(before, JpegOptions(scale: jscHalf))
   doAssert photo.ok
   photo.orientation = 6
-  doAssert writeJpeg(after, upright(photo)).ok
+  doAssert writeJpeg(after, upright(photo), JpegEncodeOptions(quality: 85)).ok
 
 proc main() =
   let root = currentSourcePath().parentDir.parentDir
