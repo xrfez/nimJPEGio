@@ -41,6 +41,9 @@ proc nextMarker(data: openArray[byte], pos, start: var int): int =
       inc p
   pos = p
 
+func reservedMarker(marker: int): bool {.inline.} =
+  marker in {0x02 .. 0xBF, 0xC8}
+
 proc nextSegment*(
     data: openArray[byte], pos: var int, span: var SegmentSpan
 ): JpegStatus =
@@ -70,7 +73,7 @@ proc nextSegment*(
         span.a = pos + 2
         pos += len
         span.b = pos
-        if span.marker in {0x02 .. 0xBF, 0xC8}:
+        if reservedMarker(span.marker):
           result = jsBadMarker
 
 type SegmentIdentifier = object
@@ -131,7 +134,7 @@ iterator jpegSegments*(data: openArray[byte]): JpegSegment {.raises: [].} =
       if span.marker == 0xDA:
         break
 
-func isJpegLs(data: openArray[byte]): bool =
+func isJpegLs(data: openArray[byte], needsMore: var bool): bool =
   ## Whether the headers after SOI hold a JPEG-LS frame (SOF55) and no JPEG frame.
   # The decoder skips an FF F7 segment in a JPEG, so a JPEG frame decides against it.
   var
@@ -143,10 +146,14 @@ func isJpegLs(data: openArray[byte]): bool =
     case span.marker
     of 0xC0 .. 0xC3, 0xC5 .. 0xC7, 0xC9 .. 0xCB, 0xCD .. 0xCF:
       return false
-    of -1, 0xD9, 0xDA:
+    of -1:
+      needsMore = true
+      break
+    of 0xD9, 0xDA:
       break
     else:
       if status != jsOk:
+        needsMore = status == jsTruncated and not reservedMarker(span.marker)
         break
       result = result or span.marker == 0xF7
 
@@ -197,10 +204,8 @@ func markupFormat(data: openArray[byte]): JpegFormat =
     if char(data[pos + 1]) in Letters + {'!', '?'}:
       result = jfHtml
 
-func identifyFormat*(data: openArray[byte]): JpegFormat =
-  ## Identifies the format from at most 64 bytes, or for a stream that starts with
-  ## SOI from its headers up to the first frame or scan. `jfJpeg` also covers a JPEG
-  ## that is refused later.
+func prefixFormat*(data: openArray[byte], needsMore: var bool): JpegFormat =
+  ## Identifies the format. Only a stream starting with SOI can need more bytes.
   const Signatures = [
     ("\x89PNG\r\n\x1A\n", jfPng),
     ("GIF87a", jfGif),
@@ -214,8 +219,9 @@ func identifyFormat*(data: openArray[byte]): JpegFormat =
     ("II\x2B\0", jfTiff),
     ("MM\0\x2B", jfTiff),
   ]
+  needsMore = false
   if hasSoi(data):
-    result = if isJpegLs(data): jfJpegLs else: jfJpeg
+    result = if isJpegLs(data, needsMore): jfJpegLs else: jfJpeg
   elif data.len == 0:
     result = jfEmpty
   else:
@@ -228,3 +234,10 @@ func identifyFormat*(data: openArray[byte]): JpegFormat =
       result = fileTypeFormat(data)
     else:
       result = markupFormat(data.toOpenArray(0, min(data.len, 20) - 1))
+
+func identifyFormat*(data: openArray[byte]): JpegFormat =
+  ## Identifies the format from at most 64 bytes, or for a stream that starts with
+  ## SOI from its headers up to the first frame or scan. `jfJpeg` also covers a JPEG
+  ## that is refused later.
+  var needsMore: bool
+  result = prefixFormat(data, needsMore)

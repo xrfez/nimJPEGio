@@ -132,6 +132,28 @@ proc checkOutput(d: JpegDecoder): JpegStatus =
   else:
     result = jsOk
 
+proc peekJpegPrefix*(
+    data: openArray[byte], opts: JpegOptions, needsMore: var bool
+): JpegResult =
+  ## Peeks at the bytes available and reports whether more can change the result.
+  var d = JpegDecoder(opts: opts, peeking: true)
+  d.info.format = prefixFormat(data, needsMore)
+  if d.info.format != jfJpeg:
+    result.status = jsNotJpeg
+  else:
+    d.pos = 2
+    let s = walk(d, data)
+    # A prefix may end between markers, even after an accepted frame.
+    needsMore = needsMore or s == jsTruncated or (d.eoi and not d.sawEoi)
+    if d.hasFrame:
+      result.status = checkOutput(d)
+      result.mcusTotal = d.mcusX * d.mcusY
+    elif s == jsOk:
+      result.status = jsNoFrame
+    else:
+      result.status = s
+  result.info = d.info
+
 proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegResult =
   ## Reads through the first scan header without decoding samples. Once the
   ## frame and output options are accepted, the result is `jsOk` with the first
@@ -147,21 +169,8 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
   ## progressive memory limits.
   ## A frame refused for its size still reports its claimed width, height and
   ## component count. `info.format` is set even without a frame.
-  var d = JpegDecoder(opts: opts, peeking: true)
-  d.info.format = identifyFormat(data)
-  if d.info.format != jfJpeg:
-    result.status = jsNotJpeg
-  else:
-    d.pos = 2
-    let s = walk(d, data)
-    if d.hasFrame:
-      result.status = checkOutput(d)
-      result.mcusTotal = d.mcusX * d.mcusY
-    elif s == jsOk:
-      result.status = jsNoFrame
-    else:
-      result.status = s
-  result.info = d.info
+  var needsMore: bool
+  result = peekJpegPrefix(data, opts, needsMore)
 
 proc holdMcuRows(d: var JpegDecoder, band: RowBand) =
   ## Says which MCU rows the planes and states hold, for the picture and each component.

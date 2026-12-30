@@ -304,6 +304,16 @@ Reads and decodes a JPEG file in its stored orientation. Raises `IOError` if the
 
 Raises: IOError.
 
+### `peekJpegFile`
+
+```nim fragment
+proc peekJpegFile(path: string; opts = JpegOptions(); maxBytes = 1 shl 28): JpegResult
+```
+
+Reads a file's header without decoding pixels. Reads up to 64 KiB first, then doubles the prefix until the first scan header, end of image, EOF or a final refusal. Gives the same header and status as `peekJpeg` on the file's bytes, with `jfUnknown` possible for other formats when `maxBytes` is below 64. Returns `jsTooLarge` if the header cannot be settled within `maxBytes` bytes or the limit is negative. Raises `IOError` naming `path` for file errors.
+
+Raises: IOError.
+
 ## nimJPEGio/markers
 
 ### `readJpegTables`
@@ -447,7 +457,7 @@ Raises nothing.
 proc decodeJpeg(data: string; opts = JpegOptions()): JpegPicture
 ```
 
-Decodes the bytes held in a string, such as the result of `readFile`. The string is not copied. It is the file's contents, not its path: use `readJpeg` for a path. The rows are packed from the top as in the byte overload. The ICC profile is collected as in the byte overload. For `joCmyk`, `picture.inverted` records the ink convention as in the byte overload.
+Decodes the bytes held in a string, such as the result of `readFile`. The string holds the file's bytes and is not copied. To decode by path, use `readJpeg`. The rows are packed from the top as in the byte overload. The ICC profile is collected as in the byte overload. For `joCmyk`, `picture.inverted` records the ink convention as in the byte overload.
 
 Raises nothing.
 
@@ -457,7 +467,7 @@ Raises nothing.
 proc peekJpeg(data: string; opts = JpegOptions()): JpegResult
 ```
 
-Peeks at the bytes held in a string, not at a path; see the `openArray[byte]` overload.
+Peeks at the file bytes held in a string, as the `openArray[byte]` overload does. To peek by path, use `peekJpegFile`.
 
 Raises nothing.
 

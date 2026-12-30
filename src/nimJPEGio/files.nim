@@ -1,7 +1,7 @@
 ## Reads JPEG input bytes in bounded chunks.
 
 import std/syncio
-import ./[picture, types]
+import ./[decoder, picture, types]
 
 proc readJpegBytes*(
     path: string, maxBytes: int, data: var seq[byte]
@@ -51,3 +51,39 @@ proc readJpeg*(
     result = decodeJpeg(data, opts)
   else:
     result = JpegPicture(status: status, output: opts.output)
+
+proc readJpegHeaders(
+    path: string, opts: JpegOptions, maxBytes: int, data: var seq[byte]
+): JpegResult {.raises: [IOError].} =
+  ## Leaves the prefix used for the peek in an initially empty buffer.
+  result.status = jsTooLarge
+  if maxBytes >= 0:
+    let file = open(path, bufSize = 0)
+    try:
+      var size = min(64 * 1024, maxBytes)
+      while size > 0:
+        let offset = data.len
+        data.setLen(offset + size)
+        let count = readBytes(file, data, offset, size)
+        data.setLen(offset + count)
+        var needsMore: bool
+        let header = peekJpegPrefix(data, opts, needsMore)
+        if count < size or not needsMore:
+          return header
+        size = min(data.len, maxBytes - data.len)
+    except IOError as e:
+      raise newException(IOError, "Cannot read " & path & ": " & e.msg, e)
+    finally:
+      close(file)
+
+proc peekJpegFile*(
+    path: string, opts = JpegOptions(), maxBytes = 1 shl 28
+): JpegResult {.raises: [IOError].} =
+  ## Reads a file's header without decoding pixels. Reads up to 64 KiB first,
+  ## then doubles the prefix until the first scan header, end of image, EOF or
+  ## a final refusal. Gives the same header and status as `peekJpeg` on the file's bytes,
+  ## with `jfUnknown` possible for other formats when `maxBytes` is below 64.
+  ## Returns `jsTooLarge` if the header cannot be settled within `maxBytes` bytes
+  ## or the limit is negative. Raises `IOError` naming `path` for file errors.
+  var data: seq[byte] = @[]
+  result = readJpegHeaders(path, opts, maxBytes, data)

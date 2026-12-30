@@ -32,6 +32,8 @@
 
 - `encodeJpegWithin` and `writeJpegWithin` write within a byte limit at or above
   a quality floor and report the quality used.
+- `peekJpegFile` reads a JPEG's size and metadata by path, with a limit on bytes
+  read, without decoding pixels.
 - Opt in to compositing RGBA and BGRA over a background when writing. Set
   `alpha: jaStraight` or `alpha: jaPremultiplied`. The background defaults to
   white, and the default `jaDiscard` preserves existing output.
