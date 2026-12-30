@@ -32,9 +32,11 @@ if not status.ok: quit describe(status)
 echo "Wrote upright.jpg"
 ```
 
-The new file keeps the photo's colour profile. A grey or CMYK photo read as
-RGB, the default, loses it. Other metadata, such as the date, is not carried
-over: [copy it](docs/guide/metadata.md) if you need it.
+The new file keeps the photo's colour profile, which tells viewers how to read
+the colours; nimJPEGio does not apply it. A grey or CMYK photo read as RGB, the
+default, is written without it. To keep it, read with `JpegOptions(output: joGrey)`
+or `joCmyk`. Other metadata, such as the date, is not carried over:
+[copy it](docs/guide/metadata.md) if you need it.
 
 A problem with the file (missing, no rights, disk full) raises `IOError`. A problem with the JPEG is a [status](docs/limits.md#what-a-status-means), `picture.status`, and `describe` puts it into words.
 A damaged photo still gives what could be decoded, so check `ok` before you use it.
