@@ -66,7 +66,8 @@ handle at once.
 
 Passing these checks says nothing about what the picture shows. The sender's
 colour profile can hold any text. The files keep it when its colour model matches
-the output. A grey or CMYK photo is written in colour without its profile.
+the output. A grey or CMYK photo is written in colour. A grey or CMYK profile
+is left out. An RGB profile stays, even for a grey photo.
 To leave the profile out, declare `picture` and `small` with `var` and set
 `picture.profile = @[]` and `small.profile = @[]` before `upright`, which copies
 the profile. Colours of a photo in a wide gamut then look different.
