@@ -141,25 +141,29 @@ proc peekJpeg*(data: openArray[byte], opts: JpegOptions = JpegOptions()): JpegRe
   ## `inverted` follow from the markers read, so on a cut stream they may differ
   ## from a decode of the whole file. An accepted progressive frame sets
   ## `info.progressive`. An unsupported first frame gives its own status.
+  ## A JPEG-LS frame returns `jsNotJpeg`.
   ## Checks the frame, limits, output, colour model and stride of `opts` as
   ## `decodeJpeg` into a buffer does, including the plane, source-block and
   ## progressive memory limits.
   ## A frame refused for its size still reports its claimed width, height and
-  ## component count.
+  ## component count. `info.format` is set even without a frame.
   var d = JpegDecoder(opts: opts, peeking: true)
-  if not hasSoi(data):
+  d.info.format = identifyFormat(data)
+  if d.info.format != jfJpeg:
     result.status = jsNotJpeg
   else:
     d.pos = 2
     let s = walk(d, data)
-    result.info = d.info
-    if d.hasFrame:
+    if s == jsNotJpeg:
+      result.status = s
+    elif d.hasFrame:
       result.status = checkOutput(d)
       result.mcusTotal = d.mcusX * d.mcusY
     elif s == jsOk:
       result.status = jsNoFrame
     else:
       result.status = s
+  result.info = d.info
 
 proc holdMcuRows(d: var JpegDecoder, band: RowBand) =
   ## Says which MCU rows the planes and states hold, for the picture and each component.
@@ -244,7 +248,8 @@ proc admitPicture*(
   ## Resets the decoder and reads the headers. Returns `jsOk` at the first scan, only if
   ## the frame and the output fit their limits. The size of a buffer is not looked at.
   reset(d, tables, opts)
-  if hasSoi(data):
+  d.info.format = identifyFormat(data)
+  if d.info.format == jfJpeg:
     d.pos = 2
     result = walk(d, data)
     if result == jsOk:
@@ -466,8 +471,8 @@ proc decodeJpeg*(
   ## gave it, but later scans that refine it can give it wrong detail.
   ## `result.written` is 0 when no picture was started.
   ##
-  ## The result's `info` is valid from the frame header on. It reports
-  ## marker information at the first scan header, including density and EXIF
+  ## The result's `info.format` is set even without a frame. `info` reports
+  ## picture metadata at the first scan header, including density and EXIF
   ## orientation. The decoder writes the pixels in the stored orientation.
   ## Apply `orientPixels` to turn them for display. It needs tightly packed rows from
   ## the top, so not a buffer read with `stride` or `bottomUp`.

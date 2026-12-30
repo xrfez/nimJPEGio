@@ -50,8 +50,9 @@ proc readIccProfile*(
   ## takes precedence over later framing errors, even after a complete set.
   ## An end-of-image marker closes the headers, like a first scan header.
   ## Framing errors matter only while chunks are incomplete or absent.
+  ## A JPEG-LS frame is refused even after a complete set of chunks.
   ##
-  ## - `jsNotJpeg`: no start-of-image marker.
+  ## - `jsNotJpeg`: no start-of-image marker or a JPEG-LS frame.
   ## - `jsAbsent`: the headers hold no profile.
   ## - `jsBadMetadata`: a chunk is missing, repeated, too short for its number and
   ##   count, numbered 0 or above the count, or disagrees about the count; or all
@@ -77,8 +78,10 @@ proc readIccProfile*(
           break
     if result == jsOk:
       let complete = chunks.count > 0 and chunks.found == chunks.count
-      if not complete and not scanSeen:
-        result = earlyEnd(data, pos)
+      if not scanSeen:
+        let ending = earlyEnd(data, pos)
+        if not complete or ending == jsNotJpeg:
+          result = ending
       if result == jsOk:
         if chunks.count == 0:
           result = jsAbsent
@@ -106,8 +109,8 @@ proc copySegments*(
   ## invalid in the new file.
   ##
   ## Selecting `jkJfif` or `jkAdobe` returns `jsBadMetadata` first because the
-  ## encoder writes its own. Then a missing SOI returns `jsNotJpeg`, and cut
-  ## or damaged headers return `jsTruncated` or `jsBadMarker`. Once the headers
+  ## encoder writes its own. A missing SOI or JPEG-LS frame returns `jsNotJpeg`.
+  ## Cut or damaged headers return `jsTruncated` or `jsBadMarker`. Once the headers
   ## are whole, `jsTooLarge` takes precedence over `jsOk` if the selected bytes
   ## exceed `maxBytes` or the destination's representable length. A negative
   ## limit refuses even an empty selection. Otherwise an empty selection

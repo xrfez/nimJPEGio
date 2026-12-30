@@ -25,7 +25,7 @@ import nimJPEGio
 var opts = uploadLimits
 opts.scale = jscEighth
 let picture = readJpeg("picture.jpg", opts, maxBytes = 16 * 1024 * 1024)
-if not picture.ok: quit describe(picture.status)
+if not picture.ok: quit describe(picture)
 let turned = upright(picture)
 let status = writeJpeg("thumbnail.jpg", turned, JpegEncodeOptions(quality: 85))
 if not status.ok: quit describe(status)

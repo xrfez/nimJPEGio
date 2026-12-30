@@ -13,11 +13,18 @@
 ## Letting later scans update Adobe, JFIF or the reported restart interval
 ## made decode disagree with peek. Ignoring a later DRI during decoding
 ## accepted a scan that lacked the restart markers it required.
+## Seen to fail with format detection disconnected, the signature length and
+## byte checks removed, or the SOI, empty, RIFF, WEBP, ftyp, brand, whitespace,
+## BOM, markup or 20-byte checks disabled. Ignoring SOF55, dropping its format,
+## or bypassing the peek and decode dispatch broke the refusal checks. Treating
+## SOF55 like an ordinary post-frame error hid it from peek. Changing when ICC
+## reading checks the header ending broke the scan, cut header or JPEG-LS case.
+## Adding format text to every status failed the message check.
 ## Run it also with `-d:jpegChecked`, which turns the compiler's overflow and bounds
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
 ## and `-d:release`: `nim c -r [-d:jpegChecked|-d:release|-d:danger] tests/tjpegreadrefusals.nim`.
 
-import std/strutils
+import std/[os, strutils, tempfiles]
 import nimJPEGio
 import utils/jpegread
 
@@ -306,6 +313,149 @@ proc tableRefusals(base: seq[byte]) =
   doAssert status(dht) in {jsBadTable}
   doAssert describe(jsBadTable).len > 0
 
+proc checkRefusedFormat(data, path: string, format: JpegFormat, suffix: string) =
+  let message = "not a JPEG stream" & suffix
+  template bytes(): untyped =
+    data.toOpenArrayByte(0, data.high)
+
+  template check(outcome: JpegResult, label: string) =
+    let r = outcome
+    doAssert r.status == jsNotJpeg, label & " status: " & $r.status
+    doAssert r.info.format == format, label & " format: " & $r.info.format
+    doAssert describe(r) == message, label & " message: " & describe(r)
+
+  check(peekJpeg(data), "peek")
+  var dst = [0'u8]
+  check(decodeJpeg(bytes, dst), "decode")
+  var rows: JpegRows
+  check(startRows(rows, bytes), "startRows")
+  doAssert nextRows(rows, bytes, dst).status == jsRowState, "refused rows stay closed"
+  writeFile(path, data)
+  for (picture, label) in [(decodeJpeg(data), "picture"), (readJpeg(path), "file")]:
+    doAssert picture.status == jsNotJpeg, label & " status: " & $picture.status
+    doAssert picture.info.format == format, label & " format: " & $picture.info.format
+    doAssert describe(picture) == message, label & " message: " & describe(picture)
+    doAssert describe(upright(picture)) == message, label & " upright message"
+  var tables: JpegTables
+  var output = @[1'u8]
+  doAssert readJpegTables(bytes, tables) == jsNotJpeg, "tables refusal: " & $format
+  doAssert stripMetadata(bytes, output) == jsNotJpeg, "strip refusal: " & $format
+  doAssert replaceMetadata(bytes, output, []) == jsNotJpeg,
+    "replace refusal: " & $format
+  doAssert readIccProfile(bytes, output) == jsNotJpeg, "ICC refusal: " & $format
+  doAssert copySegments(bytes, output) == jsNotJpeg, "segments refusal: " & $format
+  doAssert output == @[1'u8], "refusal changed destination"
+  doAssert stripMetadata(path, path) == jsNotJpeg, "strip file refusal: " & $format
+  doAssert replaceMetadata(path, path, []) == jsNotJpeg,
+    "replace file refusal: " & $format
+  doAssert readFile(path) == data, "refusal changed source file"
+
+proc formatRefusals(base: seq[byte]) =
+  const
+    Ftyp = "\0\0\0\x14ftyp"
+    Sof55 = "\xFF\xD8\xFF\xF7\0\x0B\x08\0\x01\0\x01\x01\x01\x11\0"
+    Cases = [
+      ("\x89PNG\r\n\x1A\n", jfPng, "PNG"),
+      ("GIF87a", jfGif, "GIF"),
+      ("GIF89a", jfGif, "GIF"),
+      ("RIFF\x10\0\0\0WEBP", jfWebp, "WebP"),
+      (Ftyp & "heic", jfHeic, "HEIC"),
+      (Ftyp & "heix", jfHeic, "HEIC"),
+      (Ftyp & "hevc", jfHeic, "HEIC"),
+      (Ftyp & "hevx", jfHeic, "HEIC"),
+      (Ftyp & "heim", jfHeic, "HEIC"),
+      (Ftyp & "heis", jfHeic, "HEIC"),
+      (Ftyp & "mif1", jfHeic, "HEIC"),
+      (Ftyp & "mif1avif", jfHeic, "HEIC"),
+      (Ftyp & "msf1\0\0\0\0heic", jfHeic, "HEIC"),
+      (Ftyp & "avif", jfAvif, "AVIF"),
+      (Ftyp & "avis", jfAvif, "AVIF"),
+      (Ftyp & "mif1\0\0\0\0avif", jfAvif, "AVIF"),
+      (Ftyp & "msf1\0\0\0\0avis", jfAvif, "AVIF"),
+      ("\xFF\x0A", jfJpegXl, "JPEG XL"),
+      ("\0\0\0\x0CJXL \r\n\x87\n", jfJpegXl, "JPEG XL"),
+      ("\xFF\x4F\xFF\x51", jfJpeg2000, "JPEG 2000"),
+      ("\0\0\0\x0CjP  \r\n\x87\n", jfJpeg2000, "JPEG 2000"),
+      ("II\x2A\0", jfTiff, "TIFF"),
+      ("MM\0\x2A", jfTiff, "TIFF"),
+      ("II\x2B\0", jfTiff, "TIFF"),
+      ("MM\0\x2B", jfTiff, "TIFF"),
+      ("\t\r\n\xEF\xBB\xBF <", jfHtml, "HTML or XML"),
+      ("                   <", jfHtml, "HTML or XML"),
+      ("<", jfHtml, "HTML or XML"),
+      (Sof55, jfJpegLs, "JPEG-LS"),
+    ]
+  let dir = createTempDir("jpegformats", "")
+  let path = dir / "picture.jpg"
+  defer:
+    removeDir(dir)
+  for (data, format, name) in Cases:
+    checkRefusedFormat(data, path, format, ": this is " & name)
+    for n in 0 ..< data.len:
+      let expected =
+        if n == 0:
+          jfEmpty
+        elif format == jfJpegLs and n >= 2:
+          jfJpeg
+        elif n >= 12 and data[8 ..< 12] in ["mif1", "msf1"]:
+          jfHeic
+        else:
+          jfUnknown
+      let prefix = data[0 ..< n]
+      doAssert peekJpeg(prefix).info.format == expected,
+        name & " prefix of " & $n & " bytes"
+  checkRefusedFormat("", path, jfEmpty, ": the data is empty")
+  for data in [
+    "noise",
+    Ftyp & "isom",
+    "\0\0\0\x14freeavif",
+    "RIFF\0\0\0\0WAVE",
+    "JUNK\0\0\0\0WEBP",
+    repeat(' ', 20) & "<",
+  ]:
+    checkRefusedFormat(data, path, jfUnknown, "")
+  doAssert describe(jsNotJpeg) == "not a JPEG stream", "status-only message"
+  let limited = JpegResult(status: jsTooLarge, info: JpegInfo(format: jfPng))
+  doAssert describe(limited) == describe(jsTooLarge), "message for another status"
+  doAssert readJpeg(path, maxBytes = 1).info.format == jfUnknown,
+    "oversized file format"
+  doAssert JpegInfo().format == jfUnknown, "default format"
+
+  # A complete ICC segment before SOF55 still belongs to a refused stream.
+  let withIcc = Sof55[0 ..< 2] & "\xFF\xE2\0\x11ICC_PROFILE\0\x01\x01X" & Sof55[2 ..^ 1]
+  checkRefusedFormat(withIcc, path, jfJpegLs, ": this is JPEG-LS")
+  let sof = sofAt(base)
+  let sofEnd = sof + 2 + be16(base, sof + 2)
+  var mixed = base[0 ..< sofEnd]
+  mixed.add Sof55.toOpenArrayByte(2, Sof55.high)
+  doAssert peekJpeg(mixed).status == jsNotJpeg, "peek ignored SOF55 after a JPEG frame"
+
+proc jpegFormat(base: seq[byte]) =
+  doAssert peekJpeg(base).info.format == jfJpeg, "JPEG peek format"
+  let
+    lossless = patched(base, sofAt(base) + 1, 0xC3)
+    r = peekJpeg(lossless)
+  doAssert r.status == jsLossless and r.info.format == jfJpeg, "lossless JPEG format"
+  doAssert describe(r) == describe(jsLossless), "lossless JPEG message"
+  var dst: array[1, byte]
+  let refused = decodeJpeg(base, dst)
+  doAssert refused.status == jsBufferSize and refused.info.format == jfJpeg,
+    "JPEG format with short output"
+  var rows: JpegRows
+  doAssert startRows(rows, base).info.format == jfJpeg, "JPEG format at startRows"
+  let rowRefusal = nextRows(rows, base, dst)
+  doAssert rowRefusal.status == jsBufferSize and rowRefusal.info.format == jfJpeg,
+    "JPEG format at nextRows with short output"
+  var row = newSeq[byte](peekJpeg(base).info.width * 3)
+  let decoded = nextRows(rows, base, row)
+  doAssert decoded.written == row.len and decoded.info.format == jfJpeg,
+    "JPEG row format"
+  let sos = sosAt(base)
+  doAssert readIccProfile(base.toOpenArray(0, sos + 1 + be16(base, sos + 2)), row) ==
+    jsAbsent, "a complete scan header closes the ICC search"
+  doAssert readIccProfile(base.toOpenArray(0, sos - 1), row) == jsTruncated,
+    "ICC reports a cut header before a scan"
+
 proc main*() =
   ## Checks JPEG header and decode refusals, including their reported status.
   # ---------------------------------------------------------------- refusals
@@ -323,6 +473,8 @@ proc main*() =
     scanRefusals(base)
     outputRefusals(base)
     tableRefusals(base)
+    formatRefusals(base)
+    jpegFormat(base)
 
   caps()
 

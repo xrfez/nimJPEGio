@@ -11,7 +11,7 @@ tile. It prints `no problem`.
 import nimJPEGio
 
 let picture = readJpeg("picture.jpg")
-if not picture.ok: quit describe(picture.status)
+if not picture.ok: quit describe(picture)
 let opts = JpegEncodeOptions(quality: 85, sharedTables: true, huffman: jhStandard)
 
 var tableBytes: seq[byte]
@@ -29,8 +29,8 @@ if not status.ok: quit describe(status)
 var pixels = newSeq[byte](picture.pixels.len)
 var decoder: JpegDecoder
 let decoded = decodeJpeg(decoder, tile, tables, pixels)
-if not decoded.status.ok: quit describe(decoded.status)
-echo describe(decoded.status)
+if not decoded.status.ok: quit describe(decoded)
+echo describe(decoded)
 ```
 
 Reuse the encoder for the next tile and read the shared tables only once.

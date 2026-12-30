@@ -38,7 +38,7 @@ type
       ## some of the scan data is invalid; `JpegResult.mcus` MCUs are good, and the
       ## others are guesses or filled
     jsTruncated ## the stream ends too soon, for example inside a scan or segment
-    jsNotJpeg ## the data does not start with an SOI marker
+    jsNotJpeg ## the data does not start with an SOI marker or is JPEG-LS
     jsBadMarker ## a marker, a segment length or an order of segments is invalid
     jsBadFrame ## the frame header is invalid (a zero width, duplicate ids, ...)
     jsBadTable
@@ -210,6 +210,22 @@ type
       ## complete unit entry decides the unit, even when wrong: ResolutionUnit
       ## as LONG leaves `juNone`.
 
+  JpegFormat* = enum
+    ## Format identified from the input. `$` gives its name for a message.
+    jfUnknown = "unknown"
+    jfJpeg = "JPEG"
+    jfJpegLs = "JPEG-LS"
+    jfJpeg2000 = "JPEG 2000"
+    jfJpegXl = "JPEG XL"
+    jfPng = "PNG"
+    jfGif = "GIF"
+    jfWebp = "WebP"
+    jfHeic = "HEIC"
+    jfAvif = "AVIF"
+    jfTiff = "TIFF"
+    jfHtml = "HTML or XML"
+    jfEmpty = "empty"
+
   JpegInfo* = object
     ## What the headers say about the picture. Damage within metadata payloads
     ## leaves decode status and pixels unchanged when segment lengths are valid
@@ -253,10 +269,12 @@ type
       ## and 5..8 swap width and height (and the density axes).
     icc*: bool ## An ICC segment was seen before the first scan.
     xmp*: bool ## A standard or extended XMP segment was seen before the first scan.
+    format*: JpegFormat
+      ## Set even without a frame. `jfUnknown` means no recognized format or no inspection.
 
   JpegResult* = object ## The outcome of a peek or a decode.
     status*: JpegStatus ## the first fault, or no problem; `describe` words it
-    info*: JpegInfo ## valid once the frame header has been read
+    info*: JpegInfo ## includes the format even before a frame header is read
     written*: int
       ## bytes of the picture that this call put in the buffer (0: the buffer was not
       ## touched). The bytes that `JpegOptions.stride` leaves between the rows are not in it
@@ -343,6 +361,25 @@ func describe*(s: JpegStatus): string =
   of jsBadMetadata: "the pieces of the metadata are missing, repeated or not valid"
   of jsRowState: "the call for rows does not fit the picture that was started"
   of jsBadQuality: "quality 0 is refused: options that were never set have it"
+
+func describe(status: JpegStatus, format: JpegFormat): string =
+  result = describe(status)
+  if status == jsNotJpeg:
+    case format
+    of jfUnknown, jfJpeg:
+      discard
+    of jfEmpty:
+      result.add ": the data is empty"
+    else:
+      result.add ": this is " & $format
+
+func describe*(picture: JpegPicture): string =
+  ## Describes the status and names a recognized format when it is refused as non-JPEG.
+  describe(picture.status, picture.info.format)
+
+func describe*(r: JpegResult): string =
+  ## Describes the status and names a recognized format when it is refused as non-JPEG.
+  describe(r.status, r.info.format)
 
 func ok*(r: JpegResult): bool {.inline.} =
   ## True for `jsOk`, including a successful header peek or an incomplete progressive script.

@@ -229,6 +229,8 @@ proc walk*(d: var JpegDecoder, data: openArray[byte]): JpegStatus =
   while true:
     result = nextSegment(data, d.pos, span)
     if result != jsOk:
+      if result == jsNotJpeg:
+        d.info.format = jfJpegLs
       break
     case span.marker
     of -1, 0xD9:
@@ -246,8 +248,9 @@ proc readJpegTables*(data: openArray[byte], tables: var JpegTables): JpegStatus 
   ## Reads a tables-only stream (SOI, DQT and DHT segments, EOI; as in a TIFF's
   ## JPEGTables tag or a PDF's shared tables) into `tables`, which keeps what it
   ## held before except the tables the stream defines again. APPn, COM and DRI
-  ## segments are skipped; a frame or scan header is `jsBadMarker`. After a
-  ## failure `tables` is unspecified and should be discarded.
+  ## segments are skipped. A JPEG-LS frame returns `jsNotJpeg`. Other frame or
+  ## scan headers return `jsBadMarker`. After a failure `tables` is unspecified
+  ## and should be discarded.
   if not hasSoi(data):
     return jsNotJpeg
   var pos = 2

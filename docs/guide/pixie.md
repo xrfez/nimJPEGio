@@ -15,7 +15,7 @@ import nimJPEGio
 import pixie
 
 let picture = nimJPEGio.readJpeg("picture.jpg", JpegOptions(output: joRgba))
-if not picture.ok: quit describe(picture.status)
+if not picture.ok: quit describe(picture)
 let turned = upright(picture)
 let image = newImage(turned.width, turned.height)
 for i in 0..<image.data.len:

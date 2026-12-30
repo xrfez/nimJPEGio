@@ -70,7 +70,7 @@ the display orientation in a minimal EXIF block.
 import nimJPEGio
 
 let header = peekJpeg(readFile("camera.jpg"))
-if not header.ok: quit describe(header.status)
+if not header.ok: quit describe(header)
 let profile = readFile("profile.icc")
 var segments: seq[byte]
 var status = setOrientation(segments, max(1, header.info.orientation))
@@ -186,7 +186,7 @@ The 24 by 16 camera example gives this output.
 import nimJPEGio
 
 let picture = readJpeg("camera.jpg")
-if not picture.ok: quit describe(picture.status)
+if not picture.ok: quit describe(picture)
 let turned = upright(picture)
 let resolution = pixelsPerInch(picture.info)
 echo resolution.x, " x ", resolution.y, " ppi"
@@ -224,7 +224,7 @@ profile takes precedence over the source profile when writing `with-profile.jpg`
 import nimJPEGio
 
 let picture = readJpeg("picture.jpg")
-if not picture.ok: quit describe(picture.status)
+if not picture.ok: quit describe(picture)
 let profile = readFile("profile.icc")
 var opts = JpegEncodeOptions(quality: 85, progressive: true,
   density: JpegDensity(x: 300, y: 300, unit: juInch))
