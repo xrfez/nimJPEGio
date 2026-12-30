@@ -246,9 +246,10 @@ proc readJpegTables*(data: openArray[byte], tables: var JpegTables): JpegStatus 
   ## Reads a tables-only stream (SOI, DQT and DHT segments, EOI; as in a TIFF's
   ## JPEGTables tag or a PDF's shared tables) into `tables`, which keeps what it
   ## held before except the tables the stream defines again. APPn, COM and DRI
-  ## segments are skipped; a frame or scan header is `jsBadMarker`. After a
-  ## failure `tables` is unspecified and should be discarded.
-  if not hasSoi(data):
+  ## segments are skipped. A JPEG-LS stream returns `jsNotJpeg`. Other frame or
+  ## scan headers return `jsBadMarker`. After a failure `tables` is unspecified
+  ## and should be discarded.
+  if identifyFormat(data) != jfJpeg:
     return jsNotJpeg
   var pos = 2
   var span: SegmentSpan

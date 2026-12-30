@@ -51,7 +51,7 @@ Raises nothing.
 proc peekJpeg(data: openArray[byte]; opts: JpegOptions = JpegOptions()): JpegResult
 ```
 
-Reads through the first scan header without decoding samples. Once the frame and output options are accepted, the result is `jsOk` with the first frame and the marker information read so far, even if the stream is cut or a later segment is invalid or unsupported. The result includes density, orientation, ICC and XMP presence, and the restart interval. `colour` and `inverted` follow from the markers read, so on a cut stream they may differ from a decode of the whole file. An accepted progressive frame sets `info.progressive`. An unsupported first frame gives its own status. Checks the frame, limits, output, colour model and stride of `opts` as `decodeJpeg` into a buffer does, including the plane, source-block and progressive memory limits. A frame refused for its size still reports its claimed width, height and component count.
+Reads through the first scan header without decoding samples. Once the frame and output options are accepted, the result is `jsOk` with the first frame and the marker information read so far, even if the stream is cut or a later segment is invalid or unsupported. The result includes density, orientation, ICC and XMP presence, and the restart interval. `colour` and `inverted` follow from the markers read, so on a cut stream they may differ from a decode of the whole file. An accepted progressive frame sets `info.progressive`. An unsupported first frame gives its own status. A JPEG-LS stream returns `jsNotJpeg`. Checks the frame, limits, output, colour model and stride of `opts` as `decodeJpeg` into a buffer does, including the plane, source-block and progressive memory limits. A frame refused for its size still reports its claimed width, height and component count. `info.format` is set even without a frame.
 
 Raises nothing.
 
@@ -70,7 +70,7 @@ A sequential scan goes on after a bad code, as libjpeg does. The MCUs from there
 
 With `opts.fillGuesses` a guess is filled like a missing MCU, so in RGBA and BGRA an alpha other than 255 in `opts.fillAlpha` tells the good MCUs from the rest. Without it nothing in the result tells the good MCUs from the guesses: there is only the count, and both have alpha 255. Samples of either can equal the fill. Good means decoded without a fault. Damage that still makes valid codes gives wrong samples, and a damaged or missing restart marker can put good data in the wrong place: both count as good. Data left over at the end of a scan or a restart interval is not reported. In a sequential picture the components of a good MCU at full size are exact. So is its chroma, except samples whose upsampling filter reaches another MCU: they take in the samples of a guess, and repeat the edge beside a missing one. In a progressive stream an MCU is good once its DC is decoded, so it can be coarse. A block that the damage or a cut falls inside keeps what earlier scans gave it, but later scans that refine it can give it wrong detail. `result.written` is 0 when no picture was started.
 
-The result's `info` is valid from the frame header on. It reports marker information at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. It needs tightly packed rows from the top, so not a buffer read with `stride` or `bottomUp`. `data` and `dst` may overlap. The result is the same, but the decode then needs working memory for the whole picture. That they share memory is seen by its address alone: do not pass two mappings of the same pages of a file. Otherwise a sequential picture whose first scan holds every component needs working memory for one or two rows of MCUs only. For a picture whose pixels do not fit in memory, use `startRows` and `nextRows`. `dec` retains its workspace between calls and allocates when a decode needs more capacity, for example for a wider picture, for one of several scans or for progressive coefficients, even when the picture size is unchanged.
+The result's `info.format` is set even without a frame. `info` reports picture metadata at the first scan header, including density and EXIF orientation. The decoder writes the pixels in the stored orientation. Apply `orientPixels` to turn them for display. It needs tightly packed rows from the top, so not a buffer read with `stride` or `bottomUp`. `data` and `dst` may overlap. The result is the same, but the decode then needs working memory for the whole picture. That they share memory is seen by its address alone: do not pass two mappings of the same pages of a file. Otherwise a sequential picture whose first scan holds every component needs working memory for one or two rows of MCUs only. For a picture whose pixels do not fit in memory, use `startRows` and `nextRows`. `dec` retains its workspace between calls and allocates when a decode needs more capacity, for example for a wider picture, for one of several scans or for progressive coefficients, even when the picture size is unchanged.
 
 Raises nothing.
 
@@ -312,7 +312,7 @@ Raises: IOError.
 proc readJpegTables(data: openArray[byte]; tables: var JpegTables): JpegStatus
 ```
 
-Reads a tables-only stream (SOI, DQT and DHT segments, EOI; as in a TIFF's JPEGTables tag or a PDF's shared tables) into `tables`, which keeps what it held before except the tables the stream defines again. APPn, COM and DRI segments are skipped; a frame or scan header is `jsBadMarker`. After a failure `tables` is unspecified and should be discarded.
+Reads a tables-only stream (SOI, DQT and DHT segments, EOI; as in a TIFF's JPEGTables tag or a PDF's shared tables) into `tables`, which keeps what it held before except the tables the stream defines again. APPn, COM and DRI segments are skipped. A JPEG-LS stream returns `jsNotJpeg`. Other frame or scan headers return `jsBadMarker`. After a failure `tables` is unspecified and should be discarded.
 
 Raises nothing.
 
@@ -350,7 +350,7 @@ Appends a JPEG with replaced metadata to `dst`; `data` and `segments` are only r
 
 Discards everything after the first end-of-image marker (EOI). A stream ending cleanly in a scan can omit EOI. Unmarked bytes stay in the copy while the stream is still in a scan. To ensure the trailer is gone, reject images without EOI or decode the pixels and write a new JPEG.
 
-Checks framing only. Tables, selectors, scan scripts and entropy may still fail to decode. Returns `jsBadMetadata` for invalid replacement segments or short identified JFIF or Adobe headers, and `jsTooLarge` if the appended result cannot fit in `dst`. Either input may be a view of `dst`. A failure leaves `dst` unchanged.
+Checks framing only. Tables, selectors, scan scripts and entropy may still fail to decode. A missing SOI or a JPEG-LS stream returns `jsNotJpeg`. Returns `jsBadMetadata` for invalid replacement segments or short identified JFIF or Adobe headers, and `jsTooLarge` if the appended result cannot fit in `dst`. Either input may be a view of `dst`. A failure leaves `dst` unchanged.
 
 Raises nothing.
 
@@ -375,9 +375,9 @@ proc readIccProfile(data: openArray[byte]; dst: var seq[byte];
 
 Appends the ICC profile of a JPEG stream to `dst`, its chunks joined in the order of their numbers. Only the headers up to the first scan header are read, and the profile's content is not checked. On any status but `jsOk`, `dst` is unchanged. `data` must not be a view of `dst`.
 
-Header validation precedes the size check. A malformed or repeated chunk takes precedence over later framing errors, even after a complete set. An end-of-image marker closes the headers, like a first scan header. Framing errors matter only while chunks are incomplete or absent.
+Header validation precedes the size check. A malformed or repeated chunk takes precedence over later framing errors, even after a complete set. An end-of-image marker closes the headers, like a first scan header. Framing errors matter only while chunks are incomplete or absent. A JPEG-LS stream is refused even after a complete set of chunks.
 
-- `jsNotJpeg`: no start-of-image marker.
+- `jsNotJpeg`: no start-of-image marker, or a JPEG-LS stream.
 
 - `jsAbsent`: the headers hold no profile.
 
@@ -399,7 +399,7 @@ proc copySegments(data: openArray[byte]; segments: var seq[byte];
 
 Appends the selected metadata segments byte for byte in file order, from SOI up to the first scan header or EOI. Selection is limited to APPn (0xE0..0xEF) and COM, including when `jkOther` is selected. MPF and C2PA (`jkOther`) hold offsets into or a hash of the original file, which become invalid in the new file.
 
-Selecting `jkJfif` or `jkAdobe` returns `jsBadMetadata` first because the encoder writes its own. Then a missing SOI returns `jsNotJpeg`, and cut or damaged headers return `jsTruncated` or `jsBadMarker`. Once the headers are whole, `jsTooLarge` takes precedence over `jsOk` if the selected bytes exceed `maxBytes` or the destination's representable length. A negative limit refuses even an empty selection. Otherwise an empty selection returns `jsOk` and appends zero bytes. The byte count includes framing.
+Selecting `jkJfif` or `jkAdobe` returns `jsBadMetadata` first because the encoder writes its own. A missing SOI or a JPEG-LS stream returns `jsNotJpeg`. Cut or damaged headers return `jsTruncated` or `jsBadMarker`. Once the headers are whole, `jsTooLarge` takes precedence over `jsOk` if the selected bytes exceed `maxBytes` or the destination's representable length. A negative limit refuses even an empty selection. Otherwise an empty selection returns `jsOk` and appends zero bytes. The byte count includes framing.
 
 On any failure, `segments` is unchanged. `data` must not be a view of `segments`.
 
@@ -614,7 +614,7 @@ JpegStatus = enum
   jsDamaged, ## some of the scan data is invalid; `JpegResult.mcus` MCUs are good, and the
               ## others are guesses or filled
   jsTruncated,              ## the stream ends too soon, for example inside a scan or segment
-  jsNotJpeg,                ## the data does not start with an SOI marker
+  jsNotJpeg,                ## the data does not start with an SOI marker or is JPEG-LS
   jsBadMarker,              ## a marker, a segment length or an order of segments is invalid
   jsBadFrame,               ## the frame header is invalid (a zero width, duplicate ids, ...)
   jsBadTable,               ## a table is invalid or has 16-bit quantisation precision in a baseline encode
@@ -824,6 +824,18 @@ JpegExifState = enum
 
 State of the first EXIF header before the first scan.
 
+### `JpegFormat`
+
+```nim fragment
+JpegFormat = enum
+  jfUnknown = "unknown", jfJpeg = "JPEG", jfJpegLs = "JPEG-LS",
+  jfJpeg2000 = "JPEG 2000", jfJpegXl = "JPEG XL", jfPng = "PNG", jfGif = "GIF",
+  jfWebp = "WebP", jfHeic = "HEIC", jfAvif = "AVIF", jfTiff = "TIFF",
+  jfHtml = "HTML or XML", jfEmpty = "empty"
+```
+
+Format identified from the input. `$` gives its name for a message.
+
 ### `JpegInfo`
 
 ```nim fragment
@@ -858,6 +870,7 @@ JpegInfo = object
                     ## and 5..8 swap width and height (and the density axes).
   icc*: bool                 ## An ICC segment was seen before the first scan.
   xmp*: bool                 ## A standard or extended XMP segment was seen before the first scan.
+  format*: JpegFormat        ## Set even without a frame. `jfUnknown` means no recognized format or no inspection.
 ```
 
 What the headers say about the picture. Damage within metadata payloads leaves decode status and pixels unchanged when segment lengths are valid and the JFIF and Adobe markers that guide colour interpretation are intact.
@@ -867,7 +880,7 @@ What the headers say about the picture. Damage within metadata payloads leaves d
 ```nim fragment
 JpegResult = object
   status*: JpegStatus        ## the first fault, or no problem; `describe` words it
-  info*: JpegInfo            ## valid once the frame header has been read
+  info*: JpegInfo            ## includes the format even before a frame header is read
   written*: int ## bytes of the picture that this call put in the buffer (0: the buffer was not
                 ## touched). The bytes that `JpegOptions.stride` leaves between the rows are not in it
   mcus*: int ## MCUs decoded without a fault, wherever they are in the picture. Those shown
@@ -934,6 +947,26 @@ func describe(s: JpegStatus): string
 ```
 
 A short phrase for a status, for a caller's message.
+
+Raises nothing.
+
+### `describe`
+
+```nim fragment
+func describe(picture: JpegPicture): string
+```
+
+Describes the status and names a recognized format when it is refused as non-JPEG.
+
+Raises nothing.
+
+### `describe`
+
+```nim fragment
+func describe(r: JpegResult): string
+```
+
+Describes the status and names a recognized format when it is refused as non-JPEG.
 
 Raises nothing.
 

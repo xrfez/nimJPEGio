@@ -1,5 +1,7 @@
-## Reads JPEG marker framing. Imports `tables` and `types`.
+## Reads JPEG marker framing and names the format of a stream from its first bytes.
+## Imports `tables` and `types`.
 
+from std/strutils import Letters, Whitespace
 import ./[tables, types]
 
 {.push raises: [].}
@@ -9,10 +11,17 @@ type SegmentSpan* = object
   start*: int ## The final 0xFF before the marker code.
   a*, b*: int ## Payload bounds, with an exclusive end.
 
-func hasSoi*(data: openArray[byte]): bool =
+func hasSoi(data: openArray[byte]): bool =
   ## Returns whether the stream starts with a start-of-image marker.
   if data.len >= 2:
     result = data[0] == 0xFF and data[1] == 0xD8
+
+func matches(data: openArray[byte], start: int, signature: string): bool =
+  if start + signature.len <= data.len:
+    for i, c in signature:
+      if data[start + i] != byte(c):
+        return false
+    result = true
 
 proc nextMarker(data: openArray[byte], pos, start: var int): int =
   ## Advances past the next marker, skipping stray bytes, fill and stuffed zeros.
@@ -81,12 +90,7 @@ const SegmentIdentifiers = [
 ]
 
 func hasIdentifier(data: openArray[byte], span: SegmentSpan, text: string): bool =
-  result = false
-  if text.len <= span.b - span.a:
-    for i, c in text:
-      if data[span.a + i] != byte(c):
-        return false
-    result = true
+  data.toOpenArray(0, span.b - 1).matches(span.a, text)
 
 func segmentView*(data: openArray[byte], span: SegmentSpan): JpegSegment =
   ## Classifies a framed segment and locates the payload past its identifier.
@@ -126,3 +130,101 @@ iterator jpegSegments*(data: openArray[byte]): JpegSegment {.raises: [].} =
       yield segmentView(data, span)
       if span.marker == 0xDA:
         break
+
+func isJpegLs(data: openArray[byte]): bool =
+  ## Whether the headers after SOI hold a JPEG-LS frame (SOF55) and no JPEG frame.
+  # The decoder skips an FF F7 segment in a JPEG, so a JPEG frame decides against it.
+  var
+    pos = 2
+    span: SegmentSpan
+  result = false
+  while true:
+    let status = nextSegment(data, pos, span)
+    case span.marker
+    of 0xC0 .. 0xC3, 0xC5 .. 0xC7, 0xC9 .. 0xCB, 0xCD .. 0xCF:
+      return false
+    of -1, 0xD9, 0xDA:
+      break
+    else:
+      if status != jsOk:
+        break
+      result = result or span.marker == 0xF7
+
+func brandFormat(data: openArray[byte], pos: int): JpegFormat =
+  ## The format that the four-byte brand at `pos` stands for.
+  const Brands = [
+    ("heic", jfHeic),
+    ("heix", jfHeic),
+    ("hevc", jfHeic),
+    ("hevx", jfHeic),
+    ("heim", jfHeic),
+    ("heis", jfHeic),
+    ("avif", jfAvif),
+    ("avis", jfAvif),
+  ]
+  result = jfUnknown
+  for (brand, format) in Brands:
+    if data.matches(pos, brand):
+      return format
+
+func fileTypeFormat(data: openArray[byte]): JpegFormat =
+  ## Names HEIC or AVIF from the brands of a file that starts with an `ftyp` box.
+  result = brandFormat(data, 8)
+  if data.matches(8, "mif1") or data.matches(8, "msf1"):
+    # These main brands say nothing about the codec. Bytes 12 to 15 are the minor
+    # version, and the compatible brands fill the rest of the box.
+    let
+      boxSize = int64(be16(data, 0)) shl 16 or be16(data, 2)
+      finish = int(min(boxSize, 64))
+    for pos in countup(16, finish - 4, 4):
+      result = brandFormat(data, pos)
+      if result != jfUnknown:
+        break
+
+func skipWhitespace(data: openArray[byte], start: int): int =
+  result = start
+  for i in start ..< data.len:
+    if char(data[i]) notin Whitespace:
+      break
+    inc result
+
+func markupFormat(data: openArray[byte]): JpegFormat =
+  var pos = skipWhitespace(data, 0)
+  if data.matches(pos, "\xEF\xBB\xBF"):
+    pos = skipWhitespace(data, pos + 3)
+  result = jfUnknown
+  if data.matches(pos, "<") and pos + 1 < data.len:
+    if char(data[pos + 1]) in Letters + {'!', '?'}:
+      result = jfHtml
+
+func identifyFormat*(data: openArray[byte]): JpegFormat =
+  ## Identifies the format from at most 64 bytes, or for a stream that starts with
+  ## SOI from its headers up to the first frame or scan. `jfJpeg` also covers a JPEG
+  ## that is refused later.
+  const Signatures = [
+    ("\x89PNG\r\n\x1A\n", jfPng),
+    ("GIF87a", jfGif),
+    ("GIF89a", jfGif),
+    ("\xFF\x0A", jfJpegXl),
+    ("\0\0\0\x0CJXL \r\n\x87\n", jfJpegXl),
+    ("\xFF\x4F\xFF\x51", jfJpeg2000),
+    ("\0\0\0\x0CjP  \r\n\x87\n", jfJpeg2000),
+    ("II\x2A\0", jfTiff),
+    ("MM\0\x2A", jfTiff),
+    ("II\x2B\0", jfTiff),
+    ("MM\0\x2B", jfTiff),
+  ]
+  if hasSoi(data):
+    result = if isJpegLs(data): jfJpegLs else: jfJpeg
+  elif data.len == 0:
+    result = jfEmpty
+  else:
+    for (signature, format) in Signatures:
+      if data.matches(0, signature):
+        return format
+    if data.matches(0, "RIFF") and data.matches(8, "WEBP"):
+      result = jfWebp
+    elif data.matches(4, "ftyp"):
+      result = fileTypeFormat(data)
+    else:
+      result = markupFormat(data.toOpenArray(0, min(data.len, 20) - 1))

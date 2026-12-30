@@ -213,9 +213,9 @@ import
 
 export
   JpegStatus, JpegColour, JpegInverted, JpegOutput, JpegScale, JpegOptions, JpegInfo,
-  JpegResult, JpegTables, JpegDecoder, JpegPicture, MaxProgressiveScans, uploadLimits,
-  describe, ok, outputChannels, outputWidth, outputHeight, outputSize, peekJpeg,
-  decodeJpeg, readJpeg, readJpegTables, JpegRows, startRows, nextRows
+  JpegFormat, JpegResult, JpegTables, JpegDecoder, JpegPicture, MaxProgressiveScans,
+  uploadLimits, describe, ok, outputChannels, outputWidth, outputHeight, outputSize,
+  peekJpeg, decodeJpeg, readJpeg, readJpegTables, JpegRows, startRows, nextRows
 
 export
   JpegSegmentKind, JpegSegment, jpegSegments, readIccProfile, JpegDensityUnit,

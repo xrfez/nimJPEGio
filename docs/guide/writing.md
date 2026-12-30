@@ -22,7 +22,7 @@ This example writes `progressive.jpg` and prints `no problem`.
 import nimJPEGio
 
 let picture = readJpeg("picture.jpg")
-if not picture.ok: quit describe(picture.status)
+if not picture.ok: quit describe(picture)
 let opts = JpegEncodeOptions(quality: 85, subsampling: jss444, progressive: true)
 let status = writeJpeg("progressive.jpg", upright(picture), opts)
 if not status.ok: quit describe(status)
@@ -45,7 +45,7 @@ let status = encodeJpeg(pixels, 2, 2, jpeg, JpegEncodeOptions())
 if not status.ok: quit describe(status)
 
 let picture = decodeJpeg(jpeg)
-if not picture.ok: quit describe(picture.status)
+if not picture.ok: quit describe(picture)
 echo picture.width, " x ", picture.height, ", ", picture.channels, " channels"
 # 2 x 2, 3 channels
 ```
@@ -125,9 +125,9 @@ import nimJPEGio
 
 let opts = JpegOptions(scale: jscEighth)  # RGB unless `output` says otherwise
 let picture = decodeJpeg(readFile("picture.jpg"), opts)
-if not picture.ok: quit describe(picture.status)
+if not picture.ok: quit describe(picture)
 # For a sound 7 by 5 picture this prints: 1 x 1: no problem
-echo picture.width, " x ", picture.height, ": ", describe(picture.status)
+echo picture.width, " x ", picture.height, ": ", describe(picture)
 
 var jpeg: seq[byte]
 let status = encodeJpeg(picture, jpeg, JpegEncodeOptions(quality: 85))

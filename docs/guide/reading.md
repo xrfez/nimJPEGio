@@ -16,12 +16,12 @@ import nimJPEGio
 let picture = readJpeg("picture.jpg", uploadLimits, maxBytes = 16 * 1024 * 1024)
 case picture.status
 of jsOk:
-  echo picture.width, " x ", picture.height, ": ", describe(picture.status)
+  echo picture.width, " x ", picture.height, ": ", describe(picture)
 of jsDamaged, jsTruncated:
-  if picture.pixels.len == 0: quit describe(picture.status)
-  echo "Partial picture, ", picture.width, " x ", picture.height, ": ", describe(picture.status)
+  if picture.pixels.len == 0: quit describe(picture)
+  echo "Partial picture, ", picture.width, " x ", picture.height, ": ", describe(picture)
 else:
-  quit describe(picture.status)
+  quit describe(picture)
 ```
 
 These limits fit grey and three-component pictures of up to 26,666,666 pixels read as RGB.
@@ -36,6 +36,9 @@ you set `fill`, and parts can be wrong. Label it as partial if you show it. See
 
 `readJpeg` raises `IOError` when the file cannot be opened or read. Faults in the JPEG
 come back as [statuses](../limits.md#what-a-status-means).
+When the input is recognized as another format, `describe(picture)` names it. The
+detected format is in `picture.info.format`, including on a refusal. For a peek,
+a buffer decode or a row read, use `describe(result)` and `result.info.format`.
 
 ## Decode bytes in memory
 
@@ -49,7 +52,7 @@ import nimJPEGio
 
 let bytes = readFile("picture.jpg")
 let picture = decodeJpeg(bytes)
-if not picture.ok: quit describe(picture.status)
+if not picture.ok: quit describe(picture)
 echo picture.width, " x ", picture.height
 ```
 
@@ -73,11 +76,11 @@ import nimJPEGio
 let data = readFile("picture.jpg")
 let opts = JpegOptions(output: joBgra)
 let header = peekJpeg(data, opts)
-if not header.ok: quit describe(header.status)
+if not header.ok: quit describe(header)
 
 var bgra = newSeq[byte](outputSize(header.info, opts))
 let decoded = decodeJpeg(data.toOpenArrayByte(0, data.high), bgra, opts)
-if not decoded.ok: quit describe(decoded.status)
+if not decoded.ok: quit describe(decoded)
 
 let width = outputWidth(header.info, opts.scale)
 let height = outputHeight(header.info, opts.scale)
@@ -103,13 +106,13 @@ import nimJPEGio
 let data = readFile("picture.jpg")
 var opts = JpegOptions(output: joBgr, bottomUp: true)
 let header = peekJpeg(data, opts)
-if not header.ok: quit describe(header.status)
+if not header.ok: quit describe(header)
 
 opts.stride = (outputWidth(header.info, opts.scale) * 3 + 3) div 4 * 4
 let height = outputHeight(header.info, opts.scale)
 var bitmap = newSeq[byte](opts.stride * height)
 let decoded = decodeJpeg(data.toOpenArrayByte(0, data.high), bitmap, opts)
-if not decoded.ok: quit describe(decoded.status)
+if not decoded.ok: quit describe(decoded)
 echo bitmap.len, " bytes, ", opts.stride, " a row"
 ```
 

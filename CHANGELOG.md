@@ -4,6 +4,10 @@
 
 ### Change your code
 
+- JPEG-LS now returns `jsNotJpeg`. Update code that expected `jsNoFrame` from
+  the decoder or `jsBadMarker` from a metadata edit. `readIccProfile`,
+  `copySegments` and `readJpegTables` used to accept such a file and now refuse it
+  too, so its ICC profile is no longer handed out.
 - JPEGs written from a `JpegPicture` can grow by the ICC profile and its APP2
   headers. Set `picture.profile = @[]` to omit the profile from the picture.
 - Writing refuses `JpegEncodeOptions.quality` 0 with `jsBadQuality` and writes nothing. It
@@ -29,6 +33,8 @@
 - Opt in to compositing RGBA and BGRA over a background when writing. Set
   `alpha: jaStraight` or `alpha: jaPremultiplied`. The background defaults to
   white, and the default `jaDiscard` preserves existing output.
+- `JpegInfo.format` records the detected input format. Use `describe(picture)`
+  or `describe(result)` to name recognized formats in refusals.
 - `readJpeg` and `decodeJpeg` collect the ICC profile in `JpegPicture.profile`.
   `upright` keeps it, and `encodeJpeg` and `writeJpeg` carry it over if it fits
   the colours written.

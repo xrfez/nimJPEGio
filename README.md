@@ -24,7 +24,7 @@ requires "https://github.com/xrfez/nimJPEGio"
 import nimJPEGio
 
 let picture = readJpeg("picture.jpg")
-if not picture.ok: quit describe(picture.status)
+if not picture.ok: quit describe(picture)
 let turned = upright(picture)
 
 let status = writeJpeg("upright.jpg", turned, JpegEncodeOptions(quality: 85))
@@ -38,7 +38,7 @@ default, is written without it. To keep it, read with `JpegOptions(output: joGre
 or `joCmyk`. Other metadata, such as the date, is not carried over:
 [copy it](docs/guide/metadata.md) if you need it.
 
-A problem with the file (missing, no rights, disk full) raises `IOError`. A problem with the JPEG is a [status](docs/limits.md#what-a-status-means), `picture.status`, and `describe` puts it into words.
+A problem with the file (missing, no rights, disk full) raises `IOError`. A problem with the JPEG is a [status](docs/limits.md#what-a-status-means), `picture.status`, and `describe(picture)` puts it into words, for a PNG: `not a JPEG stream: this is PNG`.
 A damaged photo still gives what could be decoded, so check `ok` before you use it.
 
 - Safe on files from strangers: the size limits you set are checked before memory is taken for the pixels, and bad JPEG data gives a status, not an exception. [Hostile input tests](tests/tjpegreadhostile.nim)

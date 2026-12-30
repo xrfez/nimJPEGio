@@ -108,7 +108,7 @@ See [read and copy metadata](guide/metadata.md) for the colour space and overrid
 | `jsOk` | The operation succeeded. A sequential image with all scans intact or a progressive image with a complete script decodes to the same picture with or without the end-of-image marker (EOI). | For a progressive decode, inspect `info.incomplete` if you need every coefficient refined to its last bit. No status or field reports a missing EOI for a complete picture. If you require it, check that the output of `stripMetadata` ends in FF D9. |
 | `jsDamaged` | Some of the coded scan data is invalid. | Fetch a clean copy. Use the partial pixels only if your application accepts them: see [partial pictures](#partial-pictures). |
 | `jsTruncated` | The stream ended too soon, for example inside a scan or a segment in an image or tables-only stream. A progressive image cut between scans before its script is complete gives a full-size picture from the scans received, with `info.incomplete` set. A sequential one cut there has `info.incomplete` false, and only MCUs with all components count. | Read the remaining bytes or fetch a complete copy. |
-| `jsNotJpeg` | The start-of-image marker is missing. | Check the format and the start offset. |
+| `jsNotJpeg` | The start-of-image marker is missing or the input is JPEG-LS. | Use `describe(picture)` or `describe(result)` to identify JPEG-LS, JPEG 2000, JPEG XL, PNG, GIF, WebP, HEIC, AVIF, TIFF (including BigTIFF), HTML or XML, or empty data. For unknown input, check the format and start offset. |
 | `jsBadMarker` | A marker, segment length or segment order is invalid. | Check the stream boundaries or replace the damaged source. Give `readJpegTables` a tables-only stream, not an image. Give `addSegment` an APPn (0xE0..0xEF) or COM (0xFE) marker. |
 | `jsBadFrame` | The frame header is invalid, for example due to zero width or duplicate component IDs. | Get a valid image stream. |
 | `jsBadTable` | A quantisation or Huffman table is invalid, or a supplied quantisation table has 16-bit precision in a baseline encode. | Replace the damaged tables, or use progressive encoding for 16-bit quantisation tables. |
@@ -247,7 +247,7 @@ import nimJPEGio
 var opts = uploadLimits
 opts.scale = jscEighth
 let picture = readJpeg("picture.jpg", opts, maxBytes = 16 * 1024 * 1024)
-echo describe(picture.status)
+echo describe(picture)
 ```
 
 At reduced scales, entropy work still follows source block and scan counts.

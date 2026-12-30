@@ -33,7 +33,7 @@ proc convert(source, target: string): JpegResult =
         raise newException(IOError, "cannot write " & target)
 
 let last = convert("large.jpg", "large.ppm")
-echo last.info.width, " x ", last.info.height, ": ", describe(last.status)
+echo last.info.width, " x ", last.info.height, ": ", describe(last)
 ```
 
 - `startRows` reads the headers and gives the size. With `jsOk` the rows will come. With

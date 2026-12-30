@@ -32,7 +32,8 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `tables` holds the shared T.81 Annex K Huffman specifications, builds Huffman
   tables and reads quantisation tables. It builds the four standard decode tables
   at compile time. Imports `types`.
-- `segmentwalk` finds markers and checks segment lengths for image headers and standalone tables.
+- `segmentwalk` finds markers and checks segment lengths for image headers and standalone tables,
+  and names the format of a stream from its first bytes, or JPEG-LS from its headers.
   It classifies segments by marker and identifier for the header reader and the
   `jpegSegments` iterator, which yields byte ranges in the input. Imports `tables` and `types`.
 - `segmentbuild` is shared by the reader and writer layers. Its `addSegment`, `addExif`,
