@@ -17,8 +17,13 @@ type
 
   JpegAlpha* = enum ## How to composite RGBA or BGRA input before encoding.
     jaDiscard ## Ignore the alpha sample.
-    jaStraight ## Weight each colour by alpha before adding the uncovered background.
+    jaStraight
+      ## The colour is stored as if the pixel were opaque, as in PNG:
+      ## half-transparent red is 255, 0, 0, 128.
+      ## Weight each colour by alpha before adding the uncovered background.
     jaPremultiplied
+      ## The colour is already multiplied by its alpha, as in Pixie:
+      ## half-transparent red is 128, 0, 0, 128.
       ## Add the uncovered background to the weighted colour, capped at 255.
 
   JpegSubsampling* = enum ## Chroma sampling of a written picture.
