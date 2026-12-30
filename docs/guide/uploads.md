@@ -1,5 +1,7 @@
 # Take a photo from a stranger
 
+## Store a photo and preview
+
 A web service or a bot gets a request body and has to store a photo and a preview.
 This program reads the body from `picture.jpg` in place of the request and writes
 `photo.jpg`, at most 500,000 bytes, and `preview.jpg`, a quarter of each side
