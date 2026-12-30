@@ -103,12 +103,11 @@ For inverted CMYK, which the encoder writes by default in a complete CMYK
 stream, set `/Decode [1 0 1 0 1 0 1 0]`. For non-inverted DeviceCMYK, such
 as CMYK encoded with `inverted: jiNo`, omit `/Decode` or use `[0 1 0 1 0 1 0 1]`.
 
-An existing four-component JPEG can be embedded unchanged, but the file cannot
-prove how its ink is stored. Decide `/Decode` in this order. If the stream
-comes from another PDF, keep that image's own `/Decode`. If this library wrote
-it with `inverted: jiNo`, omit `/Decode`, although the Adobe marker is present.
-Otherwise follow the convention: use the inverted array if
-`peekJpeg(data).info.inverted` is true, and omit `/Decode` if it is false.
+An existing four-component JPEG can be embedded unchanged. By convention an
+Adobe marker means 255 minus ink: use the inverted array if
+`peekJpeg(data).info.inverted` is true and omit `/Decode` if it is false. The
+file cannot prove how its ink is stored, so what you know of a file comes
+first: one written with `inverted: jiNo` has the marker and needs no `/Decode`.
 
 `stripMetadata` keeps a complete ICC profile and the EXIF turn. To drop the
 profile too, use `replaceMetadata` with empty `segments`. The PDF supplies `/ColorSpace`.
