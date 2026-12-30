@@ -250,6 +250,17 @@ Input cannot be trusted. Indices and sizes are checked with ordinary `if`s, exce
 hot kernels, which run with overflow and bounds checks off and state their invariants
 beside them. `-d:jpegChecked` turns the checks back on.
 
+## Developer commands
+
+From a checkout:
+
+- `nim test` runs the test suite.
+- `nim testRelease` runs it in release and danger builds.
+- `nim docs` writes the HTML API documentation.
+- `nim c -r tests/tester.nim --flags:-d:jpegChecked` keeps the compiler's bounds and overflow
+  checks in the inner loops.
+- `nim asan NAME --flags:-d:jpegChecked` adds those checks to an AddressSanitizer test run.
+
 ## Tests
 - `tests/tjpegreadfixtures.nim` checks fixtures against libjpeg's samples, shared
   table streams and the default colour rule. `tests/data/jpeg/make.py` writes the fixtures.
