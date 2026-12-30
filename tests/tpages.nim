@@ -32,6 +32,7 @@
 ## or too heavy upload.
 ## The site page fails when its example leaves out `upright`, `progressive`, the check
 ## of the times, the check of the photo or the `except`.
+## The Pixie page fails when its program is marked as a fragment.
 ## The upright check fails for each file of `UprightCopies` when its example writes the
 ## pixels as they are stored.
 ## Writing `bgra` instead of `turned` at reading.md:92 fails the upright check for copy.jpg.
@@ -49,6 +50,7 @@ const
     "docs/guide/writing.md": "out.jpg",
     "docs/guide/reading.md": "copy.jpg",
     "docs/guide/metadata.md": "with-profile.jpg",
+    "docs/guide/pixie.md": "pixie.jpg",
   } ## pages and the full-size copies of `picture.jpg` that their examples write
 
 type Place = enum
@@ -531,6 +533,7 @@ proc main*() =
   let batchPage = root / "docs/guide/many-pictures.md"
   let uploadsPage = root / "docs/guide/uploads.md"
   let sitePage = root / "docs/guide/site-build.md"
+  let pixiePage = root / "docs/guide/pixie.md"
   let scratch = getTempDir() / "nimJPEGio-pages-" & $getCurrentProcessId()
   let plain = root / "tests/data/jpeg/grey_7x5_q75.jpg"
   createDir(scratch)
@@ -545,6 +548,7 @@ proc main*() =
       doAssert page != batchPage, "many-pictures.md has no whole batch example"
       doAssert page != uploadsPage, "uploads.md has no whole example"
       doAssert page != sitePage, "site-build.md has no whole example"
+      doAssert page != pixiePage, "pixie.md has no whole example"
       continue
     createDir(run)
     makeTurnedPicture(plain, run / "picture.jpg")
