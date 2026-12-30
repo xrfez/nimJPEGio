@@ -17,5 +17,15 @@
 | Check format limits, interpret a status or fix a common mistake | [Limits, errors and common mistakes](limits.md) |
 | Find where the library does its work | [Architecture](architecture.md) |
 
+Several calls take two byte buffers of the same type, so a swapped pair compiles.
+The order of the arguments is: byte inputs, sizes and tables, then `dst`, then
+options and limits. The `add...` calls (`addSegment`, `addExif`, `addXmp`,
+`addIccProfile`, `addComment`) take the `segments` they grow first.
+`writeJpegTables(opts, dst)` takes its options before `dst`.
+`replaceMetadata(data, dst, segments)` is the one call with a byte input behind
+`dst`. Name `dst` at each call
+that writes to one, as `dst = out`, and read the doc comment for which buffer it
+writes to.
+
 A fenced block labelled `nim` is a whole program. Blocks labelled `nim fragment`
 show declarations or examples that need another package.

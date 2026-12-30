@@ -268,8 +268,9 @@ proc replaceMetadata*(
 proc replaceMetadata*(
     data: openArray[byte], dst: var seq[byte], segments: openArray[byte]
 ): JpegStatus {.raises: [].} =
-  ## Appends a JPEG with replaced metadata to `dst`. Keeps JFIF and Adobe headers
-  ## in place, trimming their tails and clearing JFIF thumbnail dimensions.
+  ## Appends a JPEG with replaced metadata to `dst`; `data` and `segments` are
+  ## only read. Keeps JFIF and Adobe headers in place, trimming their tails and
+  ## clearing JFIF thumbnail dimensions.
   ## Replaces all other APP and COM segments, even between scans. Inserts the
   ## supplied complete APP and COM segments after the leading metadata, before
   ## coding markers. `segments` may be empty and may not contain JFIF or Adobe.

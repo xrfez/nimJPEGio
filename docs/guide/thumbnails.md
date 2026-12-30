@@ -14,9 +14,7 @@ applies to the stored picture. Then resample the pixels yourself, or with Pixie 
 [move them into an image](pixie.md).
 
 This example writes `thumbnail.jpg`. For a sound 7 by 5 JPEG, it prints
-`1 x 1` and `no problem`. The thumbnail carries the source ICC profile if it
-fits the colours written. See [read and copy metadata](metadata.md) to copy
-other metadata explicitly.
+`1 x 1` and `no problem`.
 It starts from `uploadLimits`, the [limits for uploads](../limits.md#limits-for-uploads),
 so it also takes files from strangers. `uploadLimits` does not limit the bytes of a file:
 `maxBytes` stays at 256 MiB, so pass a smaller one too.
@@ -34,6 +32,9 @@ if not status.ok: quit describe(status)
 echo turned.width, " x ", turned.height
 echo describe(status)
 ```
+
+The thumbnail carries the source ICC profile if it fits the colours written. See
+[read and copy metadata](metadata.md) to copy other metadata explicitly.
 
 If you supply your own pixel buffer, call `peekJpeg` and size it with
 `outputSize` using the same options as the decode. A small thumbnail can still

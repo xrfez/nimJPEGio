@@ -346,7 +346,7 @@ proc replaceMetadata(data: openArray[byte]; dst: var seq[byte];
                      segments: openArray[byte]): JpegStatus
 ```
 
-Appends a JPEG with replaced metadata to `dst`. Keeps JFIF and Adobe headers in place, trimming their tails and clearing JFIF thumbnail dimensions. Replaces all other APP and COM segments, even between scans. Inserts the supplied complete APP and COM segments after the leading metadata, before coding markers. `segments` may be empty and may not contain JFIF or Adobe. Supply at most one ICC profile. Omit `jkIcc` from `copySegments` before calling `addIccProfile`. Duplicate chunks can pass framing checks but make `readIccProfile` return `jsBadMetadata`. Update or omit XMP if its orientation disagrees with EXIF. `setOrientation` changes only EXIF.
+Appends a JPEG with replaced metadata to `dst`; `data` and `segments` are only read. Keeps JFIF and Adobe headers in place, trimming their tails and clearing JFIF thumbnail dimensions. Replaces all other APP and COM segments, even between scans. Inserts the supplied complete APP and COM segments after the leading metadata, before coding markers. `segments` may be empty and may not contain JFIF or Adobe. Supply at most one ICC profile. Omit `jkIcc` from `copySegments` before calling `addIccProfile`. Duplicate chunks can pass framing checks but make `readIccProfile` return `jsBadMetadata`. Update or omit XMP if its orientation disagrees with EXIF. `setOrientation` changes only EXIF.
 
 Discards everything after the first end-of-image marker (EOI). A stream ending cleanly in a scan can omit EOI. Unmarked bytes stay in the copy while the stream is still in a scan. To ensure the trailer is gone, reject images without EOI or decode the pixels and write a new JPEG.
 
@@ -415,7 +415,7 @@ proc orientPixels(src: openArray[byte];
                   dst: var openArray[byte]): JpegStatus
 ```
 
-Copies a packed picture with 1 to 4 channels into a separate buffer. `src` and `dst` must not overlap. Orientations 0 and 1 copy the pixels in order. Orientations 5..8 swap the axes. Returns `jsBadSize` for nonpositive or overflowing dimensions, unsupported channels or an orientation outside 0..8, and `jsBufferSize` if either buffer is short. A refusal leaves `dst` untouched.
+Copies a packed picture with 1 to 4 channels into `dst`; `src` is only read. `src` and `dst` must not overlap. Orientations 0 and 1 copy the pixels in order. Orientations 5..8 swap the axes. Returns `jsBadSize` for nonpositive or overflowing dimensions, unsupported channels or an orientation outside 0..8, and `jsBufferSize` if either buffer is short. A refusal leaves `dst` untouched.
 
 Raises nothing.
 
@@ -526,7 +526,7 @@ Raises nothing.
 proc addSegment(segments: var seq[byte]; marker: int; payload: openArray[byte]): JpegStatus
 ```
 
-Appends one APPn (0xE0..0xEF) or COM (0xFE) segment. Returns `jsBadMarker` for other markers and `jsTooLarge` for payloads over 65,533 bytes. Leaves `segments` unchanged on failure. `payload` must not be a view of `segments`.
+Appends one APPn (0xE0..0xEF) or COM (0xFE) segment to `segments`, which is the only argument written to. Returns `jsBadMarker` for other markers and `jsTooLarge` for payloads over 65,533 bytes. Leaves `segments` unchanged on failure. `payload` must not be a view of `segments`.
 
 Raises nothing.
 
@@ -536,7 +536,7 @@ Raises nothing.
 proc addExif(segments: var seq[byte]; tiff: openArray[byte]): JpegStatus
 ```
 
-Appends an APP1 segment with the Exif identifier followed by `tiff`. Returns `jsTooLarge` above 65,527 bytes and leaves `segments` unchanged. `tiff` must not be a view of `segments`.
+Appends an APP1 segment with the Exif identifier followed by `tiff` to `segments`, which is the only argument written to. Returns `jsTooLarge` above 65,527 bytes and leaves `segments` unchanged. `tiff` must not be a view of `segments`.
 
 Raises nothing.
 
@@ -546,7 +546,7 @@ Raises nothing.
 proc addXmp(segments: var seq[byte]; packet: openArray[byte]): JpegStatus
 ```
 
-Appends an APP1 segment with the XMP identifier followed by `packet`. Returns `jsTooLarge` above 65,502 bytes and leaves `segments` unchanged. `packet` must not be a view of `segments`.
+Appends an APP1 segment with the XMP identifier followed by `packet` to `segments`, which is the only argument written to. Returns `jsTooLarge` above 65,502 bytes and leaves `segments` unchanged. `packet` must not be a view of `segments`.
 
 Raises nothing.
 
@@ -556,7 +556,7 @@ Raises nothing.
 proc addIccProfile(segments: var seq[byte]; profile: openArray[byte]): JpegStatus
 ```
 
-Appends an ICC profile as consecutive APP2 segments. Chunks hold at most 65,519 profile bytes and are numbered from 1. Returns `jsBadMetadata` for an empty profile and `jsTooLarge` above 255 chunks. Leaves `segments` unchanged on failure. `profile` must not be a view of `segments`.
+Appends an ICC profile as consecutive APP2 segments to `segments`, which is the only argument written to. Chunks hold at most 65,519 profile bytes and are numbered from 1. Returns `jsBadMetadata` for an empty profile and `jsTooLarge` above 255 chunks. Leaves `segments` unchanged on failure. `profile` must not be a view of `segments`.
 
 Raises nothing.
 
@@ -566,7 +566,7 @@ Raises nothing.
 proc addComment(segments: var seq[byte]; text: openArray[byte]): JpegStatus
 ```
 
-Appends one COM segment. Returns `jsTooLarge` above 65,533 bytes and leaves `segments` unchanged. `text` must not be a view of `segments`.
+Appends one COM segment to `segments`, which is the only argument written to. Returns `jsTooLarge` above 65,533 bytes and leaves `segments` unchanged. `text` must not be a view of `segments`.
 
 Raises nothing.
 
