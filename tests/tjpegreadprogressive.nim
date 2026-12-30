@@ -16,8 +16,8 @@
 ## the `maxScans` option each broken fail their tests. Removing the scan limit lets
 ## the 101st scan through at the default of 100; a default of 500 fails its assertion.
 ## A limit capped at 100 fails the 128-scan assertion; scan 101 decoded and then refused
-## fails the swapped-scan assertion (its picture must stay that of 100 scans). The damaged
-## 500-scan stream of the timing test cannot count scans: a damage status outlasts a refusal.
+## fails the swapped-scan assertion (its picture must stay that of 100 scans). A limit capped
+## at 100 in the timing test fails its count of 500 scans.
 ## Progressive, the same way: the clearing of the coefficient store taken out (a cut
 ## stream depended on the old picture); the correction bits of the nonzero coefficients not
 ## counted as passed ("jsDamaged" on a valid stream); the restoring of the half-read block
@@ -40,11 +40,13 @@
 ## checks back on in the procs that otherwise run without them, and with `-d:danger`
 ## and `-d:release`: `nim c -r [-d:jpegChecked|-d:release|-d:danger] tests/tjpegreadprogressive.nim`.
 
-import std/[os, sequtils, times]
+import std/[importutils, os, sequtils, times]
 import nimJPEGio
+import nimJPEGio/[decoderstate, tables]
 import nimJPEGio/progressive {.all.}
-import nimJPEGio/tables
 import utils/jpegread
+
+privateAccess(JpegDecoder)
 
 proc meanDiff(a, b: openArray[byte]): float =
   var t = 0
@@ -515,7 +517,7 @@ proc progressiveDamagedScansTime() =
   for i in [5, 7]: # 2048 x 2048
     stream[sof + i] = 8
     stream[sof + i + 1] = 0
-  let head = stream
+  var head = stream
   for n in 0 ..< 500:
     if n > 0:
       stream.add deep[spans[n - 1].stop ..< spans[n].start]
@@ -536,6 +538,7 @@ proc progressiveDamagedScansTime() =
   let first = deep[spans[0].start ..< spans[0].hdrEnd]
   let one = seconds(head & first & marker(0xD9))
   let all = seconds(stream & marker(0xD9))
+  doAssert dec.scans == 500, "scans " & $dec.scans
   doAssert all < 10 * one + 0.2, "500 scans " & $all & " s, one " & $one & " s"
 
 when defined(jpegChecked) and compileOption("assertions"):

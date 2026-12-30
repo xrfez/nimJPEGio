@@ -256,7 +256,7 @@ proc pickCase(r: var Lcg, pool: seq[seq[byte]], i: int): Case =
     fillAlpha: fillAlpha,
     inverted: JpegInverted(inverted),
     fancy: fancy,
-    # recorded at 500 scans: one stream has more than the default of 100
+    # recorded at 500 scans: three of the recorded streams decode otherwise at the default of 100
     maxScans: 500,
   )
   result =

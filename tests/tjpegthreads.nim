@@ -33,7 +33,8 @@ const
   # copies makes a shared buffer show, and the run stays under two seconds.
   MetaCopies = 400
   DataDir = currentSourcePath().parentDir / "data"
-  Comment = [0xFF'u8, 0xFE, 0, 4, 65, 66]
+  CameraPath = "meta/camera.jpg"
+  MotorolaPath = "meta/motorola.jpg"
   Fixtures = [
     Fixture(path: "jpeg/ycc420_64x48_q75.jpg"),
     Fixture(path: "jpeg/ycc444_33x17_rstrow.jpg", byRows: true),
@@ -63,9 +64,19 @@ const
     Fixture(path: "jpeg/enc_cmyk_jfif_24x16.jpg", cmyk: true),
     Fixture(path: "jpeg/ycck_32x24_q90.jpg", byRows: true),
     Fixture(path: "jpeg/progressive_cmyk_32x24.jpg"),
-    Fixture(path: "meta/camera.jpg"),
-    Fixture(path: "meta/motorola.jpg", byRows: true),
+    Fixture(path: CameraPath),
+    Fixture(path: MotorolaPath, byRows: true),
   ]
+
+proc fixtureIndex(path: string): int {.compileTime.} =
+  result = -1
+  for i, fixture in Fixtures:
+    if fixture.path == path:
+      result = i
+
+const
+  # The two fixtures with metadata, by name, so that a JPEG added to Fixtures moves nothing.
+  MetaAt = [fixtureIndex(CameraPath), fixtureIndex(MotorolaPath)]
 
 type Work = object
   id: int
@@ -110,18 +121,21 @@ proc runCase(
   result.written = enc.encodeJpeg(result.pixels, width, height, result.encoded, encOpts)
   result.segments = move(encOpts.segments)
 
-proc metadataOf(data: openArray[byte]): Meta =
+proc metadataOf(data: openArray[byte], which: int): Meta =
+  ## Each of the two files gets a comment of its own, of the same length: a buffer that
+  ## two callers share then shows in the replaced bytes.
+  let comment = [0xFF'u8, 0xFE, 0, 4, byte(65 + which), 66]
   result.copied = copySegments(data, result.segments)
   result.stripStatus = stripMetadata(data, result.stripped)
-  result.replaceStatus = replaceMetadata(data, result.replaced, Comment)
+  result.replaceStatus = replaceMetadata(data, result.replaced, comment)
   result.profileStatus = readIccProfile(data, result.profile)
 
 proc checkMeta(work: Work) =
   for n in 0 ..< MetaCopies:
     let
       which = (n + work.id) mod 2
-      i = Fixtures.high - which
-      actual = metadataOf(work.data[i])
+      i = MetaAt[which]
+      actual = metadataOf(work.data[i], which)
       expect = work.meta[which]
       label = Fixtures[i].path & ", worker " & $work.id & ", copy " & $n
     doAssert actual.copied == expect.copied, "copySegments status differs for " & label
@@ -183,8 +197,8 @@ proc checkThreads() =
     doAssert serial.copied == jsOk and serial.written == jsOk, fixture.path
     work.serial[i] = serial
   for which in 0 .. 1:
-    let i = Fixtures.high - which
-    work.meta[which] = metadataOf(work.data[i])
+    let i = MetaAt[which]
+    work.meta[which] = metadataOf(work.data[i], which)
     doAssert work.meta[which].copied == jsOk and work.meta[which].stripStatus == jsOk and
       work.meta[which].replaceStatus == jsOk, Fixtures[i].path
   for i in 0 ..< Workers:
