@@ -93,7 +93,7 @@ proc orientPixels*(
     width, height, channels, orientation: int,
     dst: var openArray[byte],
 ): JpegStatus =
-  ## Copies a packed picture with 1 to 4 channels into a separate buffer.
+  ## Copies a packed picture with 1 to 4 channels into `dst`; `src` is only read.
   ## `src` and `dst` must not overlap. Orientations 0 and 1 copy the pixels in
   ## order. Orientations 5..8 swap the axes.
   ## Returns `jsBadSize` for nonpositive or overflowing dimensions, unsupported
