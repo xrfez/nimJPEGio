@@ -56,6 +56,10 @@ writeFile("preview.jpg", preview)
   if quality 40 does not fit.
 - A new file from pixels: the place, date and camera of the original are not in it.
 
+Phones can send HEIC. nimJPEGio refuses it with `not a JPEG stream: this is HEIC`.
+Ask for a JPEG (try accepting `image/jpeg` in the upload picker), or convert
+the HEIC to JPEG with another tool before decoding.
+
 ## What it can still cost
 
 A progressive file of a few hundred bytes can make one decode take about 330 MiB,

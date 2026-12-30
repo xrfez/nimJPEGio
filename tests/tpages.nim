@@ -35,6 +35,7 @@
 ## The uploads page fails when its example leaves out `upright` for either file or is
 ## marked as a fragment, or loses one of its refusals of a long, foreign, large, damaged
 ## or too heavy upload.
+## Leaving the HEIC diagnostic out of uploads.md fails its documentation check.
 ## The site page fails when its example leaves out `upright`, `progressive`, the check
 ## of the times, the check of the photo or the `except`.
 ## The missing photos check fails without `checkDir` or its error handler, or when
@@ -51,6 +52,7 @@ import ../tools/apidoc
 
 const
   ReadmeLines = 110
+  HeicRefusal = "not a JPEG stream: this is HEIC"
   UprightCopies = {
     "docs/guide/writing.md": "progressive.jpg",
     "docs/guide/writing.md": "out.jpg",
@@ -219,6 +221,7 @@ proc checkRefusals(file, run, cache: string, paths: seq[string]) =
   let refusals = {
     "the upload is too long": repeat('x', 16 * 1024 * 1024 + 1),
     "this is PNG": "\x89PNG\r\n\x1A\n",
+    HeicRefusal: "\0\0\0\x14ftypheic\0\0\0\0heic",
     "too many megapixels": photo.claiming(5000, 5000),
     describe(jsTooLarge): photo.claiming(6000, 6000),
     describe(jsTruncated): photo[0 ..< photo.len - 40],
@@ -610,6 +613,7 @@ proc main*() =
         file, scratch / "no-frames", scratch / "cache" & $i, "frames", paths
       )
     if page == uploadsPage:
+      doAssert HeicRefusal in readFile(page), "uploads.md omits the HEIC diagnostic"
       checkNewCopy(run / "picture.jpg", run / "photo.jpg", 40, 64)
       checkNewCopy(run / "picture.jpg", run / "preview.jpg", 10, 16)
       checkRefusals(file, run, scratch / "cache" & $i, paths)
