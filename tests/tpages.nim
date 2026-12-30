@@ -41,6 +41,8 @@
 ## `opts.colour` assignments deleted or with `ord(space) == 3` in place of
 ## `colourTransform == 1`. The Adobe transform 2 sample check fails with
 ## `adobeTransform == 1` in place of `adobeTransform != 0`.
+## The check of written CMYK ink fails when the default and `jiNo` exchange their `/Decode`,
+## or when the encoder leaves out the Adobe marker for `jiNo`.
 ## Removing the peek, dictionary or decode check loses the refusal for an empty,
 ## mismatched or cut stream, respectively.
 ## The site page fails when its example leaves out `upright`, `progressive`, the check
@@ -320,6 +322,28 @@ proc checkPdfInk(dir: string) =
     let override = decodeJpeg(data, opts)
     doAssert override.ok and override.inverted != inverted and
       override.pixels == picture.pixels, name & " changing the flag changed the samples"
+
+proc checkWrittenPdfInk() =
+  ## `jiNo` keeps the Adobe marker, so `peekJpeg` reports both files as inverted and only
+  ## what is known of the file tells which needs the inverted `/Decode`.
+  const ink = [byte 0, 40, 90, 200, 10, 60, 120, 255]
+  for reverseDecode in [true, false]:
+    var opts = JpegEncodeOptions(layout: jlCmyk, quality: 100)
+    if not reverseDecode:
+      opts.inverted = jiNo
+    let name = "CMYK written with " & $opts.inverted
+    var jpeg: seq[byte] = @[]
+    doAssert encodeJpeg(ink, 2, 1, jpeg, opts) == jsOk
+    doAssert peekJpeg(jpeg).info.inverted, name & " is not reported as inverted"
+    let picture = decodeJpeg(jpeg, JpegOptions(output: joCmyk))
+    doAssert picture.ok and picture.pixels.len == ink.len, name & " sample count"
+    for i, sample in picture.pixels:
+      let actual =
+        if reverseDecode:
+          255 - int(sample)
+        else:
+          int(sample)
+      doAssert abs(actual - int(ink[i])) <= 2, name & " gives the wrong ink"
 
 proc fillSite(run: string) =
   ## One photo to shrink, one with an old result, one with a new result, and two that
@@ -713,6 +737,7 @@ proc main*() =
     if page == pdfPage:
       checkPdfSamples(file, run, scratch / "cache" & $i, paths)
       checkPdfInk(root / "tests/data/jpeg")
+      checkWrittenPdfInk()
     if page == sitePage:
       checkSite(run, output)
       let missingPhotos = scratch / "no-photos"
