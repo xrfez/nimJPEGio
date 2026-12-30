@@ -111,8 +111,8 @@ if not status.ok: quit describe(status)
 ```
 
 With `layout` and `stride` left at their defaults, four bytes a pixel give
-`jsBufferSize`. An explicit `stride` can hide that mistake: the same buffer then
-encodes as `jsOk`, and each fourth byte is read as a colour sample.
+`jsBufferSize`. With an explicit `stride` that mistake goes unnoticed: `jsOk`,
+and wrong colours.
 The default `alpha: jaDiscard` ignores the alpha byte and `background`.
 Compositing works for RGBA and BGRA, as pixel rows or as a decoded picture.
 The background defaults to white. Give it in red, green, blue order, also for BGRA.

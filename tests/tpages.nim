@@ -18,8 +18,11 @@
 ## The quarter-turn check fails when orientation 6 is mapped to 8.
 ## It also fails when one number of the page's quarter-turn row is changed, as 1 to 2 in
 ## the first column, when the row has seven tags, or when tags 5 to 8 keep the stored axes.
+## It also fails when one number of the example's clockwise array is changed, as 7 to 1
+## in the second slot, while the table stays.
 ## The batch check fails when the example without a `frames` folder prints a stack trace,
 ## seen with the batch example's `except OSError` removed.
+## It also fails when that run does not exit 1, seen with its `quit` changed to `echo`.
 ## The metadata trailer check fails when the expected first picture includes the second JPEG.
 ## The batch check fails at full scale, with case-sensitive extensions, when directories are
 ## accepted, or when a truncated frame is reported with output dimensions.
@@ -203,6 +206,34 @@ proc clockwiseTurns(page: string): seq[int] =
       for cell in line.strip(chars = {'|', ' '}).split('|')[1 .. ^1]:
         result.add parseInt(cell.strip)
 
+proc clockwiseExample(page: string): seq[int] =
+  ## The tags of the example's `clockwise` array, in the order written.
+  for place, line in page.places:
+    if place == example:
+      let bare = line.strip
+      if bare.startsWith("const clockwise = ["):
+        let open = bare.find('[')
+        let close = bare.find(']', open)
+        doAssert close > open, "the example's clockwise array is not closed"
+        for cell in bare[open + 1 ..< close].split(','):
+          result.add parseInt(cell.strip)
+
+proc holdsQuarterTurns(
+    pixels: seq[byte], width, height, channels: int, turns: seq[int], where: string
+) =
+  ## A clockwise turn of the picture shown for each tag shows the picture `turns` names.
+  doAssert turns.len == 8, where & " has " & $turns.len & " tags"
+  for tag in 1 .. 8:
+    let (shownWidth, shownHeight) =
+      if tag in 5 .. 8:
+        (height, width)
+      else:
+        (width, height)
+    let shown = oriented(pixels, width, height, channels, tag)
+    doAssert oriented(shown, shownWidth, shownHeight, channels, 6) ==
+      oriented(pixels, width, height, channels, turns[tag - 1]),
+      where & " gives tag " & $turns[tag - 1] & " for tag " & $tag
+
 proc checkQuarterTurn(dir, page: string) =
   let original = readJpeg(dir / "camera.jpg")
   let turned = readJpeg(dir / "turned.jpg")
@@ -219,22 +250,20 @@ proc checkQuarterTurn(dir, page: string) =
   doAssert after.width == before.height and after.height == before.width and
     after.pixels == expected, "quarter-turn display pixels"
 
-  # Every row of the page's table: a clockwise turn of the picture shown for each
-  # tag must show the picture of the tag the table gives.
-  let turns = clockwiseTurns(page)
-  doAssert turns.len == 8,
-    "the quarter-turn row of the page has " & $turns.len & " tags"
+  # The page's table and the example's own array: a clockwise turn of the picture
+  # shown for each tag must show the picture of the tag they give.
   let (w, h, channels) = (original.width, original.height, original.channels)
-  for tag in 1 .. 8:
-    let (shownWidth, shownHeight) =
-      if tag in 5 .. 8:
-        (h, w)
-      else:
-        (w, h)
-    let shown = oriented(original.pixels, w, h, channels, tag)
-    doAssert oriented(shown, shownWidth, shownHeight, channels, 6) ==
-      oriented(original.pixels, w, h, channels, turns[tag - 1]),
-      "quarter-turn row gives tag " & $turns[tag - 1] & " for tag " & $tag
+  holdsQuarterTurns(
+    original.pixels, w, h, channels, clockwiseTurns(page), "the quarter-turn row"
+  )
+  holdsQuarterTurns(
+    original.pixels,
+    w,
+    h,
+    channels,
+    clockwiseExample(page),
+    "the example's clockwise array",
+  )
 
 proc checkMetadataTrailer(plain, dir: string) =
   let first = readFile(plain)
@@ -309,9 +338,11 @@ proc runExample(file, dir, cache: string, paths: seq[string]): (string, int) =
   )
 
 proc checkMissingFrames(file, dir, cache: string, paths: seq[string]) =
-  ## Without a `frames` folder the batch example prints its message, not a stack trace.
+  ## Without a `frames` folder the batch example prints its message, not a stack trace,
+  ## and exits 1.
   createDir(dir)
-  let (output, _) = runExample(file, dir, cache, paths)
+  let (output, code) = runExample(file, dir, cache, paths)
+  doAssert code == 1, "no frames folder should exit 1, got " & $code & ": " & output
   doAssert output.startsWith("frames: "),
     "no frames folder should print its message first: " & output
 
