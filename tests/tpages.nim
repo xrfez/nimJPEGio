@@ -190,6 +190,16 @@ proc claiming(photo: string, width, height: int): string =
         result[at + 2 * i] = char(value shr 8)
         result[at + 2 * i + 1] = char(value and 255)
 
+proc runExample(file, dir, cache: string, paths: seq[string]): (string, int) =
+  ## Runs one page's program from `dir`, with its output and exit code.
+  execCmdEx(
+    quoteShellCommand(
+      @[getCurrentCompilerExe(), "r", "--hints:off", "--warnings:off"] & paths &
+        @["--nimcache:" & cache, file]
+    ),
+    workingDir = dir,
+  )
+
 proc checkRefusals(file, run, cache: string, paths: seq[string]) =
   ## Each upload the program must turn down, with the words it gives. It writes no file.
   let photo = readFile(run / "picture.jpg")
@@ -441,16 +451,6 @@ proc checkFrames(output: string) =
   for (name, status) in expected:
     let report = "frames" / name & ": " & status
     doAssert report in lines, "missing batch status " & report & " in " & $lines
-
-proc runExample(file, dir, cache: string, paths: seq[string]): (string, int) =
-  ## Runs one page's program from `dir`, with its output and exit code.
-  execCmdEx(
-    quoteShellCommand(
-      @[getCurrentCompilerExe(), "r", "--hints:off", "--warnings:off"] & paths &
-        @["--nimcache:" & cache, file]
-    ),
-    workingDir = dir,
-  )
 
 proc checkMissingFrames(file, dir, cache: string, paths: seq[string]) =
   ## Without a `frames` folder the batch example prints its message, not a stack trace,
