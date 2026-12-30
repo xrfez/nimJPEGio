@@ -15,6 +15,8 @@
 ## copies the photos as they are.
 ## The large picture's example fails its check when it leaves its loop after the first part or
 ## writes the whole strip each time.
+## The quarter-turn check fails when orientation 6 is mapped to 8.
+## The metadata trailer check fails when the expected first picture includes the second JPEG.
 
 import std/[assertions, os, osproc, sets, strutils, tables]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
@@ -158,6 +160,41 @@ proc checkCleanedPhotos(dir: string) =
     doAssert photo.len < original.len and
       expected == @(photo.toOpenArrayByte(0, photo.high)), name & " was not cleaned"
 
+proc checkQuarterTurn(dir: string) =
+  let original = readJpeg(dir / "camera.jpg")
+  let turned = readJpeg(dir / "turned.jpg")
+  doAssert original.status == jsOk and turned.status == jsOk, "quarter-turn JPEG decode"
+  doAssert turned.orientation == 3, "quarter-turn expected EXIF orientation 3"
+  doAssert original.pixels == turned.pixels and original.profile == turned.profile,
+    "quarter-turn changed stored pixels or ICC profile"
+  let before = upright(original)
+  let after = upright(turned)
+  var expected = newSeq[byte](before.pixels.len)
+  doAssert orientPixels(
+    before.pixels, before.width, before.height, before.channels, 6, expected
+  ) == jsOk
+  doAssert after.width == before.height and after.height == before.width and
+    after.pixels == expected, "quarter-turn display pixels"
+
+proc checkMetadataTrailer(dir: string) =
+  let first = readFile(dir / "picture.jpg")
+  let second = readFile(dir / "camera.jpg")
+  let withMpf = first[0 .. 1] & "\xFF\xE2\x00\x06MPF\0" & first[2 ..^ 1]
+  let both = withMpf & second
+  var mpfFound = false
+  for segment in jpegSegments(both.toOpenArrayByte(0, both.high)):
+    if segment.marker == 0xE2:
+      mpfFound = both[segment.body] == "MPF\0"
+  doAssert mpfFound, "synthetic MPF APP2"
+
+  let path = dir / "two-pictures.jpg"
+  let edited = dir / "first-picture.jpg"
+  writeFile(path, both)
+  doAssert stripMetadata(path, edited) == jsOk, "strip with MPF trailer status"
+  doAssert readFile(edited) == first, "strip with MPF trailer kept extra bytes"
+  doAssert replaceMetadata(path, edited, []) == jsOk, "replace with MPF trailer status"
+  doAssert readFile(edited) == first, "replace with MPF trailer kept extra bytes"
+
 proc makeLargePicture(path: string) =
   ## 90 by 200 pixels, more rows than the example reads at a time.
   var pixels = newSeq[byte](90 * 200 * 3)
@@ -276,6 +313,8 @@ proc main*() =
     if page == metadataPage:
       checkCopiedPicture(run)
       checkCleanedPhotos(run)
+      checkQuarterTurn(run)
+      checkMetadataTrailer(run)
     if page == largePage:
       checkLargePicture(run)
   doAssert examples(root / "README.md").len > 0, "README.md has no example"
