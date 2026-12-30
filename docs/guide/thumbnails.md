@@ -17,7 +17,8 @@ This example writes `thumbnail.jpg`. For a sound 7 by 5 JPEG, it prints
 `1 x 1` and `no problem`. The thumbnail carries the source ICC profile. See
 [read and copy metadata](metadata.md) to copy other metadata explicitly.
 It starts from `uploadLimits`, the [limits for uploads](../limits.md#limits-for-uploads),
-so it also takes files from strangers.
+so it also takes files from strangers. `uploadLimits` does not limit the bytes of a file:
+`maxBytes` stays at 256 MiB, so pass a smaller one too.
 
 ```nim
 import nimJPEGio

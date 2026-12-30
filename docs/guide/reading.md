@@ -25,10 +25,10 @@ else:
 ```
 
 These limits fit grey and three-component pictures of up to 26,666,666 pixels read as RGB.
-A larger picture gives
-`jsTooLarge`, and so does a file over `maxBytes`. A CMYK file has four samples a
-pixel and reaches the limit at 20 megapixels. Choose values that fit your memory and
-the number of decodes running at once: see [limits for uploads](../limits.md#limits-for-uploads).
+A larger picture gives `jsTooLarge`, and so does a file over `maxBytes`. A CMYK or YCCK file
+has four samples a pixel and reaches the limit at 20,000,000 pixels. Choose values that fit
+your memory and the number of decodes running at once: see
+[limits for uploads](../limits.md#limits-for-uploads).
 
 A partial picture has its full size. Parts of it can be missing, which are black unless
 you set `fill`, and parts can be wrong. Label it as partial if you show it. See

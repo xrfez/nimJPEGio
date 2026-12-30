@@ -59,3 +59,7 @@ runs these builds.
 | 2.4.4 | ORC | C | Linux x86-64 (dev container) | Suite |
 | 2.4.4 | ORC | C | macOS ARM64 | Suite |
 | 2.4.4 | ORC | C | Windows x86-64 | Suite |
+
+Other memory managers are not tested. With `--mm:refc`, keep one `JpegDecoder` or
+`JpegEncoder` in a loop, since one-shot calls can hold much memory until a collection, and
+copy a buffer with `var`, not `let`, before a call changes it.

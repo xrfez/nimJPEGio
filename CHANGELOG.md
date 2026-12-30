@@ -15,8 +15,7 @@
   by it needs one more entry.
 - `JpegOptions.maxScans` and `MaxProgressiveScans` are 100, down from 500: a progressive
   file with more scans now gives `jsBadScan`. libjpeg's own script has 10 scans for YCbCr
-  pictures and this
-  library writes at most 18. To read such a file, give a higher `maxScans`.
+  pictures and this library writes at most 18. To read such a file, give a higher `maxScans`.
 - To replace an ordinary file, `writeJpeg` needs write permission in its folder.
   The replacement keeps the old permission bits and gets its own owner and access lists.
   Other hard links keep the old picture. A target the process may not write to
@@ -36,9 +35,8 @@
   redirected `/dev/stdout` receive the bytes directly. A failed direct write can
   leave a partial JPEG. See [writing files](docs/limits.md#writing-files).
 - `uploadLimits`, a constant `JpegOptions` for programs that take files from strangers:
-  26,666,666 pixels of grey or three-component pictures read as RGB and at most 50 scans at
-  full size. See
-  [limits for uploads](docs/limits.md#limits-for-uploads).
+  at full size 26,666,666 pixels of grey or three-component pictures read as RGB, and at any
+  scale at most 50 scans. See [limits for uploads](docs/limits.md#limits-for-uploads).
 - `JpegOptions.fillGuesses`, off by default, leaves out the guesses that a damaged
   sequential scan would show: those MCUs hold `fill` and `fillAlpha`. `status` and `mcus`
   do not change. See [partial pictures](docs/limits.md#partial-pictures).

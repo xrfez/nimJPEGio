@@ -44,7 +44,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # `get` succeeds only with a whole file of the right checksum, so nothing else is unpacked: a
-      # failure at nim-lang.org goes on to GitHub for the compiler named by NIM_NIGHTLY.
+      # failure at nim-lang.org goes on to GitHub for the compiler named by NIM_NIGHTLY, but only
+      # for the version NIM_VERSION names: a different NIM_BUILD_VERSION stops there.
       # Three tries at a place that stalls below 100 kB/s for 30 s take about two minutes.
       - &downloadLinuxNim
         name: Nim

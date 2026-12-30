@@ -60,8 +60,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   and ICC chunks from the headers first. The calls for files read with `readJpegBytes`,
   run the same edit in memory and pass the result to `atomicfile`. Imports `atomicfile`,
   `exif`, `files`, `metadata`, `segmentbuild`, `segmentwalk`, `tables` and `types`.
-- `atomicfile` replaces a file by writing a sibling and renaming it over the target. For
-  `writefile` it writes directly to devices, pipes and paths that name open descriptors.
+- `atomicfile` replaces a file by writing a sibling and renaming it over the target. Its
+  `writeOrReplace` writes directly to devices, pipes and paths that name open descriptors,
+  and `writefile` and the metadata edits of files go through it.
   It follows symbolic links, refuses a file that the program may not write to, keeps an
   existing target's permissions, removes the sibling on failure and turns every
   `OSError` into an `IOError` with the path.
@@ -223,9 +224,8 @@ original path directly when a path or a link names an open file descriptor. An o
 file that the program may not write to is refused. Writable ordinary paths and new files
 go to `writeAtomically`, which writes a sibling and
 renames it, so a failed write leaves the old file as it was. The calls that edit
-metadata use `writeAtomically` alone, which replaces a device or pipe, and on Linux
-and macOS a read-only file. File errors raise `IOError`. File writes can block the
-calling thread.
+metadata write through `writeOrReplace` too, with the target rules of `writeJpeg`. File
+errors raise `IOError`. File writes can block the calling thread.
 
 ## Threads and data ownership
 The library starts no thread and holds no global mutable state. A `JpegDecoder` owns its

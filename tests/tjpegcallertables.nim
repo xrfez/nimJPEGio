@@ -66,7 +66,7 @@ proc appendTile(
     tables: JpegTables,
     opts: JpegEncodeOptions,
 ): seq[byte] =
-  let before = dst
+  var before = dst
   let status = encodeJpeg(enc, pixels, w, h, tables, dst, opts)
   doAssert status == jsOk, "tile encode failed: " & $status
   doAssert dst.len > before.len and dst[0 ..< before.len] == before,
