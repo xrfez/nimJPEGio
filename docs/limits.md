@@ -229,11 +229,13 @@ program can run out of memory there. A program that takes uploads should pass
 `uploadLimits`, which is `JpegOptions()` with `maxSamples: 80_000_000`,
 `maxSourceBlocks: 1_300_000` and `maxScans: 50`.
 It admits grey and three-component pictures of up to 26,666,666 pixels read as RGB, and of
-20,000,000 pixels from a CMYK file or with four output channels. The same kind of file then takes about 330 MiB,
-the returned pixels included. A larger picture gives `jsTooLarge`
-at full size. At a reduced scale it is accepted while its blocks fit: if your limit
-is in megapixels, compare it with the width times height that `peekJpeg` gives. A
+20,000,000 pixels from a CMYK or YCCK file or with four output channels. The same kind of
+file then takes about 330 MiB, the returned pixels included. A larger picture gives
+`jsTooLarge` at full size. At a reduced scale it is accepted while its blocks fit: if your
+limit is in megapixels, compare it with the width times height that `peekJpeg` gives. A
 progressive file with more scans gives `jsBadScan`; this library writes at most 18.
+`uploadLimits` does not limit the bytes of a file: `maxBytes` stays at 256 MiB, so pass a
+smaller one too.
 
 To change another field, copy the constant:
 

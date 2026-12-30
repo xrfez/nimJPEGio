@@ -38,7 +38,7 @@ The new file keeps the photo's colour profile. Other metadata, such as the date,
 - The same files as libjpeg-turbo at the same settings, baseline and progressive. Tests compare 900 of them by length and checksum. [Reference cases](tests/data/enc)
 - What can still be decoded of a cut or damaged file, with a status that says the picture is not whole. [Partial pictures](docs/limits.md#partial-pictures)
 - Thumbnails at 1/2, 1/4 or 1/8 size without making the full-size picture. A progressive file still needs memory for its full size (128 bytes per 8x8 block). [Thumbnail guide](docs/guide/thumbnails.md)
-- Pictures larger than memory, read a few rows at a time: 24 megapixels to a PPM file in 5.3 MiB. A progressive file needs more. [Large picture guide](docs/guide/large-pictures.md)
+- Pictures larger than memory, read a few rows at a time: a 24-megapixel test picture to a PPM file in 5.3 MiB. A progressive file needs more. [Large picture guide](docs/guide/large-pictures.md)
 - Padded or bottom-up rows: [read into a window surface](docs/guide/reading.md#read-into-a-surface) or [write a Windows bitmap](docs/guide/writing.md#write-a-windows-bitmap).
 - Reads EXIF orientation and resolution, copies EXIF, ICC and XMP, and strips or replaces JPEG metadata in files and byte buffers without decoding. File edits install complete copies of ordinary files by a single rename. [Metadata guide](docs/guide/metadata.md)
 - Files that other programs make: CMYK for print (also stored as YCCK), webcam and AVI frames, and JPEG tiles from TIFF and PDF. [Supported JPEGs](docs/limits.md#what-it-reads)
