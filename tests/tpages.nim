@@ -27,6 +27,9 @@
 ## The batch check fails at full scale, with case-sensitive extensions, when directories are
 ## accepted, or when a truncated frame is reported with output dimensions.
 ## Removing the batch worker's empty-path stop leaves it waiting after the last frame.
+## The uploads page fails when its example leaves out `upright` for either file or is
+## marked as a fragment, or loses one of its refusals of a long, foreign, large, damaged
+## or too heavy upload.
 ## The upright check fails for each file of `UprightCopies` when its example writes the
 ## pixels as they are stored.
 ## Writing `bgra` instead of `turned` at reading.md:92 fails the upright check for copy.jpg.
@@ -146,6 +149,69 @@ proc makeTurnedPicture(source, path: string) =
   var segments: seq[byte] = @[]
   doAssert setOrientation(segments, 6) == jsOk
   doAssert replaceMetadata(source, path, segments) == jsOk
+
+proc makePhonePhoto(path, profile: string) =
+  ## A photo stored on its side, large enough that every reduced size shows which way
+  ## it stands, with a colour profile and a comment that stands for private metadata.
+  var pixels = newSeq[byte](64 * 40 * 3)
+  for i, sample in pixels.mpairs:
+    sample = byte(i mod 251)
+  let icc = readFile(profile)
+  var segments: seq[byte] = @[]
+  doAssert setOrientation(segments, 6) == jsOk
+  doAssert addIccProfile(segments, icc.toOpenArrayByte(0, icc.high)) == jsOk
+  const comment = "where and when"
+  doAssert addComment(segments, comment.toOpenArrayByte(0, comment.high)) == jsOk
+  doAssert writeJpeg(path, pixels, 64, 40, JpegEncodeOptions(segments: segments)) == jsOk
+
+proc checkNewCopy(source, copy: string, width, height: int) =
+  ## `copy` is upright at `width` by `height` and takes only the profile from `source`.
+  let
+    original = readJpeg(source)
+    written = readJpeg(copy)
+    name = copy.extractFilename
+  doAssert written.ok, name & " decode"
+  doAssert (written.width, written.height) == (width, height), name & " is not upright"
+  doAssert written.orientation == 0, name & " has EXIF"
+  doAssert written.profile == original.profile, name & " lost the colour profile"
+  doAssert "where and when" notin readFile(copy), name & " kept the comment"
+
+proc claiming(photo: string, width, height: int): string =
+  ## `photo` with another size in its frame header, so only the headers are true.
+  result = photo
+  for segment in jpegSegments(photo.toOpenArrayByte(0, photo.high)):
+    if segment.marker == 0xC0:
+      let at = segment.body.a + 1
+      for i, value in [height, width]:
+        result[at + 2 * i] = char(value shr 8)
+        result[at + 2 * i + 1] = char(value and 255)
+
+proc checkRefusals(file, run, cache: string, paths: seq[string]) =
+  ## Each upload the program must turn down, with the words it gives. It writes no file.
+  let photo = readFile(run / "picture.jpg")
+  var profiled: seq[byte] = @[]
+  # Padded from a real profile: one that does not say "RGB " is left out of the copies.
+  let icc = readFile(run / "profile.icc")
+  var heavy = @(icc.toOpenArrayByte(0, icc.high))
+  heavy.setLen(600_000)
+  doAssert addIccProfile(profiled, heavy) == jsOk
+  doAssert replaceMetadata(run / "picture.jpg", run / "heavy.jpg", profiled) == jsOk
+  let refusals = {
+    "the upload is too long": repeat('x', 16 * 1024 * 1024 + 1),
+    "this is PNG": "\x89PNG\r\n\x1A\n",
+    "too many megapixels": photo.claiming(5000, 5000),
+    describe(jsTooLarge): photo.claiming(6000, 6000),
+    describe(jsTruncated): photo[0 ..< photo.len - 40],
+    describe(jsTooLarge): readFile(run / "heavy.jpg"),
+  }
+  removeFile(run / "photo.jpg")
+  removeFile(run / "preview.jpg")
+  for (words, body) in refusals:
+    writeFile(run / "picture.jpg", body)
+    let (output, code) = runExample(file, run, cache, paths)
+    doAssert code != 0 and words in output, "no refusal '" & words & "': " & output
+    doAssert not fileExists(run / "photo.jpg") and not fileExists(run / "preview.jpg"),
+      "a refused upload was written: " & words
 
 proc checkUpright(source, copy: string) =
   let expected = upright(readJpeg(source))
@@ -424,6 +490,7 @@ proc main*() =
   let metadataPage = root / "docs/guide/metadata.md"
   let largePage = root / "docs/guide/large-pictures.md"
   let batchPage = root / "docs/guide/many-pictures.md"
+  let uploadsPage = root / "docs/guide/uploads.md"
   let scratch = getTempDir() / "nimJPEGio-pages-" & $getCurrentProcessId()
   let plain = root / "tests/data/jpeg/grey_7x5_q75.jpg"
   createDir(scratch)
@@ -436,6 +503,7 @@ proc main*() =
       doAssert page != metadataPage,
         "metadata.md has no whole examples to write upright.jpg"
       doAssert page != batchPage, "many-pictures.md has no whole batch example"
+      doAssert page != uploadsPage, "uploads.md has no whole example"
       continue
     createDir(run)
     makeTurnedPicture(plain, run / "picture.jpg")
@@ -447,6 +515,8 @@ proc main*() =
       makeLargePicture(run / "large.jpg")
     if page == batchPage:
       makeFrames(run / "frames")
+    if page == uploadsPage:
+      makePhonePhoto(run / "picture.jpg", run / "profile.icc")
     let file = scratch / "page" & $i & ".nim"
     writeFile(file, program)
     let (output, code) = runExample(file, run, scratch / "cache" & $i, paths)
@@ -465,6 +535,10 @@ proc main*() =
     if page == batchPage:
       checkFrames(output)
       checkMissingFrames(file, scratch / "no-frames", scratch / "cache" & $i, paths)
+    if page == uploadsPage:
+      checkNewCopy(run / "picture.jpg", run / "photo.jpg", 40, 64)
+      checkNewCopy(run / "picture.jpg", run / "preview.jpg", 10, 16)
+      checkRefusals(file, run, scratch / "cache" & $i, paths)
   doAssert examples(root / "README.md").len > 0, "README.md has no example"
 
 when isMainModule:
