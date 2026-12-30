@@ -69,8 +69,9 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `orient` applies EXIF orientation to packed pixels or a `JpegPicture` on request. Imports `types`.
 - `files` reads a path in growing chunks with a byte limit and an EOF probe. It provides
   `readJpeg`, which passes the resulting bytes to `picture`. Imports `picture` and `types`.
-- `picture` turns bytes into a `JpegPicture` with pixels of its own, and peeks at a
-  string. Imports `decoder`, `decoderstate` and `types`.
+- `picture` turns bytes into a `JpegPicture` with pixels of its own, collects its
+  ICC profile, and peeks at a string. Imports `decoder`, `decoderstate`, `metadata`
+  and `types`.
 - `writefile` provides `writeJpeg` for pixels or a `JpegPicture`, which encodes in memory and
   passes the result to `atomicfile`. Imports `atomicfile`, `encodeoptions`, `encoder` and `types`.
 - `huffcode` builds canonical codes indexed by symbol and optimal specifications
@@ -119,9 +120,10 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
   The caller's segments follow that marker before DQT. With shared tables the image
   requires default density and empty segments, omits APP markers and quantisation
   tables, and carries only picture-specific Huffman tables. Automatic CMYK and
-  YCCK inversion follows the Adobe marker.
+  YCCK inversion follows the Adobe marker. It writes the picture's ICC profile
+  when it fits.
   Imports `bitwriter`, `downsampling`, `encodeoptions`, `enctables`, `fdct`,
-  `input`, `progwriter`, `quant`, `scanwriter`, `segments` and `types`.
+  `input`, `progwriter`, `quant`, `scanwriter`, `segmentbuild`, `segments` and `types`.
 - `segments` checks metadata options for both writers and writes baseline and progressive headers
   and tables-only streams. Imports `encodeoptions`, `huffcode`, `quant`, `scanwriter`, `segmentbuild`,
   `tables`, and `types`.

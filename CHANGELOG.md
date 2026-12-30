@@ -27,7 +27,8 @@
 ### Reading and writing
 
 - `readJpeg` and `decodeJpeg` collect the ICC profile in `JpegPicture.profile`.
-  `upright` keeps it, and `encodeJpeg` and `writeJpeg` carry it over.
+  `upright` keeps it, and `encodeJpeg` and `writeJpeg` carry it over if it fits
+  the colours written.
   Caller-supplied ICC segments take precedence.
 - A failed write or a killed program leaves the old file intact when `writeJpeg`
   replaces an ordinary file. It writes the new JPEG beside the target and renames
