@@ -29,6 +29,7 @@
 ## Removing the batch worker's empty-path stop leaves it waiting after the last frame.
 ## The upright check fails for each file of `UprightCopies` when its example writes the
 ## pixels as they are stored.
+## Writing `bgra` instead of `turned` at reading.md:92 fails the upright check for copy.jpg.
 
 import std/[assertions, os, osproc, sets, strutils, tables]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
@@ -152,6 +153,13 @@ proc checkUpright(source, copy: string) =
   doAssert expected.ok and written.ok, copy.extractFilename & " decode"
   doAssert (written.width, written.height) == (expected.width, expected.height),
     copy.extractFilename & " is not upright"
+  # The copy is lossy, so the pixels differ by a few levels (at most 3 here);
+  # stored order or a turn would differ by tens.
+  var total = 0
+  for i in 0 ..< written.pixels.len:
+    total += abs(int(written.pixels[i]) - int(expected.pixels[i]))
+  doAssert total <= 4 * written.pixels.len,
+    copy.extractFilename & " pixels are not upright"
 
 proc checkCopiedPicture(dir: string) =
   let

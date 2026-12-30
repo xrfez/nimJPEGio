@@ -34,7 +34,7 @@ echo describe(status)
 ```nim
 import nimJPEGio
 
-let picture = readJpeg("picture.jpg")
+var picture = readJpeg("picture.jpg")
 if not picture.ok: quit describe(picture)
 let written = writeJpegWithin("out.jpg", upright(picture),
   maxBytes = 10_000_000, minQuality = 40)
@@ -162,11 +162,12 @@ import nimJPEGio
 let opts = JpegOptions(scale: jscEighth)  # RGB unless `output` says otherwise
 let picture = decodeJpeg(readFile("picture.jpg"), opts)
 if not picture.ok: quit describe(picture)
+let turned = upright(picture)
 # For a sound 7 by 5 picture this prints: 1 x 1: no problem
-echo picture.width, " x ", picture.height, ": ", describe(picture)
+echo turned.width, " x ", turned.height, ": ", describe(picture)
 
 var jpeg: seq[byte]
-let status = encodeJpeg(upright(picture), jpeg, JpegEncodeOptions(quality: 85))
+let status = encodeJpeg(turned, jpeg, JpegEncodeOptions(quality: 85))
 if not status.ok: quit describe(status)
 echo jpeg.len > 0  # true
 ```

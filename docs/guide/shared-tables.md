@@ -35,8 +35,10 @@ echo describe(decoded)
 
 Reuse the encoder for the next tile and read the shared tables only once.
 Keep one encoder and decoder per thread. The pixel buffer above uses the
-known size of the original RGB tile. For dimensions from an image header,
-check `peekJpeg` and pass its `info` to `outputSize` with the same decode options.
+known size of the original RGB tile. A tile keeps the stored pixel order, so the
+picture's EXIF orientation is not applied to it. For a tile that must show upright,
+encode `upright(picture)` and take its pixels and dimensions. For dimensions from an
+image header, check `peekJpeg` and pass its `info` to `outputSize` with the same decode options.
 
 With `sharedTables`, tiles share quantisation tables. Baseline tiles with
 `jhStandard` also share Huffman tables. Optimised baseline and progressive
