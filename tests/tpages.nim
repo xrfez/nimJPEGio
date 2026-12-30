@@ -20,13 +20,23 @@
 ## The batch check fails at full scale, with case-sensitive extensions, when directories are
 ## accepted, or when a truncated frame is reported with output dimensions.
 ## Removing the batch worker's empty-path stop leaves it waiting after the last frame.
+## The upright check fails for each file of `UprightCopies` when its example writes the
+## pixels as they are stored.
 
 import std/[assertions, os, osproc, sets, strutils, tables]
 from std/unicode import Rune, `$`, `==`, isAlpha, runes, size, toLower
 import nimJPEGio
 import ../tools/apidoc
 
-const ReadmeLines = 150
+const
+  ReadmeLines = 150
+  UprightCopies = {
+    "README.md": "upright.jpg",
+    "docs/guide/writing.md": "progressive.jpg",
+    "docs/guide/writing.md": "out.jpg",
+    "docs/guide/reading.md": "copy.jpg",
+    "docs/guide/metadata.md": "with-profile.jpg",
+  } ## pages and the full-size copies of `picture.jpg` that their examples write
 
 type Place = enum
   text ## an ordinary line
@@ -123,6 +133,19 @@ proc examples(page: string): string =
   if body.len > 0:
     result = imports & body
 
+proc makeTurnedPicture(source, path: string) =
+  ## A photo as phones store it: on its side, with an EXIF orientation of 6.
+  var segments: seq[byte] = @[]
+  doAssert setOrientation(segments, 6) == jsOk
+  doAssert replaceMetadata(source, path, segments) == jsOk
+
+proc checkUpright(source, copy: string) =
+  let expected = upright(readJpeg(source))
+  let written = readJpeg(copy)
+  doAssert expected.ok and written.ok, copy.extractFilename & " decode"
+  doAssert (written.width, written.height) == (expected.width, expected.height),
+    copy.extractFilename & " is not upright"
+
 proc checkCopiedPicture(dir: string) =
   let
     path = dir / "upright.jpg"
@@ -179,8 +202,8 @@ proc checkQuarterTurn(dir: string) =
   doAssert after.width == before.height and after.height == before.width and
     after.pixels == expected, "quarter-turn display pixels"
 
-proc checkMetadataTrailer(dir: string) =
-  let first = readFile(dir / "picture.jpg")
+proc checkMetadataTrailer(plain, dir: string) =
+  let first = readFile(plain)
   let second = readFile(dir / "camera.jpg")
   let withMpf = first[0 .. 1] & "\xFF\xE2\x00\x06MPF\0" & first[2 ..^ 1]
   let both = withMpf & second
@@ -312,6 +335,7 @@ proc main*() =
   let largePage = root / "docs/guide/large-pictures.md"
   let batchPage = root / "docs/guide/many-pictures.md"
   let scratch = getTempDir() / "nimJPEGio-pages-" & $getCurrentProcessId()
+  let plain = root / "tests/data/jpeg/grey_7x5_q75.jpg"
   createDir(scratch)
   defer:
     removeDir(scratch)
@@ -324,7 +348,7 @@ proc main*() =
       doAssert page != batchPage, "many-pictures.md has no whole batch example"
       continue
     createDir(run)
-    copyFile(root / "tests/data/jpeg/grey_7x5_q75.jpg", run / "picture.jpg")
+    makeTurnedPicture(plain, run / "picture.jpg")
     copyFile(root / "tests/data/meta/camera.icc", run / "profile.icc")
     copyFile(root / "tests/data/meta/camera.jpg", run / "camera.jpg")
     if page == metadataPage:
@@ -344,11 +368,14 @@ proc main*() =
     )
     doAssert code == 0,
       "the examples of " & page.relativePath(root) & " fail:\n" & output
+    for (name, copy) in UprightCopies:
+      if page == root / name:
+        checkUpright(run / "picture.jpg", run / copy)
     if page == metadataPage:
       checkCopiedPicture(run)
       checkCleanedPhotos(run)
       checkQuarterTurn(run)
-      checkMetadataTrailer(run)
+      checkMetadataTrailer(plain, run)
     if page == largePage:
       checkLargePicture(run)
     if page == batchPage:

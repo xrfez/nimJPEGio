@@ -30,6 +30,8 @@
 
 ### Reading and writing
 
+- `encodeJpegWithin` and `writeJpegWithin` write within a byte limit at or above
+  a quality floor and report the quality used.
 - Opt in to compositing RGBA and BGRA over a background when writing. Set
   `alpha: jaStraight` or `alpha: jaPremultiplied`. The background defaults to
   white, and the default `jaDiscard` preserves existing output.

@@ -9,7 +9,7 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `src/nimJPEGio.nim` holds the public module documentation and re-exports the API.
   Imports `decoder`, `decoderstate`, `encodeoptions`, `encoder`, `files`, `markers`,
   `metacopy`, `metadata`, `orient`, `picture`, `rowreader`, `segmentbuild`, `segmentwalk`,
-  `types`, and `writefile`.
+  `types`, `within`, and `writefile`.
 - `types` defines the shared tables, colour, status and metadata types, as well as
   the decode options and results. It provides the status helpers `describe` and `ok`.
   Construct decode settings with `JpegOptions()` to initialize their defaults.
@@ -73,8 +73,12 @@ Internal modules live under `src/nimJPEGio/`. The imports below list internal mo
 - `picture` turns bytes into a `JpegPicture` with pixels of its own, collects its
   ICC profile, and peeks at a string. Imports `decoder`, `decoderstate`, `metadata`
   and `types`.
-- `writefile` provides `writeJpeg` for pixels or a `JpegPicture`, which encodes in memory and
-  passes the result to `atomicfile`. Imports `atomicfile`, `encodeoptions`, `encoder` and `types`.
+- `writefile` encodes pixels or a `JpegPicture` in memory with `writeJpeg` or
+  `writeJpegWithin` and passes the result to `atomicfile`. Imports `atomicfile`,
+  `encodeoptions`, `encoder`, `types` and `within`.
+- `within` tries JPEG qualities against a byte limit. It reuses one encoder and
+  swaps two output buffers to retain the last fitting result. Imports `encodeoptions`,
+  `encoder` and `types`.
 - `huffcode` builds canonical codes indexed by symbol and optimal specifications
   from symbol counts. It uses the Annex K specifications from `tables`.
 - `bitwriter` buffers entropy bits and stores four bytes together when none needs stuffing.
@@ -220,7 +224,7 @@ it and sizes new pixels when the decoder reaches its output buffer check. In `fi
 `readJpeg` uses the bounded file reader, then `picture`. The file is closed before
 decoding begins. File reads can block the calling thread.
 
-`writeJpeg` calls `encodeJpeg` before opening the file. An encoding refusal
+`writeJpeg` and `writeJpegWithin` encode before opening the file. An encoding refusal
 returns its status without touching the path. After a successful encode,
 `writeOrReplace` in `atomicfile` opens devices and pipes directly. It also opens the
 original path directly when a path or a link names an open file descriptor. An ordinary
@@ -340,6 +344,8 @@ From a checkout:
   temporary files.
 - `tests/tjpegpicwrite.nim` checks writing a `JpegPicture` against the calls for a buffer,
   by reading it again, and what is refused.
+- `tests/tjpegwithin.nim` checks the byte limit and quality floor against ordinary
+  encodes, plus metadata, shared tables, file targets and workspace reuse.
 - `tests/tjpegrows.nim` checks the JFIF equations, channel order, edge extension,
   chroma rounding and untouched outputs on short buffers. It also checks that rows stored
   bottom-up give the file of the same rows turned by hand.

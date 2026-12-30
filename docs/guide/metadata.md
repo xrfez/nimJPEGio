@@ -230,7 +230,7 @@ var opts = JpegEncodeOptions(quality: 85, progressive: true,
   density: JpegDensity(x: 300, y: 300, unit: juInch))
 let added = addIccProfile(opts.segments, profile.toOpenArrayByte(0, profile.high))
 if added != jsOk: quit describe(added)
-let status = writeJpeg("with-profile.jpg", picture, opts)
+let status = writeJpeg("with-profile.jpg", upright(picture), opts)
 echo describe(status)  # no problem
 ```
 

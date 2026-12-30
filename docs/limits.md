@@ -67,7 +67,7 @@ for the destination rules.
 
 ## Writing files
 
-`writeJpeg`, `stripMetadata` and `replaceMetadata` prepare the JPEG in memory.
+`writeJpeg`, `writeJpegWithin`, `stripMetadata` and `replaceMetadata` prepare the JPEG in memory.
 A refusal gives a status and leaves the target untouched.
 
 For an ordinary file or an absent path, the calls write a new file beside the
@@ -123,7 +123,7 @@ See [read and copy metadata](guide/metadata.md) for the colour space and overrid
 | `jsDnl` | The frame height is zero, or the decoder found a DNL (Define Number of Lines) marker before the picture was complete. A DNL marker can give this status even when the frame height is nonzero. | Use a decoder with DNL support or obtain a file that stores the height only in its frame header. |
 | `jsComponents` | The frame has no components or more than four. | Obtain a copy with a supported component layout. |
 | `jsBadSampling` | A sampling factor is outside 1 to 4. | Check the frame header or obtain a valid copy. |
-| `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. For file and metadata reading, check `maxBytes`. For writing, keep each side at most 65535 and shorten a metadata payload that is too long for its `add` call. |
+| `jsTooLarge` | The image, workspace, file or metadata exceeds a size limit. A byte-limited write also returns this when the search reaches the quality floor and its JPEG exceeds `maxBytes`. | Check the relevant limit. For decoding, try a reduced scale if the source axes and block count fit. For file and metadata reading, check `maxBytes`. For writing, keep each side at most 65535 and shorten a metadata payload that is too long for its `add` call. To fit a byte limit, shrink the picture or lower the floor. If the profile or the segments alone reach it, set `picture.profile = @[]` or pass fewer segments. |
 | `jsBufferSize` | A caller-supplied buffer is too short (for `nextRows`: below one row), or tightly packed pixels for the encoder are longer than the picture. | Size decode output with `outputSize`. For encoding, set `layout` to what the pixels are and give exactly the picture, or set `stride`. For orientation, size both buffers for the full picture. |
 | `jsBadColour` | The colour model or output is incompatible with the components, or the writer cannot encode the requested model. An image of two components gives this for every output but `joStored` and `joGrey`, and for every `JpegOptions.colour` but `jcDefault`. | Match the output or writer options to the input layout. When `info.components` is 2, decode with `joStored` or `joGrey`. |
 | `jsBadSize` | Dimensions, stride, channel count or orientation are invalid for the operation. | Check the arguments to `encodeJpeg` or `orientPixels`, or the sizes of a `JpegPicture` you filled. When decoding, set `JpegOptions.stride` to at least the bytes of a row, or to 0. |

@@ -9,6 +9,7 @@
 ## decoder reports a forbidden module. Removing `progwriter` from Writers
 ## reports it as unlisted.
 ## Removing `writefile` from Writers reports it as unlisted.
+## Removing `within` from Writers reports it as unlisted.
 ## Removing `decoderstate` or `scanheader` from Readers or `encodeoptions` from Writers
 ## reports the omitted module as unlisted.
 ## Removing `enctables` from Writers reports it as unlisted.
@@ -33,7 +34,7 @@ const
   Writers = [
     "bitwriter", "downsampling", "encodeoptions", "fdct", "huffcode", "input", "quant", "scanwriter",
     "segments",
-    "encoder", "enctables", "progwriter", "writefile",
+    "encoder", "enctables", "progwriter", "within", "writefile",
   ]
   #!fmt: on
 

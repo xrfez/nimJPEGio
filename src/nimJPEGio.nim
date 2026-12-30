@@ -48,6 +48,8 @@
 ## `opts.segments`, and `setOrientation` sets the EXIF orientation there: 1 for
 ## pixels that were turned upright.
 ## With `sharedTables`, use the default density and leave `opts.segments` empty.
+## Use `encodeJpegWithin` or `writeJpegWithin` to set a byte limit and a quality
+## floor. The result reports the quality used and the number of bytes written.
 ##
 ## What is decoded
 ## ===============
@@ -208,7 +210,7 @@
 import
   ./nimJPEGio/[
     decoder, decoderstate, encodeoptions, encoder, files, markers, metacopy, metadata,
-    orient, picture, rowreader, segmentbuild, segmentwalk, types, writefile,
+    orient, picture, rowreader, segmentbuild, segmentwalk, types, within, writefile,
   ]
 
 export
@@ -225,4 +227,4 @@ export
 
 export
   JpegLayout, JpegAlpha, JpegSubsampling, JpegHuffman, JpegEncodeOptions, JpegEncoder,
-  encodeJpeg, writeJpeg, writeJpegTables
+  encodeJpeg, writeJpeg, writeJpegTables, JpegWritten, encodeJpegWithin, writeJpegWithin

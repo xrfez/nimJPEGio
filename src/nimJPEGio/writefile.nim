@@ -1,6 +1,6 @@
 ## Encodes a JPEG and writes it to a file.
 
-import ./[atomicfile, encodeoptions, encoder, types]
+import ./[atomicfile, encodeoptions, encoder, types, within]
 
 proc writeJpeg*(
     path: string,
@@ -55,4 +55,35 @@ proc writeJpeg*(
   var data: seq[byte] = @[]
   result = encodeJpeg(picture, data, opts)
   if result == jsOk:
+    writeOrReplace(path, data)
+
+proc writeJpegWithin*(
+    path: string,
+    pixels: openArray[byte],
+    width, height: int,
+    maxBytes, minQuality: int,
+    opts = JpegEncodeOptions(),
+): JpegWritten {.raises: [IOError].} =
+  ## Writes a JPEG of pixels at a quality that fits `maxBytes`.
+  ## Searches in memory with the rules of `encodeJpegWithin` before opening the path.
+  ## File replacement, direct writes and `IOError` follow the rules of `writeJpeg`.
+  ## With `sharedTables`, use the returned quality in `writeJpegTables`.
+  var data: seq[byte] = @[]
+  result = encodeJpegWithin(pixels, width, height, data, maxBytes, minQuality, opts)
+  if result.ok:
+    writeOrReplace(path, data)
+
+proc writeJpegWithin*(
+    path: string,
+    picture: JpegPicture,
+    maxBytes, minQuality: int,
+    opts = JpegEncodeOptions(),
+): JpegWritten {.raises: [IOError].} =
+  ## Writes a JPEG of a picture at a quality that fits `maxBytes`.
+  ## Searches in memory with the picture overload of `encodeJpegWithin` before opening
+  ## the path. File replacement, direct writes and `IOError` follow the rules of `writeJpeg`.
+  ## With `sharedTables`, use the returned quality in `writeJpegTables`.
+  var data: seq[byte] = @[]
+  result = encodeJpegWithin(picture, data, maxBytes, minQuality, opts)
+  if result.ok:
     writeOrReplace(path, data)
