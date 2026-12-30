@@ -55,7 +55,7 @@ requires "https://github.com/xrfez/nimJPEGio"
 - Encoder tests match the lengths and checksums of 900 libjpeg-turbo files. [Reference cases](tests/data/enc)
 - The decoder checks configured size limits before allocating pixel buffers. [Hostile input tests](tests/tjpegreadhostile.nim) · [Upload limits](docs/limits.md#limits-for-uploads)
 - A cut or damaged file can return its recoverable pixels with a status. [Partial pictures](docs/limits.md#partial-pictures)
-- CI tests Linux, Windows and macOS across Nim 2.4.2 and 2.4.4, with ORC and ARC builds. [Tested builds](docs/stability.md#tested-builds)
+- CI tests Linux, Windows and macOS with Nim 2.4.4; on Linux also Nim 2.4.2, ARC, the C++ backend and AddressSanitizer. [Tested builds](docs/stability.md#tested-builds)
 
 ## When to use something else
 
